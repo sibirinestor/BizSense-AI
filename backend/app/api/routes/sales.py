@@ -1,0 +1,174 @@
+from fastapi import APIRouter, Depends, HTTPException, Request, status
+from sqlalchemy import select
+from sqlalchemy.orm import Session, selectinload
+
+from app.api.deps import get_current_verified_user, get_db
+from app.models.merchant import User
+from app.models.sales import Sale
+from app.schemas.sale import SaleConfirm, SaleCreate, SaleRead, SaleUpdate
+from app.services.authorization_service import (
+    get_user_business_ids,
+    require_business_access,
+    require_resource_business_access,
+)
+from app.services.audit_service import record_audit
+from app.services.sale_service import cancel_sale, confirm_sale, create_sale, update_pending_sale
+
+router = APIRouter(prefix="/api/sales", tags=["sales"])
+
+
+def _resolve_business_id(db: Session, current_user: User, business_id: str | None) -> str:
+    if business_id:
+        require_business_access(db, current_user, business_id)
+        return business_id
+    business_ids = get_user_business_ids(db, current_user)
+    if not business_ids:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Business not found")
+    return business_ids[0]
+
+
+def _get_sale_or_404(db: Session, current_user: User, sale_id: str) -> Sale:
+    sale = db.execute(select(Sale).options(selectinload(Sale.lines)).where(Sale.id == sale_id)).scalar_one_or_none()
+    if sale is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Sale not found")
+    # Ownership is checked on the resource's business, never trusted from the client.
+    require_resource_business_access(db, current_user, sale.business_id)
+    return sale
+
+
+@router.post("", response_model=SaleRead, status_code=status.HTTP_201_CREATED)
+def create_sale_endpoint(
+    payload: SaleCreate,
+    request: Request,
+    business_id: str | None = None,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_verified_user),
+) -> SaleRead:
+    resolved_business_id = _resolve_business_id(db, current_user, business_id)
+    result = create_sale(db, business_id=resolved_business_id, payload=payload)
+    if not result.ok or result.sale is None:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=result.error or "Invalid sale")
+    record_audit(
+        db,
+        action="sale.create",
+        resource_type="sale",
+        resource_id=result.sale.id,
+        business_id=resolved_business_id,
+        actor=current_user,
+        request=request,
+        metadata={
+            "total_amount": result.sale.total_amount,
+            "amount_paid": result.sale.amount_paid,
+            "amount_due": result.sale.amount_due,
+        },
+    )
+    db.commit()
+    return _get_sale_or_404(db, current_user, result.sale.id)
+
+
+@router.get("", response_model=list[SaleRead])
+def list_sales(
+    business_id: str | None = None,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_verified_user),
+) -> list[SaleRead]:
+    stmt = select(Sale).options(selectinload(Sale.lines)).order_by(Sale.sale_date.desc(), Sale.created_at.desc())
+    if business_id:
+        require_business_access(db, current_user, business_id)
+        stmt = stmt.where(Sale.business_id == business_id)
+    else:
+        business_ids = get_user_business_ids(db, current_user)
+        if not business_ids:
+            return []
+        stmt = stmt.where(Sale.business_id.in_(business_ids))
+    return list(db.execute(stmt).scalars().all())
+
+
+@router.get("/{sale_id}", response_model=SaleRead)
+def get_sale(
+    sale_id: str,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_verified_user),
+) -> SaleRead:
+    return _get_sale_or_404(db, current_user, sale_id)
+
+
+@router.patch("/{sale_id}", response_model=SaleRead)
+def patch_sale(
+    sale_id: str,
+    payload: SaleUpdate,
+    request: Request,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_verified_user),
+) -> SaleRead:
+    sale = _get_sale_or_404(db, current_user, sale_id)
+    result = update_pending_sale(db, sale=sale, payload=payload)
+    if not result.ok:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=result.error or "Invalid sale update")
+    record_audit(
+        db,
+        action="sale.update",
+        resource_type="sale",
+        resource_id=sale.id,
+        business_id=sale.business_id,
+        actor=current_user,
+        request=request,
+        metadata={"changed_fields": sorted(payload.model_fields_set)},
+    )
+    db.commit()
+    return _get_sale_or_404(db, current_user, sale_id)
+
+
+@router.post("/{sale_id}/confirm", response_model=SaleRead)
+def confirm_sale_endpoint(
+    sale_id: str,
+    request: Request,
+    payload: SaleConfirm | None = None,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_verified_user),
+) -> SaleRead:
+    sale = _get_sale_or_404(db, current_user, sale_id)
+    result = confirm_sale(db, sale=sale, payment_method=payload.payment_method if payload else None)
+    if not result.ok:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=result.error or "Sale cannot be confirmed")
+    record_audit(
+        db,
+        action="sale.confirm",
+        resource_type="sale",
+        resource_id=sale.id,
+        business_id=sale.business_id,
+        actor=current_user,
+        request=request,
+        metadata={
+            "total_amount": sale.total_amount,
+            "amount_paid": sale.amount_paid,
+            "amount_due": sale.amount_due,
+            "transaction_ids": [tx.id for tx in result.transactions],
+        },
+    )
+    db.commit()
+    return _get_sale_or_404(db, current_user, sale_id)
+
+
+@router.post("/{sale_id}/cancel", response_model=SaleRead)
+def cancel_sale_endpoint(
+    sale_id: str,
+    request: Request,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_verified_user),
+) -> SaleRead:
+    sale = _get_sale_or_404(db, current_user, sale_id)
+    result = cancel_sale(db, sale=sale)
+    if not result.ok:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=result.error or "Sale cannot be cancelled")
+    record_audit(
+        db,
+        action="sale.cancel",
+        resource_type="sale",
+        resource_id=sale.id,
+        business_id=sale.business_id,
+        actor=current_user,
+        request=request,
+    )
+    db.commit()
+    return _get_sale_or_404(db, current_user, sale_id)

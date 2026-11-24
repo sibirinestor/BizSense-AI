@@ -1,0 +1,30 @@
+node_modules/
+dist/
+.DS_Store
+*.log
+.vite/
+
+# Variables d'environnement : jamais de secrets versionnés
+.env
+.env.local
+.env.*.local
+backend/.env
+!.env.example
+
+# Python / backend
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+backend/.env
+backend/data/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+
+# OS / editor
+.idea/
+.DS_Store

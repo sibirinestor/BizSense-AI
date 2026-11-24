@@ -1,0 +1,977 @@
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react'
+import {
+  WEEK,
+  balances as seedBalances,
+  business as seedBusiness,
+  notifications as seedNotifications,
+  previousClose,
+  previousWeeks,
+  seedCredits,
+  seedTransactions,
+  user as seedUser,
+} from '../data/demo.js'
+import {
+  aiApi,
+  assistantApi,
+  authApi,
+  catalogApi,
+  clearToken,
+  financialAccountsApi,
+  readToken,
+  receivablesApi,
+  reconciliationApi,
+  reportsApi,
+  salesApi,
+  setUnauthorizedHandler,
+  transactionsApi,
+  whatsappApi,
+  writeToken,
+} from './api.js'
+import {
+  adaptCategory,
+  adaptClose,
+  adaptFinancialAccount,
+  adaptProduct,
+  adaptReceivable,
+  adaptSale,
+  adaptTransaction,
+  initials,
+} from './adapters.js'
+import {
+  dailySeriesForRange,
+  isoDate,
+  monthBounds,
+  percentDelta,
+  shiftWeek,
+  statsForRange,
+  weekBounds,
+} from './metrics.js'
+
+const StoreContext = createContext(null)
+const STORAGE_KEY = 'bizsense.reglages.v1'
+const MODE_KEY = 'bizsense.mode'
+
+export const WEEKS = [
+  { key: WEEK.start, start: WEEK.start, end: WEEK.end, label: 'Semaine 46', current: true },
+  ...previousWeeks.map((w, i) => ({
+    key: w.start,
+    start: w.start,
+    end: w.end,
+    label: `Semaine ${45 - i}`,
+    current: false,
+    sales: w.sales,
+    expenses: w.expenses,
+  })),
+]
+
+const EMPTY_LIVE = {
+  status: 'idle',
+  error: null,
+  transactions: [],
+  sales: [],
+  products: [],
+  categories: [],
+  financialAccounts: [],
+  receivables: [],
+  closes: [],
+  analyses: [],
+  weeklySummary: null,
+  whatsappStatus: null,
+  financeError: null,
+  loadedAt: null,
+}
+
+/** Clé d'idempotence côté navigateur, sans dépendance à un polyfill. */
+function idempotencyKey() {
+  try {
+    if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+      return crypto.randomUUID()
+    }
+  } catch {
+    /* contexte non sécurisé : repli ci-dessous */
+  }
+  return `web-${Date.now()}-${Math.random().toString(36).slice(2, 12)}`
+}
+
+function readStored() {
+  try {
+    const raw = localStorage.getItem(STORAGE_KEY)
+    return raw ? JSON.parse(raw) : null
+  } catch {
+    return null
+  }
+}
+
+function readMode() {
+  try {
+    const raw = localStorage.getItem(MODE_KEY)
+    return raw === 'demo' ? 'demo' : 'live'
+  } catch {
+    return 'live'
+  }
+}
+
+function persistMode(mode) {
+  try {
+    localStorage.setItem(MODE_KEY, mode)
+  } catch {
+    /* stockage indisponible */
+  }
+}
+
+const stored = readStored()
+
+const demoInitialState = {
+  business: { ...seedBusiness, ...(stored?.business || {}) },
+  user: seedUser,
+  transactions: seedTransactions,
+  credits: seedCredits,
+  balances: seedBalances,
+  notifications: seedNotifications,
+  weekKey: WEEK.start,
+  settings: {
+    weeklySummaries: true,
+    overdueAlerts: true,
+    reconciliationReminders: true,
+    ...(stored?.settings || {}),
+  },
+  lastSaved: '15 nov. 08:42',
+  lastClose: previousClose,
+}
+
+function nowLabel() {
+  const d = new Date()
+  const hh = String(d.getHours()).padStart(2, '0')
+  const mm = String(d.getMinutes()).padStart(2, '0')
+  return `15 nov. ${hh}:${mm}`
+}
+
+function clockLabel(iso) {
+  if (!iso) return '—'
+  const d = new Date(iso)
+  if (Number.isNaN(d.getTime())) return '—'
+  return d.toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' })
+}
+
+function reducer(state, action) {
+  switch (action.type) {
+    case 'add-transaction': {
+      const tx = action.payload
+      const next = {
+        ...state,
+        transactions: [tx, ...state.transactions],
+        lastSaved: nowLabel(),
+      }
+
+      if (tx.type === 'sale' || tx.type === 'expense' || tx.type === 'repayment') {
+        const sign = tx.type === 'expense' ? -1 : 1
+        const balances = { ...state.balances }
+        if (tx.method === 'cash') balances.cash += sign * tx.amount
+        if (tx.method === 'tmoney') balances.tmoney += sign * tx.amount
+        if (tx.method === 'flooz') balances.flooz += sign * tx.amount
+        next.balances = balances
+      }
+
+      if (tx.type === 'credit' && tx.customer) {
+        const credit = {
+          id: `cr-${Date.now()}`,
+          name: tx.customer,
+          phone: tx.phone || '—',
+          neighborhood: state.business.neighborhood,
+          balance: tx.amount,
+          dueDate: tx.dueDate || tx.date,
+          status: 'upcoming',
+          reminded: false,
+          activity: [{ date: tx.date, label: tx.description, amount: tx.amount }],
+        }
+        next.credits = [credit, ...state.credits]
+      }
+
+      return next
+    }
+
+    case 'record-repayment': {
+      const { creditId, amount, method, date, time } = action.payload
+      const credit = state.credits.find((c) => c.id === creditId)
+      if (!credit) return state
+
+      const balances = { ...state.balances }
+      if (method === 'cash') balances.cash += amount
+      if (method === 'tmoney') balances.tmoney += amount
+      if (method === 'flooz') balances.flooz += amount
+
+      const remaining = Math.max(0, credit.balance - amount)
+      const tx = {
+        id: `tx-${Date.now()}`,
+        date,
+        time,
+        description: `Remboursement · ${credit.name.split(' ')[0]}`,
+        type: 'repayment',
+        method,
+        amount,
+        status: 'recorded',
+      }
+
+      return {
+        ...state,
+        balances,
+        transactions: [tx, ...state.transactions],
+        credits: state.credits
+          .map((c) =>
+            c.id === creditId
+              ? {
+                  ...c,
+                  balance: remaining,
+                  status: remaining === 0 ? 'settled' : c.status,
+                  activity: [{ date, label: 'Remboursement', amount: -amount }, ...c.activity],
+                }
+              : c,
+          )
+          .filter((c) => c.balance > 0),
+        lastSaved: nowLabel(),
+      }
+    }
+
+    case 'remind': {
+      return {
+        ...state,
+        credits: state.credits.map((c) => (c.id === action.payload ? { ...c, reminded: true } : c)),
+      }
+    }
+
+    case 'save-settings': {
+      return {
+        ...state,
+        business: { ...state.business, ...action.payload.business },
+        settings: { ...state.settings, ...action.payload.settings },
+        lastSaved: nowLabel(),
+      }
+    }
+
+    case 'save-local-settings': {
+      return {
+        ...state,
+        settings: { ...state.settings, ...action.payload },
+        lastSaved: nowLabel(),
+      }
+    }
+
+    case 'set-week':
+      return { ...state, weekKey: action.payload }
+
+    case 'confirm-close':
+      return {
+        ...state,
+        balances: { ...action.payload.balances },
+        lastClose: {
+          date: action.payload.date,
+          cash: action.payload.balances.cash,
+          mobile: action.payload.balances.tmoney + action.payload.balances.flooz,
+          by: state.user.name.split(' ')[0],
+          at: action.payload.time,
+          balanced: action.payload.difference === 0,
+          difference: action.payload.difference,
+          note: action.payload.note,
+        },
+        lastSaved: nowLabel(),
+      }
+
+    case 'touch':
+      return { ...state, lastSaved: nowLabel() }
+
+    case 'read-notifications':
+      return { ...state, notifications: [] }
+
+    default:
+      return state
+  }
+}
+
+export function StoreProvider({ children }) {
+  const [mode, setMode] = useState(readMode)
+  const [auth, setAuth] = useState(() =>
+    readToken()
+      ? { status: 'loading', user: null, businessIds: [] }
+      : { status: 'anonymous', user: null, businessIds: [] },
+  )
+  const [authMessage, setAuthMessage] = useState(null)
+  const [live, setLive] = useState(EMPTY_LIVE)
+  const [app, setApp] = useState(demoInitialState)
+  const [toasts, setToasts] = useState([])
+
+  const timers = useRef(new Map())
+  const bootstrapped = useRef(false)
+  const authRef = useRef(auth)
+  const modeRef = useRef(mode)
+
+  authRef.current = auth
+  modeRef.current = mode
+
+  const isLive = mode === 'live'
+  const isAuthenticated = auth.status === 'authenticated'
+
+  const notify = useCallback((title, text) => {
+    const id = `t-${Date.now()}-${Math.random().toString(16).slice(2, 6)}`
+    setToasts((list) => [...list.slice(-2), { id, title, text }])
+    const timer = setTimeout(() => {
+      setToasts((list) => list.filter((t) => t.id !== id))
+      timers.current.delete(id)
+    }, 4200)
+    timers.current.set(id, timer)
+  }, [])
+
+  const dismissToast = useCallback((id) => {
+    setToasts((list) => list.filter((t) => t.id !== id))
+    const timer = timers.current.get(id)
+    if (timer) {
+      clearTimeout(timer)
+      timers.current.delete(id)
+    }
+  }, [])
+
+  useEffect(() => {
+    const map = timers.current
+    return () => {
+      map.forEach((t) => clearTimeout(t))
+      map.clear()
+    }
+  }, [])
+
+  // Fin de session : jeton retiré, retour à l'écran de connexion.
+  useEffect(() => {
+    setUnauthorizedHandler(() => {
+      writeToken(null)
+      setAuth({ status: 'anonymous', user: null, businessIds: [] })
+      setAuthMessage('Votre session a expiré. Reconnectez-vous pour continuer.')
+      setLive(EMPTY_LIVE)
+      setMode('live')
+      persistMode('live')
+    })
+  }, [])
+
+  // Les réglages de démonstration ne doivent jamais être confondus avec des données réelles.
+  useEffect(() => {
+    if (mode !== 'demo') return
+    try {
+      localStorage.setItem(
+        STORAGE_KEY,
+        JSON.stringify({ business: app.business, settings: app.settings }),
+      )
+    } catch {
+      /* stockage indisponible : la démo reste fonctionnelle */
+    }
+  }, [mode, app.business, app.settings])
+
+  const refresh = useCallback(async (explicitBusinessId) => {
+    const businessId = explicitBusinessId ?? authRef.current.businessIds[0]
+    setLive((prev) => ({ ...prev, status: 'loading', error: null }))
+    try {
+      const [transactions, sales, products, categories] = await Promise.all([
+        transactionsApi.list(businessId),
+        salesApi.list(businessId),
+        catalogApi.listProducts(businessId),
+        catalogApi.listCategories(businessId),
+      ])
+      // Les données financières complètent le tableau de bord sans le rendre
+      // dépendant : un rôle sans accès finance conserve les ventes et le catalogue.
+      const [accountsResult, receivablesResult, closesResult, analysesResult, whatsappResult] =
+        await Promise.allSettled([
+          financialAccountsApi.list(businessId),
+          receivablesApi.list(businessId),
+          reconciliationApi.list(businessId),
+          aiApi.list(businessId),
+          whatsappApi.status(),
+        ])
+      const financeError =
+        [accountsResult, receivablesResult, closesResult].find((r) => r.status === 'rejected')
+          ?.reason?.message || null
+      setLive({
+        status: 'ready',
+        error: null,
+        transactions: (transactions || []).map(adaptTransaction),
+        sales: (sales || []).map(adaptSale),
+        products: (products || []).map(adaptProduct),
+        categories: (categories || []).map(adaptCategory),
+        financialAccounts:
+          accountsResult.status === 'fulfilled'
+            ? (accountsResult.value || []).map(adaptFinancialAccount)
+            : [],
+        receivables:
+          receivablesResult.status === 'fulfilled'
+            ? (receivablesResult.value || []).map(adaptReceivable)
+            : [],
+        closes:
+          closesResult.status === 'fulfilled'
+            ? (closesResult.value || []).map(adaptClose)
+            : [],
+        analyses: analysesResult.status === 'fulfilled' ? analysesResult.value || [] : [],
+        whatsappStatus:
+          whatsappResult.status === 'fulfilled' ? whatsappResult.value || null : null,
+        financeError,
+        loadedAt: new Date().toISOString(),
+      })
+      return { ok: true }
+    } catch (error) {
+      if (error.status === 401) return { ok: false, error }
+      setLive((prev) => ({
+        ...prev,
+        status: 'error',
+        error: error.message || 'Impossible de charger les données du commerce.',
+      }))
+      return { ok: false, error }
+    }
+  }, [])
+
+  const applySession = useCallback((me, { switchToLive = true } = {}) => {
+    setAuth({ status: 'authenticated', user: me.user, businessIds: me.business_ids })
+    setAuthMessage(null)
+    // Au rechargement, le mode démonstration choisi par l'utilisateur est conservé.
+    // Une connexion explicite, elle, bascule toujours vers les données réelles.
+    if (switchToLive) {
+      setMode('live')
+      persistMode('live')
+    }
+  }, [])
+
+  const loadSession = useCallback(async () => {
+    try {
+      const me = await authApi.me()
+      if (!me.user.is_verified) {
+        writeToken(null)
+        setAuth({ status: 'anonymous', user: null, businessIds: [] })
+        setAuthMessage(
+          'Ce compte existe mais n’est pas vérifié. Créez un nouveau compte pour recevoir un jeton de vérification.',
+        )
+        return
+      }
+      applySession(me, { switchToLive: false })
+      await refresh(me.business_ids[0])
+    } catch (error) {
+      if (error.status !== 401) {
+        setAuth({ status: 'anonymous', user: null, businessIds: [] })
+        setAuthMessage(
+          error.isNetwork
+            ? 'Le backend est injoignable. Démarrez-le puis reconnectez-vous.'
+            : error.message,
+        )
+      }
+    }
+  }, [applySession, refresh])
+
+  useEffect(() => {
+    if (bootstrapped.current) return
+    bootstrapped.current = true
+    if (readToken()) loadSession()
+  }, [loadSession])
+
+  const login = useCallback(
+    async (email, password) => {
+      const token = await authApi.login({ email, password })
+      writeToken(token.access_token)
+      try {
+        const me = await authApi.me()
+        if (!me.user.is_verified) {
+          writeToken(null)
+          const err = new Error(
+            'Votre compte n’est pas encore vérifié. Saisissez votre code de vérification ou demandez un nouvel envoi.',
+          )
+          err.code = 'verification_required'
+          err.email = email
+          throw err
+        }
+        applySession(me)
+        await refresh(me.business_ids[0])
+        return me
+      } catch (error) {
+        writeToken(null)
+        throw error
+      }
+    },
+    [applySession, refresh],
+  )
+
+  const register = useCallback(
+    async (payload) => {
+      const created = await authApi.register(payload)
+      // Le backend peut renvoyer un jeton de vérification en développement.
+      if (created?.verification_token) {
+        await authApi.verify(created.verification_token)
+        return login(payload.email, payload.password)
+      }
+      if (created?.verification_required) {
+        writeToken(null)
+        setAuth({ status: 'anonymous', user: null, businessIds: [] })
+        const message =
+          'Compte créé. Vérifiez votre e-mail pour activer votre compte, puis connectez-vous.'
+        setAuthMessage(message)
+        const err = new Error(message)
+        err.code = 'verification_required'
+        err.email = payload.email
+        throw err
+      }
+      return login(payload.email, payload.password)
+    },
+    [login],
+  )
+
+  const logout = useCallback(() => {
+    clearToken()
+    setAuth({ status: 'anonymous', user: null, businessIds: [] })
+    setAuthMessage(null)
+    setLive(EMPTY_LIVE)
+    setMode('live')
+    persistMode('live')
+    notify('Déconnecté', 'Vous avez été déconnecté de votre commerce.')
+  }, [notify])
+
+  const enterDemo = useCallback(() => {
+    setMode('demo')
+    persistMode('demo')
+  }, [])
+
+  const enterLive = useCallback(() => {
+    setMode('live')
+    persistMode('live')
+    if (readToken() && authRef.current.status !== 'authenticated') loadSession()
+  }, [loadSession])
+
+  const dispatchAction = useCallback(
+    (action) => {
+      if (modeRef.current === 'live') {
+        if (action.type === 'set-week') return
+        notify(
+          'Action indisponible',
+          'Cette action de démonstration ne modifie pas les données réelles. Utilisez l’assistant ou l’API métier.',
+        )
+        return
+      }
+      setApp((prev) => reducer(prev, action))
+    },
+    [notify],
+  )
+
+  const businessId = useCallback(() => authRef.current.businessIds[0], [])
+
+  const refreshCurrent = useCallback(() => refresh(businessId()), [businessId, refresh])
+
+  /* ------------------------------- Mutations ------------------------------- */
+
+  const createProduct = useCallback(
+    async (payload) => {
+      await catalogApi.createProduct(businessId(), payload)
+      await refreshCurrent()
+    },
+    [businessId, refreshCurrent],
+  )
+
+  const updateProduct = useCallback(
+    async (id, payload) => {
+      await catalogApi.updateProduct(businessId(), id, payload)
+      await refreshCurrent()
+    },
+    [businessId, refreshCurrent],
+  )
+
+  const toggleProduct = useCallback(
+    async (id, isActive) => {
+      await catalogApi.updateProduct(businessId(), id, { is_active: isActive })
+      await refreshCurrent()
+    },
+    [businessId, refreshCurrent],
+  )
+
+  const createCategory = useCallback(
+    async (name) => {
+      await catalogApi.createCategory(businessId(), { name })
+      await refreshCurrent()
+    },
+    [businessId, refreshCurrent],
+  )
+
+  const renameCategory = useCallback(
+    async (id, name) => {
+      await catalogApi.updateCategory(businessId(), id, { name })
+      await refreshCurrent()
+    },
+    [businessId, refreshCurrent],
+  )
+
+  const deleteCategory = useCallback(
+    async (id) => {
+      await catalogApi.deleteCategory(businessId(), id)
+      await refreshCurrent()
+    },
+    [businessId, refreshCurrent],
+  )
+
+  const confirmSale = useCallback(
+    async (id) => {
+      await salesApi.confirm(businessId(), id, null)
+      await refreshCurrent()
+    },
+    [businessId, refreshCurrent],
+  )
+
+  const cancelSale = useCallback(
+    async (id) => {
+      await salesApi.cancel(businessId(), id)
+      await refreshCurrent()
+    },
+    [businessId, refreshCurrent],
+  )
+
+  const createFinancialAccount = useCallback(
+    async (payload) => {
+      const account = await financialAccountsApi.create(businessId(), payload)
+      await refreshCurrent()
+      return account
+    },
+    [businessId, refreshCurrent],
+  )
+
+  const repayReceivable = useCallback(
+    async (receivableId, payload) => {
+      const result = await receivablesApi.repay(
+        businessId(),
+        receivableId,
+        payload,
+        idempotencyKey(),
+      )
+      await refreshCurrent()
+      return result
+    },
+    [businessId, refreshCurrent],
+  )
+
+  const closeAccount = useCallback(
+    async (payload) => {
+      const close = await reconciliationApi.close(businessId(), payload, idempotencyKey())
+      await refreshCurrent()
+      return close
+    },
+    [businessId, refreshCurrent],
+  )
+
+  const correctTransaction = useCallback(
+    async (id, payload) => {
+      const updated = await transactionsApi.correct(businessId(), id, payload)
+      await refreshCurrent()
+      return updated
+    },
+    [businessId, refreshCurrent],
+  )
+
+  const runAnalysis = useCallback(
+    async (closeId) => {
+      const analysis = await aiApi.explain(businessId(), closeId, idempotencyKey())
+      await refreshCurrent()
+      return analysis
+    },
+    [businessId, refreshCurrent],
+  )
+
+  const fetchWeeklySummary = useCallback(
+    async (weekStart) => {
+      const summary = await reportsApi.weeklySummary(businessId(), weekStart)
+      setLive((prev) => ({ ...prev, weeklySummary: summary }))
+      return summary
+    },
+    [businessId],
+  )
+
+  const sendAssistantMessage = useCallback(
+    async (text) => {
+      const currentUser = authRef.current.user
+      const fromNumber =
+        currentUser?.phone_number || `web-${String(currentUser?.id || 'local').slice(0, 8)}`
+      const result = await assistantApi.send({ from_number: fromNumber, text })
+      await refreshCurrent()
+      return result
+    },
+    [refreshCurrent],
+  )
+
+  const saveLocalPreferences = useCallback(
+    (settings) => {
+      setApp((prev) => reducer(prev, { type: 'save-local-settings', payload: settings }))
+    },
+    [],
+  )
+
+  /* ------------------------------ Valeurs dérivées ------------------------------ */
+
+  const liveWeek = useMemo(() => {
+    const bounds = weekBounds(new Date())
+    return { key: bounds.start, start: bounds.start, end: bounds.end, label: 'Semaine en cours', current: true }
+  }, [])
+
+  const demoWeek = WEEKS.find((w) => w.key === app.weekKey) || WEEKS[0]
+  const week = isLive ? liveWeek : demoWeek
+  const weeks = isLive ? [liveWeek] : WEEKS
+
+  const liveName =
+    auth.user?.display_name?.trim() ||
+    auth.user?.email?.split('@')[0] ||
+    'Mon commerce'
+
+  const business = isLive
+    ? {
+        name: liveName,
+        type: '—',
+        city: '—',
+        neighborhood: '—',
+        phone: auth.user?.phone_number || '—',
+        currency: 'FCFA (XOF)',
+        language: 'Français',
+        timezone: 'Africa/Lomé',
+        workspace: 'Espace boutique',
+      }
+    : app.business
+
+  const user = isLive
+    ? {
+        name: liveName,
+        role: 'Propriétaire',
+        initials: initials(liveName),
+        email: auth.user?.email || null,
+      }
+    : seedUser
+
+  const transactions = isLive ? live.transactions : app.transactions
+  const credits = isLive
+    ? live.receivables.filter((receivable) => receivable.balance > 0)
+    : app.credits
+  const financialAccounts = isLive ? live.financialAccounts : []
+  const closes = isLive ? live.closes : []
+
+  // Les soldes réels proviennent uniquement des comptes financiers du backend.
+  // Aucun compte initialisé → aucun solde affiché, jamais un zéro inventé.
+  const liveCash = financialAccounts
+    .filter((account) => account.accountType === 'cash')
+    .reduce((total, account) => total + account.theoreticalBalance, 0)
+  const liveMobile = financialAccounts
+    .filter((account) => account.accountType === 'mobile_money')
+    .reduce((total, account) => total + account.theoreticalBalance, 0)
+  const balances = isLive
+    ? financialAccounts.length
+      ? { cash: liveCash, tmoney: liveMobile, flooz: 0 }
+      : null
+    : app.balances
+
+  const capabilities = {
+    balances: isLive ? financialAccounts.length > 0 : true,
+    credits: true,
+    reconciliation: true,
+    catalogue: isLive,
+    assistant: true,
+    reports: true,
+  }
+
+  const pendingSales = isLive
+    ? live.sales.filter((sale) => sale.status === 'pending_confirmation')
+    : []
+
+  const today = isoDate(new Date())
+  const todayStats = statsForRange(transactions, today, today)
+
+  const value = {
+    // mode & session
+    mode,
+    isLive,
+    isAuthenticated,
+    auth,
+    authMessage,
+    login,
+    register,
+    logout,
+    enterDemo,
+    enterLive,
+    apiBaseUrlLabel: 'API BizSense',
+
+    // données
+    business,
+    user,
+    transactions,
+    credits,
+    balances,
+    financialAccounts,
+    closes,
+    analyses: isLive ? live.analyses : [],
+    weeklySummary: isLive ? live.weeklySummary : null,
+    whatsappStatus: isLive ? live.whatsappStatus : null,
+    financeError: isLive ? live.financeError : null,
+    notifications: isLive ? [] : app.notifications,
+    sales: isLive ? live.sales : [],
+    pendingSales,
+    products: isLive ? live.products : [],
+    categories: isLive ? live.categories : [],
+    todayStats,
+
+    // chargement
+    dataStatus: live.status,
+    dataError: live.error,
+    loadedAt: live.loadedAt,
+    refresh: refreshCurrent,
+
+    // période
+    week,
+    weeks,
+    isCurrentWeek: true,
+
+    // réglages locaux
+    settings: app.settings,
+    lastSaved: isLive ? clockLabel(live.loadedAt) : app.lastSaved,
+    lastClose: isLive ? null : app.lastClose,
+    saveLocalPreferences,
+
+    // actions
+    dispatch: dispatchAction,
+    notify,
+    toasts,
+    dismissToast,
+    createProduct,
+    updateProduct,
+    toggleProduct,
+    createCategory,
+    renameCategory,
+    deleteCategory,
+    confirmSale,
+    cancelSale,
+    createFinancialAccount,
+    repayReceivable,
+    closeAccount,
+    correctTransaction,
+    runAnalysis,
+    fetchWeeklySummary,
+    sendAssistantMessage,
+    capabilities,
+  }
+
+  return <StoreContext.Provider value={value}>{children}</StoreContext.Provider>
+}
+
+export function useStore() {
+  const ctx = useContext(StoreContext)
+  if (!ctx) throw new Error('useStore doit être utilisé dans StoreProvider')
+  return ctx
+}
+
+/* ---------------- Sélecteurs ---------------- */
+
+export function availableBalance(state) {
+  if (!state.balances) return null
+  return state.balances.cash + state.balances.tmoney + state.balances.flooz
+}
+
+export function mobileMoney(state) {
+  if (!state.balances) return null
+  return state.balances.tmoney + state.balances.flooz
+}
+
+/** Totaux de la période affichée, calculés depuis le registre. */
+export function weekStats(state) {
+  const week = state.week
+
+  if (state.mode === 'demo' && !week.current) {
+    const sales = week.sales
+    const expenses = week.expenses
+    return {
+      sales,
+      expenses,
+      net: sales - expenses,
+      repayments: 0,
+      creditSales: 0,
+      moneyIn: sales,
+      moneyOut: expenses,
+      count: null,
+      salesCount: null,
+      expensesCount: null,
+      repaymentCount: null,
+      salesDelta: week.salesDelta ?? 0,
+      expensesDelta: week.expensesDelta ?? 0,
+      archived: true,
+    }
+  }
+
+  const current = statsForRange(state.transactions, week.start, week.end)
+
+  // En démonstration, la semaine précédente provient des totaux archivés de demo.js
+  // (le registre de démonstration ne contient qu'une semaine).
+  if (state.mode === 'demo') {
+    const previous = previousWeeks[0] || { sales: 0, expenses: 0 }
+    return {
+      ...current,
+      salesDelta: percentDelta(current.sales, previous.sales),
+      expensesDelta: percentDelta(current.expenses, previous.expenses),
+      archived: false,
+    }
+  }
+
+  const previousBounds = shiftWeek(week, -1)
+  const previous = statsForRange(state.transactions, previousBounds.start, previousBounds.end)
+
+  return {
+    ...current,
+    salesDelta: percentDelta(current.sales, previous.sales),
+    expensesDelta: percentDelta(current.expenses, previous.expenses),
+    archived: false,
+  }
+}
+
+/** Rapport mensuel calculé sur le mois calendaire courant. */
+export function monthStats(state) {
+  const bounds = monthBounds(new Date())
+  const current = statsForRange(state.transactions, bounds.start, bounds.end)
+  const first = new Date()
+  const previousMonthEnd = new Date(first.getFullYear(), first.getMonth(), 0)
+  const previousBounds = monthBounds(previousMonthEnd)
+  const previous = statsForRange(state.transactions, previousBounds.start, previousBounds.end)
+  return {
+    ...current,
+    bounds,
+    salesDelta: percentDelta(current.sales, previous.sales),
+    expensesDelta: percentDelta(current.expenses, previous.expenses),
+  }
+}
+
+export function creditsStats(state) {
+  const active = state.credits.filter((c) => c.balance > 0)
+  const overdue = active.filter((c) => c.status === 'overdue')
+  return {
+    total: active.reduce((s, c) => s + c.balance, 0),
+    count: active.length,
+    overdueTotal: overdue.reduce((s, c) => s + c.balance, 0),
+    overdueCount: overdue.length,
+    upcomingCount: active.filter((c) => c.status === 'upcoming').length,
+    repaidThisWeek: state.transactions
+      .filter(
+        (t) =>
+          t.type === 'repayment' && t.date >= state.week.start && t.date <= state.week.end,
+      )
+      .reduce((s, t) => s + t.amount, 0),
+    available: true,
+  }
+}
+
+/** Regroupement par jour pour le graphique de la période. */
+export function dailySeries(state) {
+  if (state.mode === 'live') {
+    return dailySeriesForRange(state.transactions, state.week.start, state.week.end)
+  }
+
+  const days = []
+  const start = new Date(2026, 10, 9)
+  for (let i = 0; i < 7; i += 1) {
+    const d = new Date(start)
+    d.setDate(start.getDate() + i)
+    const iso = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+    const rows = state.transactions.filter((t) => t.date === iso)
+    days.push({
+      iso,
+      letter: ['L', 'M', 'M', 'J', 'V', 'S', 'D'][i],
+      sales: rows.filter((t) => t.type === 'sale').reduce((s, t) => s + t.amount, 0),
+      expenses: rows.filter((t) => t.type === 'expense').reduce((s, t) => s + t.amount, 0),
+    })
+  }
+  return days
+}

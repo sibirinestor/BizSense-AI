@@ -1,0 +1,121 @@
+import os
+from pathlib import Path
+
+import pytest
+from fastapi.testclient import TestClient
+
+# Configure isolated SQLite DB before importing app modules that build engines.
+# BIZ_TEST_DB_PATH permet des exécutions concurrentes sans verrou partagé.
+TEST_DB_PATH = Path(
+    os.environ.get("BIZ_TEST_DB_PATH", str(Path(__file__).resolve().parent / "test_bizsense.db"))
+)
+if TEST_DB_PATH.exists():
+    TEST_DB_PATH.unlink()
+os.environ["DATABASE_URL"] = f"sqlite:///{TEST_DB_PATH}"
+os.environ["WHATSAPP_PROVIDER"] = "simulated"
+
+from app.api.deps import _simulated_provider  # noqa: E402
+from app.api.routes.auth import (  # noqa: E402
+    _reset_request_last_sent,
+    _resend_verification_last_sent,
+    login_rate_limiter,
+    reset_request_ip_limiter,
+)
+from app.db.session import Base, SessionLocal, engine  # noqa: E402
+from app.main import app  # noqa: E402
+
+
+@pytest.fixture(autouse=True)
+def clean_database():
+    Base.metadata.drop_all(bind=engine)
+    Base.metadata.create_all(bind=engine)
+    _simulated_provider.clear()
+    login_rate_limiter.clear()
+    reset_request_ip_limiter.clear()
+    _resend_verification_last_sent.clear()
+    _reset_request_last_sent.clear()
+    yield
+    _simulated_provider.clear()
+    login_rate_limiter.clear()
+    reset_request_ip_limiter.clear()
+    _resend_verification_last_sent.clear()
+    _reset_request_last_sent.clear()
+
+
+def _register_user(client: TestClient, *, email: str, password: str = "Password123!", phone_number: str | None = None, display_name: str | None = None, business_name: str | None = None, verify: bool = True):
+    payload = {
+        "email": email,
+        "password": password,
+        "display_name": display_name,
+        "phone_number": phone_number,
+        "business_name": business_name,
+    }
+    resp = client.post("/api/auth/register", json=payload)
+    assert resp.status_code == 200, resp.text
+    data = resp.json()
+    if verify and data.get("verification_token"):
+        v = client.post("/api/auth/verify", json={"token": data["verification_token"]})
+        assert v.status_code == 200, v.text
+        data["user"] = v.json()["user"]
+    return {
+        "user": data["user"],
+        "business_id": data["business_id"],
+        "token": data["access_token"],
+        "headers": {"Authorization": f"Bearer {data['access_token']}"},
+        "verification_token": data.get("verification_token"),
+        "raw": data,
+    }
+
+
+@pytest.fixture()
+def raw_client():
+    with TestClient(app) as c:
+        yield c
+
+
+@pytest.fixture()
+def auth_context(raw_client):
+    return _register_user(raw_client, email="merchant@example.com", display_name="Merchant", business_name="Boutique Test")
+
+
+@pytest.fixture()
+def auth_headers(auth_context):
+    return auth_context["headers"]
+
+
+@pytest.fixture()
+def client(raw_client, auth_headers):
+    """Default client: authenticated as a test merchant.
+
+    Use `raw_client` for unauthenticated requests or to register/login other users.
+    """
+    orig_request = raw_client.request
+
+    def _request(method, url, **kwargs):
+        headers = kwargs.get("headers")
+        if headers is None:
+            headers = {}
+        else:
+            # make a mutable copy
+            headers = dict(headers)
+        if headers.pop("X-No-Auth", None) != "1":
+            for k, v in auth_headers.items():
+                headers.setdefault(k, v)
+        kwargs["headers"] = headers
+        return orig_request(method, url, **kwargs)
+
+    raw_client.request = _request
+    return raw_client
+
+
+@pytest.fixture()
+def db_session():
+    db = SessionLocal()
+    try:
+        yield db
+    finally:
+        db.close()
+
+
+def register_user(client: TestClient, *, email: str, password: str = "Password123!", phone_number: str | None = None, display_name: str | None = None, business_name: str | None = None, verify: bool = True):
+    return _register_user(client, email=email, password=password, phone_number=phone_number, display_name=display_name, business_name=business_name, verify=verify)

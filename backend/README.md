@@ -1,0 +1,100 @@
+# BizSense AI Backend (Phase 1)
+
+Phase 1 implements the local simulated WhatsApp conversation foundation:
+
+- FastAPI backend
+- SQLAlchemy persistence (SQLite by default, PostgreSQL via `DATABASE_URL`)
+- Messaging provider abstraction
+- Simulated WhatsApp adapter
+- Conversation and message persistence
+- Message processing with welcome flow and basic conversation state
+
+## Run locally
+
+```bash
+cd backend
+python -m venv .venv
+source .venv/bin/activate
+pip install -r requirements.txt
+cp .env.example .env
+uvicorn app.main:app --reload
+```
+
+API: `http://127.0.0.1:8000`
+Docs: `http://127.0.0.1:8000/docs`
+
+## Simulated WhatsApp conversation
+
+Use the simulation endpoint to test the conversation without Meta credentials:
+
+```bash
+curl -X POST http://127.0.0.1:8000/api/simulate/whatsapp \
+  -H "Content-Type: application/json" \
+  -d '{"from_number":"+22890000001","text":"Bonjour"}'
+```
+
+## Analyse financière P0-B (provider)
+
+Le provider d'analyse financière est indépendant de `AI_PROVIDER` et des variables
+`SALE_EXTRACTION_*`. Il est désactivé par défaut et ne crée ni endpoint ni migration.
+
+| Variable | Défaut | Rôle |
+| --- | --- | --- |
+| `FINANCIAL_ANALYSIS_PROVIDER` | `none` | `none` ou `rodium`. |
+| `RODIUM_API_URL` | `https://api.rodiumai.io/v1` | Base URL de l'API compatible OpenAI. |
+| `RODIUM_API_KEY` | vide | Obligatoire si le provider vaut `rodium`. |
+| `RODIUM_MODEL` | vide | Obligatoire si le provider vaut `rodium` ; aucun modèle n'est supposé disponible. |
+| `RODIUM_TIMEOUT_SECONDS` | `30` | Délai maximal d'un appel. |
+| `RODIUM_MAX_OUTPUT_TOKENS` | `1200` | Limite de sortie. |
+| `RODIUM_JSON_MODE` | `true` | Envoie `response_format={"type":"json_object"}` ; mettre `false` si le modèle ne le prend pas en charge. |
+| `RODIUM_TOKEN_PARAMETER` | `max_tokens` | `max_tokens` ou `max_completion_tokens` selon le modèle. |
+
+Exemple d'activation :
+
+```bash
+FINANCIAL_ANALYSIS_PROVIDER=rodium
+RODIUM_API_KEY=...
+RODIUM_MODEL=...
+```
+
+Le provider ne reçoit que des agrégats et des soldes : les identifiants internes, noms de
+comptes, descriptions libres, catégories de transactions, notes de clôture et données
+client sont exclus avant l'appel. Aucun retry automatique n'est effectué. Une clé ou un
+modèle manquant produit une erreur de configuration sûre, sans exposer la clé.
+
+## Authentification et e-mail
+
+La vérification de compte et la réinitialisation de mot de passe utilisent un jeton JWT.
+La livraison est configurable :
+
+```dotenv
+EMAIL_PROVIDER=smtp
+SMTP_HOST=smtp.example.com
+SMTP_PORT=587
+SMTP_USERNAME=...
+SMTP_PASSWORD=...
+SMTP_FROM=BizSense AI <no-reply@example.com>
+SMTP_STARTTLS=true
+FRONTEND_APP_URL=https://app.example.com
+```
+
+`EMAIL_PROVIDER=console` (développement) journalise le message sans l'envoyer. Les routes
+`POST /api/auth/forgot-password` et `POST /api/auth/reset-password` répondent de façon générique
+pour éviter l'énumération des comptes. Un jeton de reset est lié à l'empreinte du mot de passe et
+ne peut être utilisé qu'une fois ; les JWT émis avant le reset sont révoqués.
+
+## Tests
+
+```bash
+cd backend
+BIZ_TEST_DB_PATH=/tmp/bizsense-tests.db .venv/bin/pytest -q
+```
+
+PostgreSQL : les migrations sont validées sur PostgreSQL 16. Lancer `alembic upgrade head` avec
+`DATABASE_URL=postgresql+psycopg://...` puis vérifier `alembic current`.
+
+## Notes
+
+- WhatsApp Cloud API is not connected in Phase 1. Real webhook verification/sending is Phase 5.
+- AI transaction extraction is Phase 2/4; Phase 1 uses deterministic message handling and conversation state.
+- Financial calculations are deterministic backend services; Phase 1 does not persist financial transactions yet.
