@@ -107,6 +107,10 @@ class Settings(BaseSettings):
                 resolved.parent.mkdir(parents=True, exist_ok=True)
                 return f"sqlite:///{resolved}"
             Path(sqlite_path).parent.mkdir(parents=True, exist_ok=True)
+        if url.startswith("postgres://"):
+            return "postgresql+psycopg://" + url.removeprefix("postgres://")
+        if url.startswith("postgresql://"):
+            return "postgresql+psycopg://" + url.removeprefix("postgresql://")
         return url
 
 

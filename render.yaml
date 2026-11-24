@@ -1,0 +1,45 @@
+databases:
+  - name: bizsense-postgres
+    databaseName: bizsense
+    user: bizsense
+    plan: free
+    region: frankfurt
+
+services:
+  - type: web
+    name: bizsense-backend
+    runtime: docker
+    plan: free
+    region: frankfurt
+    branch: dev
+    dockerfilePath: ./backend/Dockerfile
+    dockerContext: ./backend
+    healthCheckPath: /health
+    autoDeployTrigger: commit
+    envVars:
+      - key: APP_ENV
+        value: staging
+      - key: DEBUG
+        value: "false"
+      - key: DATABASE_URL
+        fromDatabase:
+          name: bizsense-postgres
+          property: connectionString
+      - key: AUTH_SECRET_KEY
+        generateValue: true
+      - key: CORS_ORIGINS
+        value: http://localhost:5173,http://127.0.0.1:5173
+      - key: FRONTEND_APP_URL
+        value: http://localhost:5173
+      - key: EMAIL_PROVIDER
+        value: console
+      - key: WHATSAPP_PROVIDER
+        value: cloud
+      - key: WHATSAPP_VERIFY_TOKEN
+        sync: false
+      - key: WHATSAPP_API_VERSION
+        value: v21.0
+      - key: FINANCIAL_ANALYSIS_PROVIDER
+        value: none
+      - key: TRANSCRIPTION_PROVIDER
+        value: none

@@ -218,3 +218,33 @@ def test_production_rejects_openai_transcription_without_key():
             transcription_api_key="test-key",
         )
     )
+
+
+def test_managed_postgres_urls_use_the_psycopg_driver():
+    render_url = Settings(
+        _env_file=None,
+        database_url="postgres://user:pass@db.example.com:5432/bizsense?sslmode=require",
+    ).sqlalchemy_database_url
+    neon_url = Settings(
+        _env_file=None,
+        database_url="postgresql://user:pass@db.example.com/bizsense?sslmode=require",
+    ).sqlalchemy_database_url
+
+    assert render_url == (
+        "postgresql+psycopg://user:pass@db.example.com:5432/bizsense?sslmode=require"
+    )
+    assert neon_url == (
+        "postgresql+psycopg://user:pass@db.example.com/bizsense?sslmode=require"
+    )
+
+
+def test_explicit_psycopg_url_and_sqlite_path_are_unchanged():
+    explicit = Settings(
+        _env_file=None,
+        database_url="postgresql+psycopg://user:pass@db.example.com/bizsense",
+    ).sqlalchemy_database_url
+    sqlite_url = Settings(_env_file=None, database_url="sqlite:///./data/test.db").sqlalchemy_database_url
+
+    assert explicit == "postgresql+psycopg://user:pass@db.example.com/bizsense"
+    assert sqlite_url.startswith("sqlite:///")
+    assert sqlite_url.endswith("/backend/data/test.db")
