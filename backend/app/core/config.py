@@ -27,7 +27,10 @@ class Settings(BaseSettings):
     whatsapp_access_token: str = ""
     whatsapp_phone_number_id: str = ""
     whatsapp_app_secret: str = ""
-    whatsapp_api_version: str = "v21.0"
+    # v21.0 cesse d'être servie par Meta le 21/01/2027.
+    whatsapp_api_version: str = "v26.0"
+    # Numéro Business affichable (chiffres), pour construire le lien wa.me.
+    whatsapp_display_phone_number: str = ""
     whatsapp_graph_base_url: str = "https://graph.facebook.com"
     whatsapp_timeout_seconds: float = 15.0
 
@@ -43,13 +46,26 @@ class Settings(BaseSettings):
     rodium_api_key: str = ""
     rodium_api_url: str = "https://api.rodiumai.io/v1"
     rodium_model: str = ""
-    rodium_timeout_seconds: float = 30.0
-    rodium_max_output_tokens: int = 1200
+    # Modèles de secours pour l'analyse, séparés par des virgules.
+    rodium_fallback_models: str = ""
+    # Les modèles à raisonnement décomptent leur réflexion de ce plafond.
+    rodium_timeout_seconds: float = 90.0
+    rodium_max_output_tokens: int = 6000
     rodium_json_mode: bool = True
     rodium_token_parameter: str = "max_tokens"  # max_tokens | max_completion_tokens
 
+    # Modèle rapide RodiumAI : compréhension des messages et transcription.
+    rodium_fast_model: str = "google/gemini-3.8-flash"
+    rodium_fast_timeout_seconds: float = 25.0
+    rodium_fast_max_output_tokens: int = 4000
+    # Mesuré sur gemini-3.8-flash : ~3 s au lieu de 5 à 23 s. Vide = non envoyé.
+    rodium_fast_reasoning_effort: str = "low"
+
+    # Reformulation IA des messages non compris par l'extracteur déterministe.
+    message_understanding_provider: str = "none"  # none | rodium
+
     # Sale comprehension (Task 8). "simulated" is deterministic and free (default).
-    sale_extraction_provider: str = "simulated"  # simulated | openai | none
+    sale_extraction_provider: str = "simulated"  # simulated | rodium | openai | none
     sale_extraction_api_key: str = ""
     sale_extraction_api_url: str = "https://api.openai.com/v1/chat/completions"
     sale_extraction_model: str = "gpt-4o-mini"
@@ -59,7 +75,7 @@ class Settings(BaseSettings):
     stt_api_key: str = ""
 
     # Transcription vocale (Task 4)
-    transcription_provider: str = "none"  # none | simulated | openai
+    transcription_provider: str = "none"  # none | simulated | rodium | openai
     transcription_api_key: str = ""
     transcription_api_url: str = "https://api.openai.com/v1/audio/transcriptions"
     transcription_model: str = "gpt-4o-mini-transcribe"
@@ -87,6 +103,8 @@ class Settings(BaseSettings):
     smtp_ssl: bool = False
     smtp_timeout_seconds: float = 10.0
     frontend_app_url: str = "http://localhost:5173"
+    # Affiché publiquement sur /privacy (URL exigée par Meta).
+    privacy_contact_email: str = ""
 
     # Comma-separated list. Wildcards are refused by the CORS middleware configuration.
     cors_origins: str = "http://localhost:5173,http://127.0.0.1:5173,http://localhost:3000"

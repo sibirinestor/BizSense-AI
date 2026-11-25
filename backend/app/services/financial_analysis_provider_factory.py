@@ -6,6 +6,7 @@ remplacer un fournisseur ne nécessite donc aucune modification de ce service.
 
 from __future__ import annotations
 
+import logging
 import math
 from urllib.parse import urlparse
 
@@ -14,14 +15,19 @@ import httpx
 from app.core.config import Settings, get_settings
 from app.schemas.financial_analysis import FinancialSnapshot
 from app.services.financial_analysis_provider import (
+    FinancialAnalysisAuthenticationError,
     FinancialAnalysisConfigurationError,
     FinancialAnalysisDisabled,
     FinancialAnalysisProvider,
     FinancialAnalysisResult,
+    FinancialAnalysisTimeout,
+    FinancialAnalysisUnavailable,
 )
 from app.services.providers.rodium_financial_provider import (
     RodiumFinancialAnalysisProvider,
 )
+
+logger = logging.getLogger(__name__)
 
 DEFAULT_RODIUM_API_URL = "https://api.rodiumai.io/v1"
 _ALLOWED_PROVIDERS = {"none", "rodium"}
@@ -38,6 +44,29 @@ class _DisabledFinancialAnalysisProvider:
             "Le service d'analyse financière n'est pas configuré "
             "(FINANCIAL_ANALYSIS_PROVIDER=none). Les calculs financiers restent disponibles."
         )
+
+
+class _FallbackFinancialAnalysisProvider:
+    """Essaie les modèles dans l'ordre, un seul appel chacun.
+
+    Le repli n'a lieu que si le fournisseur a rejeté l'appel (non facturé). Un
+    délai dépassé ou une réponse invalide a pu être facturé : pas de second appel.
+    """
+
+    name = "rodium"
+
+    def __init__(self, providers: list[RodiumFinancialAnalysisProvider]) -> None:
+        self._providers = providers
+
+    async def analyze(self, snapshot: FinancialSnapshot) -> FinancialAnalysisResult:
+        for provider in self._providers[:-1]:
+            try:
+                return await provider.analyze(snapshot)
+            except (FinancialAnalysisTimeout, FinancialAnalysisAuthenticationError):
+                raise
+            except FinancialAnalysisUnavailable as exc:
+                logger.warning("Financial analysis falls back to next model (%s)", exc.code)
+        return await self._providers[-1].analyze(snapshot)
 
 
 def build_financial_analysis_provider(
@@ -99,13 +128,24 @@ def build_financial_analysis_provider(
             "'max_completion_tokens'."
         )
 
-    return RodiumFinancialAnalysisProvider(
-        api_key=api_key,
-        api_url=api_url,
-        model=model,
-        timeout_seconds=timeout_seconds,
-        max_output_tokens=max_output_tokens,
-        json_mode=bool(cfg.rodium_json_mode),
-        token_parameter=token_parameter,
-        transport=transport,
-    )
+    models = [model]
+    for name in (getattr(cfg, "rodium_fallback_models", "") or "").split(","):
+        if name.strip() and name.strip() not in models:
+            models.append(name.strip())
+
+    providers = [
+        RodiumFinancialAnalysisProvider(
+            api_key=api_key,
+            api_url=api_url,
+            model=candidate,
+            timeout_seconds=timeout_seconds,
+            max_output_tokens=max_output_tokens,
+            json_mode=bool(cfg.rodium_json_mode),
+            token_parameter=token_parameter,
+            transport=transport,
+        )
+        for candidate in models
+    ]
+    if len(providers) == 1:
+        return providers[0]
+    return _FallbackFinancialAnalysisProvider(providers)

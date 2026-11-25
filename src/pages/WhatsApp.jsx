@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { Icon } from '../components/Icon.jsx'
 import { PageHeader } from '../components/ui.jsx'
 import { useRouter } from '../lib/router.jsx'
+import { whatsappApi } from '../lib/api.js'
 import { useStore } from '../lib/store.jsx'
 import { formatFCFA, formatNumber } from '../lib/format.js'
 
@@ -35,6 +36,95 @@ const LIVE_PROMPTS = [
   'Combien ai-je vendu cette semaine ?',
   'Quel est mon solde ?',
 ]
+
+function LinkWhatsApp() {
+  const { whatsappStatus, notify, refresh } = useStore()
+  const [link, setLink] = useState(null)
+  const [busy, setBusy] = useState(false)
+  const linked = whatsappStatus?.linked_numbers || []
+
+  async function run(action) {
+    setBusy(true)
+    try {
+      await action()
+    } catch (err) {
+      notify('WhatsApp', err.message || 'Réessayez dans un instant.')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const generate = () => run(async () => setLink(await whatsappApi.createLinkCode()))
+  const check = () =>
+    run(async () => {
+      await refresh()
+      setLink(null)
+    })
+  const unlink = () =>
+    run(async () => {
+      await whatsappApi.unlink()
+      await refresh()
+      notify('Numéro délié', 'Ce numéro n’accède plus à votre commerce.')
+    })
+
+  return (
+    <section className="card" aria-labelledby="link-title">
+      <h2 className="card-title" id="link-title" style={{ fontSize: 19 }}>
+        {linked.length ? 'Votre numéro est relié.' : 'Reliez votre numéro WhatsApp.'}
+      </h2>
+      <p className="card-sub">
+        {linked.length
+          ? `${linked.join(', ')} · les opérations confirmées sur WhatsApp arrivent dans ce tableau de bord.`
+          : 'Sans liaison, les messages de ce numéro vont dans un espace séparé, absent de ce tableau de bord.'}
+      </p>
+
+      {link && (
+        <div style={{ marginTop: 14 }} role="status">
+          <p className="card-sub">Envoyez ce message depuis votre WhatsApp (valable 10 minutes) :</p>
+          <p className="connected__phone" style={{ margin: '8px 0' }}>{link.message}</p>
+          {link.wa_link && (
+            <a className="btn btn--primary btn--block" href={link.wa_link} target="_blank" rel="noreferrer">
+              Ouvrir WhatsApp
+              <Icon name="arrowRight" size={13} />
+            </a>
+          )}
+          <button
+            type="button"
+            className="btn btn--soft btn--block"
+            style={{ marginTop: 8 }}
+            onClick={check}
+            disabled={busy}
+          >
+            J’ai envoyé le message
+          </button>
+        </div>
+      )}
+
+      {!link && (
+        <button
+          type="button"
+          className={`btn btn--block ${linked.length ? 'btn--soft' : 'btn--primary'}`}
+          style={{ marginTop: 14 }}
+          onClick={generate}
+          disabled={busy}
+        >
+          {linked.length ? 'Relier un autre numéro' : 'Obtenir mon code'}
+        </button>
+      )}
+      {!link && linked.length > 0 && (
+        <button
+          type="button"
+          className="btn btn--soft btn--block"
+          style={{ marginTop: 8 }}
+          onClick={unlink}
+          disabled={busy}
+        >
+          Délier
+        </button>
+      )}
+    </section>
+  )
+}
 
 function LiveAssistant({ navigate }) {
   const { business, sendAssistantMessage, pendingSales, notify, whatsappStatus } = useStore()
@@ -120,6 +210,7 @@ function LiveAssistant({ navigate }) {
 
       <div className="grid grid--2 mt-gap" style={{ alignItems: 'start' }}>
         <div className="stack-gap">
+          {whatsappStatus?.cloud_configured && <LinkWhatsApp />}
           <section className="card" aria-labelledby="live-natural-title">
             <h2 className="card-title" id="live-natural-title">
               Dites-le naturellement.

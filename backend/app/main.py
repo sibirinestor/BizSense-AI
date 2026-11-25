@@ -13,6 +13,7 @@ from app.api.routes import (
     financial_accounts,
     health,
     pending_confirmations,
+    privacy,
     products,
     receivables,
     reconciliations,
@@ -85,6 +86,17 @@ def validate_runtime_security(cfg=None) -> None:
                 "RODIUM_MODEL must be configured when FINANCIAL_ANALYSIS_PROVIDER=rodium."
             )
 
+    for setting in (
+        "sale_extraction_provider",
+        "transcription_provider",
+        "message_understanding_provider",
+    ):
+        uses_rodium = (getattr(s, setting, "") or "").strip().lower() == "rodium"
+        if uses_rodium and not (getattr(s, "rodium_api_key", "") or "").strip():
+            raise RuntimeError(
+                f"RODIUM_API_KEY must be configured when {setting.upper()}=rodium."
+            )
+
     if (getattr(s, "transcription_provider", "") or "none").strip().lower() == "openai":
         transcription_key = (getattr(s, "transcription_api_key", "") or "").strip() or (
             getattr(s, "stt_api_key", "") or ""
@@ -106,6 +118,7 @@ app.add_middleware(
 )
 
 app.include_router(health.router)
+app.include_router(privacy.router)
 app.include_router(auth.router)
 app.include_router(ai_analyses.router)
 app.include_router(audit.router)

@@ -20,6 +20,15 @@ class WhatsAppCloudError(RuntimeError):
     pass
 
 
+def _meta_error_code(response: httpx.Response) -> int | None:
+    """Code numérique Meta uniquement : le corps peut contenir des données."""
+    try:
+        code = response.json()["error"]["code"]
+    except (ValueError, KeyError, TypeError):
+        return None
+    return code if isinstance(code, int) else None
+
+
 def verify_webhook_signature(raw_body: bytes, signature_header: str | None, app_secret: str) -> bool:
     """Vérifie X-Hub-Signature-256 en temps constant."""
     if not app_secret or not signature_header:
@@ -39,7 +48,7 @@ class WhatsAppCloudProvider(MessagingProvider):
         *,
         access_token: str,
         phone_number_id: str,
-        api_version: str = "v21.0",
+        api_version: str = "v26.0",
         base_url: str = "https://graph.facebook.com",
         timeout_seconds: float = 15.0,
         transport: httpx.AsyncBaseTransport | None = None,
@@ -75,7 +84,10 @@ class WhatsAppCloudProvider(MessagingProvider):
         except httpx.HTTPError as exc:
             raise WhatsAppCloudError("WhatsApp send failed (network).") from exc
         if response.status_code >= 400:
-            raise WhatsAppCloudError(f"WhatsApp send failed ({response.status_code}).")
+            raise WhatsAppCloudError(
+                f"WhatsApp send failed ({response.status_code}, "
+                f"Meta code {_meta_error_code(response)})."
+            )
         try:
             data = response.json()
         except ValueError:
@@ -85,6 +97,24 @@ class WhatsAppCloudProvider(MessagingProvider):
         if isinstance(messages, list) and messages and isinstance(messages[0], dict):
             external_id = messages[0].get("id")
         return {"provider": self.channel, "external_message_id": external_id}
+
+    async def mark_read(self, message_id: str) -> None:
+        """Marque le message lu et affiche « en train d'écrire ». Jamais bloquant."""
+        url = f"{self.base_url}/{self.api_version}/{self.phone_number_id}/messages"
+        try:
+            async with self._client() as client:
+                await client.post(
+                    url,
+                    json={
+                        "messaging_product": "whatsapp",
+                        "status": "read",
+                        "message_id": message_id,
+                        "typing_indicator": {"type": "text"},
+                    },
+                    headers={"Authorization": f"Bearer {self.access_token}"},
+                )
+        except httpx.HTTPError:
+            return
 
     async def download_media(self, media_id: str, *, max_bytes: int) -> tuple[bytes, str | None]:
         """Télécharge un média Meta en deux étapes (metadata puis fichier)."""

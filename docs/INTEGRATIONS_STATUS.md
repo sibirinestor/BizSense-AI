@@ -8,9 +8,9 @@ contient une validation antérieure.
 
 | Intégration | Code présent | Configuration | Test réel | Statut |
 | --- | --- | --- | --- | --- |
-| WhatsApp Cloud API | Oui : client Graph, webhook, signature HMAC, texte, audio, déduplication, filtrage du `phone_number_id` configuré, routage par `(wa_id, phone_number_id)`. | Non : `WHATSAPP_PROVIDER=simulated` par défaut ; jetons Meta absents. | Non : webhook testé avec signature et transport simulés ; aucun message Meta réel. | **Prêt à configurer, non validé en réel.** |
-| RodiumAI | Oui : provider OpenAI-compatible, JSON mode, validation stricte, idempotence, UI **et réponse conversationnelle en lecture seule sur la dernière clôture**. | Non : `FINANCIAL_ANALYSIS_PROVIDER=none` ; clé et modèle absents. | Non : transports httpx simulés ; provider conversationnel injecté uniquement dans les tests. | **Branché au chat, non validé en réel.** |
-| Transcription | Oui : client OpenAI `/audio/transcriptions`, transport simulé, plafonds format/taille/durée, média Meta, MIME avec codec, premier vocal traité après l'accueil. | Non : `TRANSCRIPTION_PROVIDER=none` ; clé absente. | Non : requêtes multipart et erreurs testées avec `httpx.MockTransport` ; aucun audio réel. | **Prêt à configurer, non validé en réel.** |
+| WhatsApp Cloud API | Oui : client Graph, webhook signé, acquittement immédiat, déduplication atomique, statuts de remise, texte, audio, liaison du numéro par code. | Non : identifiants Meta absents. Guide : `docs/WHATSAPP_SETUP.md`. | Non : Meta simulé ; aucun message Meta réel. | **Prêt à configurer, non validé en réel.** |
+| RodiumAI | Oui : analyse de clôture (modèle de secours), extraction des ventes, reformulation des messages, transcription. | Oui en local (`backend/.env`) ; clé à saisir dans Render. | Oui le 25/11/2026 : appels réels aux trois modèles, parcours complet avec Meta simulé. | **Validé en réel, hors WhatsApp réel.** |
+| Transcription | Oui : endpoint RodiumAI (ou OpenAI), plafonds format/taille/durée. | Oui : `TRANSCRIPTION_PROVIDER=rodium`. | Oui : un vocal français de synthèse en OGG/Opus avec Gemini 3.8 Flash. Aucune voix humaine, ni Mina/Éwé. | **Fonctionnel, à éprouver sur de vraies voix.** |
 | E-mail transactionnel | Oui : `app/services/email_service.py`, SMTP et mode console, vérification + reset. | Partielle : serveur SMTP local de validation ; aucun fournisseur externe. | Oui pour SMTP local : messages réellement livrés et utilisés. Non pour un fournisseur externe. | **Fonctionnel localement ; fournisseur externe à configurer.** |
 | PostgreSQL | Oui : SQLAlchemy, migrations Alembic, compose. | Oui en validation : PostgreSQL 16 éphémère sur `127.0.0.1:5436`. | Oui : 8 migrations, downgrade/upgrade, parcours API complet. | **Validé en conditions locales.** |
 | Livraison SMS | Non. | Non. | Non. | **Absent — non requis si l'e-mail suffit.** |
@@ -44,7 +44,7 @@ WHATSAPP_VERIFY_TOKEN=<secret aléatoire>
 WHATSAPP_ACCESS_TOKEN=<token Meta>
 WHATSAPP_PHONE_NUMBER_ID=<id du numéro>
 WHATSAPP_APP_SECRET=<secret de l'app Meta>
-WHATSAPP_API_VERSION=v21.0
+WHATSAPP_API_VERSION=v26.0
 WHATSAPP_GRAPH_BASE_URL=https://graph.facebook.com
 ```
 
@@ -72,9 +72,7 @@ Procédure de recette Meta :
 
 Points de vigilance :
 
-- Le webhook traite les messages de façon synchrone. Meta attend un acquittement rapide ; un
-  appel de transcription ou d'IA lent peut provoquer un retry. La déduplication protège des
-  doublons, mais une file de traitement est recommandée avant une charge réelle.
+- Le webhook acquitte Meta immédiatement puis traite en arrière-plan, dans le même processus.
 - Le filtre `phone_number_id` est volontaire : un webhook partagé entre plusieurs numéros ne
   traite que le numéro configuré.
 - Le téléchargement audio est limité par `TRANSCRIPTION_MAX_BYTES` ; la durée réelle n'est pas
@@ -89,8 +87,8 @@ RODIUM_MODEL=<modèle exact disponible>
 RODIUM_API_URL=https://api.rodiumai.io/v1
 RODIUM_JSON_MODE=true
 RODIUM_TOKEN_PARAMETER=max_tokens
-RODIUM_MAX_OUTPUT_TOKENS=1200
-RODIUM_TIMEOUT_SECONDS=30
+RODIUM_MAX_OUTPUT_TOKENS=6000
+RODIUM_TIMEOUT_SECONDS=90
 ```
 
 Le endpoint appelé est `POST {RODIUM_API_URL}/chat/completions`. Le modèle n'est pas supposé :
@@ -202,15 +200,14 @@ métier complet et les migrations ont été exécutés sur PostgreSQL 16.
 - Tests automatisés : **356 tests backend** au 24/11/2026, dont les webhooks WhatsApp, la
   transcription simulée, les erreurs fournisseur et le client OpenAI avec transport simulé.
 - Tests frontend : **36 tests**, build Vite réussi (61 modules).
-- Aucun appel réel à Meta, RodiumAI ou OpenAI n'a été effectué : les clés ne sont pas disponibles.
-  Les statuts ci-dessus ne doivent pas être lus comme une validation en production.
-- Le webhook est synchrone ; la file de traitement et le test de concurrence multi-instance
-  restent à faire.
+- RodiumAI : appels réels le 25/11/2026. Meta : aucun appel réel, identifiants absents.
+- Tests backend au 25/11/2026 : **390**. La migration 0009 n'a pas été jouée sur PostgreSQL.
+- Le test de concurrence multi-instance reste à faire.
 
 ## 4. Limites de sécurité signalées
 
-- L'association automatique d'un numéro WhatsApp à un compte Web existant n'est **pas** faite :
-  un premier contact crée un espace distinct. Une liaison par code à usage unique reste nécessaire.
+- Un numéro WhatsApp se relie à un compte Web par code à usage unique (10 minutes, stocké haché).
+  Un numéro déclaré à l'inscription ou dans le simulateur ne donne aucun accès.
 - L'identité WhatsApp est désormais recherchée par `(wa_id, phone_number_id)` ; un même numéro
   utilisé sur deux numéros Meta ne provoque plus `MultipleResultsFound`. Il réutilise toutefois
   le propriétaire existant, faute de procédure d'appairage multi-commerce.

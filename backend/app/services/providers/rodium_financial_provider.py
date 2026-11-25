@@ -38,6 +38,9 @@ Règles impératives :
 - Toute hypothèse doit être présentée comme une hypothèse, avec sa justification et un niveau de confiance low/medium/high.
 - Ne présente jamais une hypothèse comme un fait.
 - Ne propose aucune modification des données financières.
+- N'écris AUCUN montant en chiffres ou en lettres dans summary, statement, reason, label, action ou reasons : les montants figurent uniquement dans le champ amount des faits. Écris « un manque par rapport au solde théorique », jamais le chiffre. Une réponse contenant un montant dans un texte est rejetée. Seules les dates au format AAAA-MM-JJ et les compteurs inférieurs à 100 sont admis.
+- Limites strictes, sinon la réponse est rejetée : summary 350 caractères ; chaque statement, reason et action 180 caractères ; chaque label 120 caractères ; 5 faits, 3 hypothèses, 3 données manquantes, 3 recommandations et 3 reasons au maximum. Garde les plus utiles.
+- Écris pour un commerçant non comptable : phrases courtes, en français, sans nom de champ technique.
 - Réponds exclusivement par un objet JSON valide, sans texte avant ou après.
 
 Format JSON attendu :

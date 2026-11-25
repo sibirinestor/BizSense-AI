@@ -13,6 +13,14 @@ if TEST_DB_PATH.exists():
     TEST_DB_PATH.unlink()
 os.environ["DATABASE_URL"] = f"sqlite:///{TEST_DB_PATH}"
 os.environ["WHATSAPP_PROVIDER"] = "simulated"
+# Un backend/.env réel ne doit jamais déclencher d'appel payant pendant les tests.
+os.environ["RODIUM_API_KEY"] = ""
+os.environ["RODIUM_MODEL"] = ""
+os.environ["RODIUM_FALLBACK_MODELS"] = ""
+os.environ["FINANCIAL_ANALYSIS_PROVIDER"] = "none"
+os.environ["TRANSCRIPTION_PROVIDER"] = "none"
+os.environ["SALE_EXTRACTION_PROVIDER"] = "simulated"
+os.environ["MESSAGE_UNDERSTANDING_PROVIDER"] = "none"
 
 from app.api.deps import _simulated_provider  # noqa: E402
 from app.api.routes.auth import (  # noqa: E402

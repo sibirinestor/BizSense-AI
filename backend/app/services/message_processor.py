@@ -10,6 +10,7 @@ import httpx
 
 from sqlalchemy.orm import Session
 
+from app.ai.message_rewriter import build_message_rewriter, may_contain_amount
 from app.ai.sale_extraction import (
     SaleExtractionError,
     SaleExtractionInvalidResponse,
@@ -723,6 +724,15 @@ async def _handle_turn(
     settings = get_settings()
     extractor = get_transaction_extractor(settings.default_timezone)
     extraction = extractor.extract(text)
+    # Aucune opération trouvée par les règles : l'IA peut reformuler le message,
+    # puis les mêmes règles (et la confirmation) s'appliquent à la reformulation.
+    if not extraction.operations and may_contain_amount(text):
+        rewriter = build_message_rewriter(settings)
+        rewritten = await rewriter.rewrite(text) if rewriter is not None else None
+        if rewritten:
+            candidate = extractor.extract(rewritten)
+            if candidate.operations:
+                extraction = candidate
     return await _handle_extraction_result(db, provider, conversation, wa_id, extraction, inbound)
 
 

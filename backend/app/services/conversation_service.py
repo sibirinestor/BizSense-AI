@@ -7,6 +7,9 @@ from app.models.conversation import Conversation, Message
 from app.models.enums import ConversationState, MessageDirection, MessageStatus, MessageType
 from app.models.merchant import Business, User, WhatsAppIdentity
 
+# Les identités du simulateur ne doivent jamais recevoir de messages Meta réels.
+SIMULATED_PHONE_NUMBER_ID = "simulated"
+
 
 def utcnow() -> datetime:
     return datetime.now(timezone.utc)
@@ -33,14 +36,17 @@ def get_or_create_merchant(
     identity = db.execute(stmt).scalars().first()
 
     # Ancienne identité créée avant l'ajout du phone_number_id : on l'adopte
-    # uniquement si elle est unique pour ce numéro, sans jamais lever
-    # MultipleResultsFound lorsqu'un commerçant utilise deux numéros Meta.
+    # sans jamais lever MultipleResultsFound lorsqu'un commerçant utilise deux
+    # numéros Meta. Une identité appartenant à un compte web n'est jamais
+    # adoptée : elle a pu être créée par le simulateur avec le numéro d'autrui.
     if identity is None and phone_number_id:
         identity = db.execute(
             select(WhatsAppIdentity)
+            .join(User, User.id == WhatsAppIdentity.user_id)
             .where(
                 WhatsAppIdentity.wa_id == wa_id,
                 WhatsAppIdentity.phone_number_id.is_(None),
+                User.hashed_password.is_(None),
             )
             .order_by(WhatsAppIdentity.created_at.asc())
         ).scalars().first()
@@ -60,11 +66,24 @@ def get_or_create_merchant(
 
     # Même numéro WhatsApp utilisé sur deux numéros Business : réutiliser le
     # propriétaire existant au lieu de violer l'unicité de users.phone_number.
-    user = db.execute(
+    # Un compte web qui a seulement déclaré ce numéro à l'inscription n'en a pas
+    # prouvé la possession : il doit passer par le code de liaison.
+    phone_owner = db.execute(
         select(User).where(User.phone_number == wa_id)
     ).scalars().first()
+    user = phone_owner
+    if user is not None and user.hashed_password is not None:
+        user = db.execute(
+            select(User)
+            .join(WhatsAppIdentity, WhatsAppIdentity.user_id == User.id)
+            .where(WhatsAppIdentity.wa_id == wa_id, User.hashed_password.is_(None))
+            .order_by(User.created_at.asc())
+        ).scalars().first()
     if user is None:
-        user = User(phone_number=wa_id, display_name=sender_name)
+        user = User(
+            phone_number=wa_id if phone_owner is None else None,
+            display_name=sender_name,
+        )
         db.add(user)
         db.flush()
     elif sender_name and not user.display_name:

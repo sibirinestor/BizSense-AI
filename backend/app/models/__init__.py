@@ -6,6 +6,7 @@ from app.models.sales import Sale, SaleLine
 from app.models.conversation import Conversation, Message, WebhookEvent
 from app.models.finance import Customer, CustomerReceivable, PendingConfirmation, Transaction
 from app.models.merchant import Business, FinancialAccount, User, WhatsAppIdentity
+from app.models.whatsapp_link import WhatsAppLinkCode
 
 __all__ = [
     "AIFinancialAnalysis",
@@ -27,4 +28,5 @@ __all__ = [
     "User",
     "WebhookEvent",
     "WhatsAppIdentity",
+    "WhatsAppLinkCode",
 ]

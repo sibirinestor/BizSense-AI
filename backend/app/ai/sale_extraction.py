@@ -16,6 +16,7 @@ Two providers are available:
 from __future__ import annotations
 
 import json
+import logging
 import re
 import unicodedata
 from datetime import datetime
@@ -25,6 +26,8 @@ from typing import Protocol
 import httpx
 
 from app.schemas.sale_extraction import ExtractedSaleLine, SaleExtractionDraft
+
+logger = logging.getLogger(__name__)
 
 
 class SaleExtractionError(RuntimeError):
@@ -399,8 +402,10 @@ Règles:
 - "unit_price" est le prix unitaire en FCFA entier uniquement s'il est explicitement donné, sinon null.
 - "quantity" est un nombre (peut être décimal) uniquement si explicitement donné, sinon null.
 - "payment_method": cash, mobile_money ou unknown.
-- "amount_paid": montant encaissé mentionné, sinon null.
-- "paid_in_full": true seulement si le commerçant dit explicitement comptant/tout payé.
+- « 2 sacs à 18000 » : 18000 est le prix UNITAIRE, jamais le montant encaissé.
+- « 2 sacs pour 36000 » : 36000 est le total de la ligne ; unit_price = total divisé par la quantité si le résultat est entier, sinon null.
+- "amount_paid": montant encaissé, seulement s'il est annoncé comme payé/versé/donné (« il a payé 5000 »), sinon null.
+- "paid_in_full": true si le commerçant dit comptant, tout payé, ou simplement « payé » (« payé en espèces ») sans montant partiel ni crédit ; sinon false.
 - "customer_name": nom du client seulement s'il est explicitement mentionné, sinon null.
 - "is_sale": true seulement si le message décrit une vente de produits identifiables.
 Réponds uniquement avec un objet JSON conforme au schéma, sans texte autour.
@@ -420,11 +425,17 @@ class OpenAISaleExtractionProvider:
         api_url: str,
         model: str,
         timeout_seconds: float = 20.0,
+        max_output_tokens: int | None = None,
+        reasoning_effort: str = "",
+        transport: httpx.AsyncBaseTransport | None = None,
     ) -> None:
         self.api_key = api_key
         self.api_url = api_url
         self.model = model
         self.timeout_seconds = timeout_seconds
+        self.max_output_tokens = max_output_tokens
+        self.reasoning_effort = reasoning_effort
+        self._transport = transport
 
     async def extract_sale(self, text: str, *, now: datetime | None = None) -> SaleExtractionDraft:
         if not self.api_key or not self.api_url:
@@ -439,8 +450,14 @@ class OpenAISaleExtractionProvider:
                 {"role": "user", "content": (text or "").strip()},
             ],
         }
+        if self.max_output_tokens:
+            payload["max_tokens"] = self.max_output_tokens
+        if self.reasoning_effort:
+            payload["reasoning_effort"] = self.reasoning_effort
         try:
-            async with httpx.AsyncClient(timeout=self.timeout_seconds) as client:
+            async with httpx.AsyncClient(
+                timeout=self.timeout_seconds, transport=self._transport
+            ) as client:
                 response = await client.post(
                     self.api_url,
                     headers={
@@ -470,6 +487,24 @@ class OpenAISaleExtractionProvider:
             raise SaleExtractionInvalidResponse("invalid sale extraction response") from exc
 
 
+class FallbackSaleExtractionProvider:
+    """Provider IA avec repli sur l'analyseur déterministe gratuit."""
+
+    def __init__(
+        self, primary: SaleExtractionProvider, fallback: SaleExtractionProvider
+    ) -> None:
+        self.primary = primary
+        self.fallback = fallback
+        self.name = primary.name
+
+    async def extract_sale(self, text: str, *, now: datetime | None = None) -> SaleExtractionDraft:
+        try:
+            return await self.primary.extract_sale(text, now=now)
+        except SaleExtractionError as exc:
+            logger.warning("Sale extraction falls back to rules (%s)", type(exc).__name__)
+            return await self.fallback.extract_sale(text, now=now)
+
+
 def build_sale_extraction_provider(
     *,
     provider: str,
@@ -477,6 +512,8 @@ def build_sale_extraction_provider(
     api_url: str,
     model: str,
     timeout_seconds: float,
+    max_output_tokens: int | None = None,
+    reasoning_effort: str = "",
 ) -> SaleExtractionProvider | None:
     name = (provider or "").strip().lower()
     if name in {"", "none", "disabled"}:
@@ -489,6 +526,21 @@ def build_sale_extraction_provider(
             api_url=api_url,
             model=model,
             timeout_seconds=timeout_seconds,
+        )
+    if name == "rodium":
+        rules = SimulatedSaleExtractionProvider()
+        if not api_key:
+            return rules
+        return FallbackSaleExtractionProvider(
+            OpenAISaleExtractionProvider(
+                api_key=api_key,
+                api_url=api_url,
+                model=model,
+                timeout_seconds=timeout_seconds,
+                max_output_tokens=max_output_tokens,
+                reasoning_effort=reasoning_effort,
+            ),
+            rules,
         )
     return None
 

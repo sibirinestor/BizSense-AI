@@ -58,6 +58,9 @@ class FakeCloudProvider:
         self.sent.append((to, body))
         return {"external_message_id": f"wamid.out.{len(self.sent)}"}
 
+    async def mark_read(self, message_id: str):
+        return None
+
     async def download_media(self, media_id: str, *, max_bytes: int):
         self.media_calls.append(media_id)
         return b"fake-audio-bytes", "audio/ogg"

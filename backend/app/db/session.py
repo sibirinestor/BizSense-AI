@@ -15,7 +15,8 @@ def _build_engine():
     url = settings.sqlalchemy_database_url
     is_sqlite = url.startswith("sqlite")
     connect_args = {"check_same_thread": False} if is_sqlite else {}
-    engine = create_engine(url, connect_args=connect_args, future=True)
+    # hide_parameters : les messages des commerçants ne doivent pas finir dans les logs.
+    engine = create_engine(url, connect_args=connect_args, future=True, hide_parameters=True)
     if is_sqlite:
         # SQLite ignores foreign keys unless explicitly enabled per connection.
         @event.listens_for(engine, "connect")

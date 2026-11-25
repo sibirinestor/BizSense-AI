@@ -241,7 +241,9 @@ def _detect_customer_name(text: str, tx_type: TransactionType) -> str | None:
         if m:
             name = m.group(1).strip(" .,!?:;")
             if _normalize(name) not in {"client", "un", "une", "cash", "momo", "flooz", "tmoney"}:
-                return " ".join(w.capitalize() for w in name.split())
+                cleaned = _leading_person_name(name)
+                if cleaned:
+                    return cleaned
     if tx_type in {TransactionType.CREDIT_SALE, TransactionType.CUSTOMER_REPAYMENT}:
         return _extract_name_after_keywords(ntext, ["client", "de", "du"])
     return None
@@ -280,6 +282,18 @@ def _clean_person_name(raw: str) -> str | None:
     if not words:
         return None
     return " ".join(w.capitalize() for w in words)
+
+
+def _leading_person_name(raw: str) -> str | None:
+    """« kossi en mobile » → « Kossi » : s'arrête au premier mot non nominal."""
+    words: list[str] = []
+    for word in raw.split():
+        if _normalize(word) in _NAME_FILLER_WORDS:
+            if words:
+                break
+            continue
+        words.append(word.capitalize())
+    return " ".join(words) or None
 
 
 def _detect_supplier_name(text: str) -> str | None:

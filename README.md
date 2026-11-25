@@ -111,8 +111,9 @@ actions de démonstration sont refusées avec un message explicite.
   oriente vers Rapprochement pour éviter toute confusion avec une dépense.
 - **PostgreSQL** : migrations et parcours API validés sur PostgreSQL 16 ; la suite
   automatisée tourne sur SQLite pour l'isolation.
-- **Association d'un numéro WhatsApp à un compte Web existant** : non automatique. Un premier
-  contact crée un espace WhatsApp distinct ; une procédure de liaison explicite reste à faire.
+- **Association d'un numéro WhatsApp à un compte Web existant** : par code à usage unique
+  (page « Assistant WhatsApp »). Sans liaison, un premier contact crée un espace distinct.
+  Configuration Meta pas à pas : `docs/WHATSAPP_SETUP.md`.
 - **Profil du commerce** : `GET /api/auth/me` ne renvoie pas encore le nom du commerce.
 
 ## Tests et build

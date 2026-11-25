@@ -37,9 +37,37 @@ services:
         value: cloud
       - key: WHATSAPP_VERIFY_TOKEN
         sync: false
+      - key: PRIVACY_CONTACT_EMAIL
+        sync: false
+      - key: WHATSAPP_ACCESS_TOKEN
+        sync: false
+      - key: WHATSAPP_PHONE_NUMBER_ID
+        sync: false
+      - key: WHATSAPP_APP_SECRET
+        sync: false
+      - key: WHATSAPP_DISPLAY_PHONE_NUMBER
+        sync: false
       - key: WHATSAPP_API_VERSION
-        value: v21.0
+        value: v26.0
+      - key: RODIUM_API_KEY
+        sync: false
+      - key: RODIUM_API_URL
+        value: https://api.rodiumai.io/v1
       - key: FINANCIAL_ANALYSIS_PROVIDER
-        value: none
+        value: rodium
+      - key: RODIUM_MODEL
+        value: anthropic/claude-fable-5-2
+      - key: RODIUM_FALLBACK_MODELS
+        value: google/gemini-3.1-pro-preview
+      - key: RODIUM_TIMEOUT_SECONDS
+        value: "90"
+      - key: RODIUM_MAX_OUTPUT_TOKENS
+        value: "6000"
+      - key: RODIUM_FAST_MODEL
+        value: google/gemini-3.8-flash
+      - key: MESSAGE_UNDERSTANDING_PROVIDER
+        value: rodium
+      - key: SALE_EXTRACTION_PROVIDER
+        value: rodium
       - key: TRANSCRIPTION_PROVIDER
-        value: none
+        value: rodium

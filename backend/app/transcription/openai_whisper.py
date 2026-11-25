@@ -43,7 +43,9 @@ class OpenAITranscriptionProvider(AudioTranscriptionProvider):
         model: str,
         timeout_seconds: float = 60.0,
         transport: httpx.AsyncBaseTransport | None = None,
+        name: str = "openai",
     ) -> None:
+        self.name = name
         if not api_key:
             raise TranscriptionError("Transcription API key is not configured")
         self.api_key = api_key

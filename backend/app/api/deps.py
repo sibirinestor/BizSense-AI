@@ -115,6 +115,16 @@ def get_sale_extraction_provider() -> SaleExtractionProvider | None:
     provider = (settings.sale_extraction_provider or "none").lower().strip()
     if provider == "simulated":
         return _simulated_sale_extraction_provider
+    if provider == "rodium":
+        return build_sale_extraction_provider(
+            provider=provider,
+            api_key=settings.rodium_api_key.strip(),
+            api_url=f"{settings.rodium_api_url.rstrip('/')}/chat/completions",
+            model=settings.rodium_fast_model,
+            timeout_seconds=settings.rodium_fast_timeout_seconds,
+            max_output_tokens=settings.rodium_fast_max_output_tokens,
+            reasoning_effort=settings.rodium_fast_reasoning_effort.strip(),
+        )
     return build_sale_extraction_provider(
         provider=provider,
         api_key=settings.sale_extraction_api_key,
@@ -131,6 +141,16 @@ def get_transcription_provider() -> AudioTranscriptionProvider | None:
         return None
     if provider == "simulated":
         return _simulated_transcription_provider
+    if provider == "rodium":
+        rodium_key = (settings.rodium_api_key or "").strip()
+        if not rodium_key:
+            return None
+        return OpenAITranscriptionProvider(
+            api_key=rodium_key,
+            api_url=f"{settings.rodium_api_url.rstrip('/')}/audio/transcriptions",
+            model=settings.rodium_fast_model,
+            name="rodium",
+        )
     if provider == "openai":
         api_key = (settings.transcription_api_key or "").strip() or (
             settings.stt_api_key or ""

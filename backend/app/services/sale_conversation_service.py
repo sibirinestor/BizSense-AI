@@ -640,8 +640,9 @@ def _apply_clarification_answer(
 
     if question.kind == "customer":
         name = _clean_customer_answer(answer)
-        if not name:
-            question.text = "Quel est le nom du client ?"
+        if not name or re.search(r"\d", name) or len(name.split()) > 5:
+            # Une phrase ou une autre opération n'est pas un nom de client.
+            question.text = "Quel est le nom du client ? Réponds seulement par son nom."
             return False
         payload.customer_name = name[:160]
         candidates = _customers_named(db, business_id=business_id, name=payload.customer_name)

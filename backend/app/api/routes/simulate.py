@@ -13,6 +13,7 @@ from app.messaging.base import MessagingProvider
 from app.transcription.base import AudioTranscriptionProvider
 from app.models.merchant import User
 from app.schemas.conversation import ConversationRead, MessageRead, SimulatedInboundMessage, SimulationResponse
+from app.services.conversation_service import SIMULATED_PHONE_NUMBER_ID
 from app.services.message_processor import process_inbound_message
 
 router = APIRouter(prefix="/api/simulate", tags=["simulation"])
@@ -30,7 +31,9 @@ async def simulate_whatsapp_message(
     result = await process_inbound_message(
         db,
         provider=provider,
-        payload=payload,
+        # Isole le simulateur : le numéro saisi n'est pas vérifié et ne doit
+        # jamais capter les messages WhatsApp réels de son propriétaire.
+        payload=payload.model_copy(update={"phone_number_id": SIMULATED_PHONE_NUMBER_ID}),
         channel="whatsapp_simulated",
         authenticated_user=current_user,
         transcription_provider=transcription_provider,

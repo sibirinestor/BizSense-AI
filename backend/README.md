@@ -44,8 +44,13 @@ Le provider d'analyse financière est indépendant de `AI_PROVIDER` et des varia
 | `RODIUM_API_URL` | `https://api.rodiumai.io/v1` | Base URL de l'API compatible OpenAI. |
 | `RODIUM_API_KEY` | vide | Obligatoire si le provider vaut `rodium`. |
 | `RODIUM_MODEL` | vide | Obligatoire si le provider vaut `rodium` ; aucun modèle n'est supposé disponible. |
-| `RODIUM_TIMEOUT_SECONDS` | `30` | Délai maximal d'un appel. |
-| `RODIUM_MAX_OUTPUT_TOKENS` | `1200` | Limite de sortie. |
+| `RODIUM_TIMEOUT_SECONDS` | `90` | Délai maximal d'un appel. |
+| `RODIUM_MAX_OUTPUT_TOKENS` | `6000` | Limite de sortie, réflexion du modèle comprise. |
+| `RODIUM_FALLBACK_MODELS` | vide | Modèles de secours de l'analyse, séparés par des virgules. |
+| `RODIUM_FAST_MODEL` | `google/gemini-3.8-flash` | Messages WhatsApp et transcription. |
+| `MESSAGE_UNDERSTANDING_PROVIDER` | `none` | `rodium` : reformule les messages non compris par les règles. |
+| `SALE_EXTRACTION_PROVIDER` | `simulated` | `rodium` : IA, avec repli sur les règles. |
+| `TRANSCRIPTION_PROVIDER` | `none` | `rodium` : messages vocaux. |
 | `RODIUM_JSON_MODE` | `true` | Envoie `response_format={"type":"json_object"}` ; mettre `false` si le modèle ne le prend pas en charge. |
 | `RODIUM_TOKEN_PARAMETER` | `max_tokens` | `max_tokens` ou `max_completion_tokens` selon le modèle. |
 

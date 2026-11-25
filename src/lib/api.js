@@ -158,6 +158,8 @@ export const reportsApi = {
 
 export const whatsappApi = {
   status: () => api.get('/api/whatsapp/status'),
+  createLinkCode: (businessId) => api.post(`/api/whatsapp/link-code${scope(businessId)}`),
+  unlink: () => api.delete('/api/whatsapp/link'),
 }
 
 /* --------------------------------- Assistant -------------------------------- */
