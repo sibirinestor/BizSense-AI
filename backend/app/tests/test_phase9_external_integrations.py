@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+from pathlib import Path
 from types import SimpleNamespace
 
 import httpx
@@ -247,4 +248,6 @@ def test_explicit_psycopg_url_and_sqlite_path_are_unchanged():
 
     assert explicit == "postgresql+psycopg://user:pass@db.example.com/bizsense"
     assert sqlite_url.startswith("sqlite:///")
-    assert sqlite_url.endswith("/backend/data/test.db")
+    sqlite_path = Path(sqlite_url.removeprefix("sqlite:///"))
+    backend_dir = Path(__file__).resolve().parents[2]
+    assert sqlite_path == (backend_dir / "data" / "test.db").resolve()

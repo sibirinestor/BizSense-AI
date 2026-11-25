@@ -2,6 +2,7 @@ import json
 import os
 import sqlite3
 import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -391,7 +392,7 @@ def test_migration_on_existing_db_preserves_data(tmp_path):
     env = os.environ.copy()
     env["DATABASE_URL"] = f"sqlite:///{db_path}"
     # Run alembic upgrade head on the legacy DB copy
-    cmd = [str(backend_dir / ".venv" / "bin" / "alembic"), "-c", str(backend_dir / "alembic.ini"), "upgrade", "head"]
+    cmd = [sys.executable, "-m", "alembic", "-c", str(backend_dir / "alembic.ini"), "upgrade", "head"]
     proc = subprocess.run(cmd, cwd=str(backend_dir), env=env, capture_output=True, text=True, timeout=120)
     assert proc.returncode == 0, f"alembic failed\nstdout:\n{proc.stdout}\nstderr:\n{proc.stderr}"
 
