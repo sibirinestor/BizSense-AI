@@ -1,0 +1,39 @@
+node_modules/
+dist/
+.DS_Store
+*.log
+.vite/
+.marscode/
+
+# Variables d'environnement : jamais de secrets versionnés
+.env
+.env.local
+.env.*.local
+backend/.env
+!.env.example
+
+# Python / backend
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+backend/data/
+*.db
+*.db-journal
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+
+# Artefacts locaux et temporaires
+# (profils d'outils, brouillons de travail : ne jamais publier)
+tmp/
+*.sqlite3
+*.db-wal
+*.db-shm
+
+# OS / editor
+.idea/
+.DS_Store

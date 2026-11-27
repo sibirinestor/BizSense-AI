@@ -1,0 +1,112 @@
+# Backend BizSense AI sur Render.
+#
+# Le frontend n'est pas déclaré ici : il est publié sur Cloudflare Pages
+# (https://bizsense-ai.pages.dev) avec la Function functions/api/[[path]].js qui
+# proxifie /api/* vers ce service. Un site statique Render en doublon a été
+# retiré : deux frontends à synchroniser, deux origines CORS, deux caches.
+#
+# Base : PostgreSQL managé externe (Neon, voir docs/POSTGRESQL.md). La base
+# PostgreSQL gratuite de Render expire 30 jours après sa création et est
+# supprimée 14 jours plus tard : inutilisable pour un pilote.
+services:
+  - type: web
+    name: bizsense-backend
+    runtime: docker
+    # `starter` : instance persistante, sans mise en veille. Le plan `free`
+    # s'endort après 15 min d'inactivité (première requête à 30-60 s) et ne
+    # convient pas à un MVP utilisé régulièrement. Le plan payant doit être
+    # validé avant la première mise en ligne.
+    plan: starter
+    # Région la plus proche des utilisateurs (Togo) et de la base Neon
+    # (eu-central-1 / Francfort).
+    region: frankfurt
+    branch: dev
+    dockerfilePath: ./backend/Dockerfile
+    dockerContext: ./backend
+    # /health/ready vérifie la connexion PostgreSQL ; il renvoie 200 même si un
+    # canal externe (WhatsApp/Rodium) n'est pas encore configuré.
+    healthCheckPath: /health/ready
+    # Migration unique avant de basculer le trafic : évite que plusieurs
+    # instances lancent `alembic upgrade head` en parallèle.
+    preDeployCommand: python -m scripts.migrate
+    # Déploiement manuel : la CI doit être verte et le pilote validé avant.
+    autoDeployTrigger: "off"
+    envVars:
+      # `staging` tant que les secrets ne sont pas tous renseignés ; passer à
+      # `production` active la validation stricte au démarrage (refus de boot
+      # si un secret est faible ou manquant).
+      - key: APP_ENV
+        value: staging
+      - key: DEBUG
+        value: "false"
+      # Les migrations ne sont pas lancées au démarrage : elles le sont par
+      # `preDeployCommand` ci-dessus.
+      - key: DB_AUTO_MIGRATE
+        value: "false"
+      # URL PostgreSQL externe, ex. Neon (postgresql+psycopg://...?sslmode=require).
+      - key: DATABASE_URL
+        sync: false
+      - key: AUTH_SECRET_KEY
+        generateValue: true
+      # Le conteneur n'est joignable que via le proxy Render, qui réécrit
+      # X-Forwarded-For. Sans cette valeur, tous les clients partageraient
+      # l'IP du proxy et les limites par IP deviendraient globales.
+      - key: FORWARDED_ALLOW_IPS
+        value: "*"
+      # Origine du site publié sur Cloudflare Pages. Ajouter d'autres origines
+      # (préversions, futur domaine) séparées par des virgules.
+      - key: CORS_ORIGINS
+        value: https://bizsense-ai.pages.dev
+      # Utilisée dans les liens de vérification et de réinitialisation.
+      - key: FRONTEND_APP_URL
+        value: https://bizsense-ai.pages.dev
+      - key: EMAIL_PROVIDER
+        value: smtp
+      - key: SMTP_HOST
+        sync: false
+      - key: SMTP_PORT
+        value: "587"
+      - key: SMTP_USERNAME
+        sync: false
+      - key: SMTP_PASSWORD
+        sync: false
+      - key: SMTP_FROM
+        sync: false
+      - key: WHATSAPP_PROVIDER
+        value: cloud
+      - key: WHATSAPP_VERIFY_TOKEN
+        sync: false
+      - key: PRIVACY_CONTACT_EMAIL
+        sync: false
+      - key: WHATSAPP_ACCESS_TOKEN
+        sync: false
+      - key: WHATSAPP_PHONE_NUMBER_ID
+        sync: false
+      - key: WHATSAPP_APP_SECRET
+        sync: false
+      - key: WHATSAPP_DISPLAY_PHONE_NUMBER
+        sync: false
+      - key: WHATSAPP_API_VERSION
+        value: v26.0
+      - key: RODIUM_API_KEY
+        sync: false
+      - key: RODIUM_API_URL
+        value: https://api.rodiumai.io/v1
+      - key: FINANCIAL_ANALYSIS_PROVIDER
+        value: rodium
+      - key: RODIUM_MODEL
+        value: anthropic/claude-fable-5-2
+      - key: RODIUM_FALLBACK_MODELS
+        value: google/gemini-3.1-pro-preview
+      - key: RODIUM_TIMEOUT_SECONDS
+        value: "90"
+      - key: RODIUM_MAX_OUTPUT_TOKENS
+        value: "6000"
+      - key: RODIUM_FAST_MODEL
+        value: google/gemini-3.8-flash
+      - key: MESSAGE_UNDERSTANDING_PROVIDER
+        value: rodium
+      - key: SALE_EXTRACTION_PROVIDER
+        value: rodium
+      - key: TRANSCRIPTION_PROVIDER
+        value: rodium
