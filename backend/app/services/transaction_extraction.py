@@ -1,0 +1,641 @@
+"""Deterministic transaction extraction for Phase 2.
+
+This module intentionally does not depend on an LLM. It exposes a small interface so an
+AI-backed extractor can be plugged in later.
+"""
+
+from __future__ import annotations
+
+import re
+import unicodedata
+from dataclasses import dataclass
+from datetime import datetime, timedelta
+from typing import Protocol
+from zoneinfo import ZoneInfo
+
+from app.models.enums import PaymentMethod, TransactionType
+from app.schemas.transaction import ExtractionResult, TransactionOperationDraft
+
+AMOUNT_TOKEN_RE = re.compile(
+    r"(?<!\d)(\d{1,3}(?:[ \u00A0.,]\d{3})+|\d+)(?:\s*(fcfa|f\s*cfa|cfa|f|xof))?(?!\d)",
+    re.IGNORECASE,
+)
+SPLIT_RE = re.compile(r"\s*(?:[\n;]+|\s+(?:et|puis|ensuite)\s+)\s*", re.IGNORECASE)
+
+_MONTHS = {
+    "janvier": 1,
+    "fevrier": 2,
+    "mars": 3,
+    "avril": 4,
+    "mai": 5,
+    "juin": 6,
+    "juillet": 7,
+    "aout": 8,
+    "septembre": 9,
+    "octobre": 10,
+    "novembre": 11,
+    "decembre": 12,
+}
+_MONTH_DATE_RE = re.compile(
+    r"\b(\d{1,2})(?:er)?\s+(" + "|".join(_MONTHS) + r")\b",
+    re.IGNORECASE,
+)
+_NUMERIC_DATE_RE = re.compile(
+    r"\b(\d{1,2})[/-](\d{1,2})(?:[/-](\d{2,4}))?\b"
+)
+_MONTH_DATE_MASK_RE = re.compile(
+    r"\b\d{1,2}(?:er)?\s+(?:" + "|".join(_MONTHS) + r")\b",
+    re.IGNORECASE,
+)
+
+
+class TransactionExtractor(Protocol):
+    def extract(self, text: str, *, now: datetime | None = None) -> ExtractionResult: ...
+
+
+@dataclass
+class _Candidate:
+    text: str
+    amount: int
+    start: int
+    end: int
+
+
+def _normalize(text: str) -> str:
+    text = text.strip().lower()
+    text = unicodedata.normalize("NFKD", text)
+    text = "".join(ch for ch in text if not unicodedata.combining(ch))
+    text = re.sub(r"[’']", "'", text)
+    text = re.sub(r"\s+", " ", text)
+    return text
+
+
+def _normalize_for_match(text: str) -> str:
+    return _normalize(text)
+
+
+def _parse_amount(raw: str) -> int | None:
+    cleaned = raw.strip().replace("\u00a0", " ")
+    cleaned = re.sub(r"[.,\s]", "", cleaned)
+    if not cleaned.isdigit():
+        return None
+    try:
+        value = int(cleaned)
+    except ValueError:
+        return None
+    if value <= 0:
+        return None
+    return value
+
+
+def _mask_dates(text: str) -> str:
+    """Évite de confondre une date explicite (20/11) avec un montant."""
+    masked = _NUMERIC_DATE_RE.sub(" ", text)
+    return _MONTH_DATE_MASK_RE.sub(" ", masked)
+
+
+def _extract_amounts(text: str) -> list[_Candidate]:
+    candidates: list[_Candidate] = []
+    for match in AMOUNT_TOKEN_RE.finditer(_mask_dates(text)):
+        raw = match.group(1)
+        amount = _parse_amount(raw)
+        if amount is None:
+            continue
+        # Ignore tiny bare numbers likely not money unless explicitly marked currency.
+        has_currency = bool(match.group(2))
+        if not has_currency and amount < 50:
+            continue
+        candidates.append(_Candidate(text=raw, amount=amount, start=match.start(), end=match.end()))
+    return candidates
+
+
+def _contains_any(text: str, keywords: list[str]) -> bool:
+    return any(k in text for k in keywords)
+
+
+def _detect_payment_method(text: str) -> PaymentMethod:
+    mobile = ["momo", "mobile money", "flooz", "tmoney", "t-money", "mix by yas", "wave", "om", "orange money"]
+    cash = ["cash", "espece", "especes", "liquide", "en caisse"]
+    if _contains_any(text, mobile):
+        return PaymentMethod.MOBILE_MONEY
+    if _contains_any(text, cash):
+        return PaymentMethod.CASH
+    return PaymentMethod.UNKNOWN
+
+
+def _detect_category(text: str, tx_type: TransactionType) -> str | None:
+    category_map = [
+        ("transport", ["transport", "taxi", "moto", "carburant", "essence", "gasoil"]),
+        ("loyer", ["loyer"]),
+        ("electricite", ["electricite", "courant", "energie"]),
+        ("eau", ["eau"]),
+        ("salaires", ["salaire", "salaires"]),
+        ("communication", ["internet", "credit tel", "telephone", "forfait"]),
+        ("stock", ["stock", "marchandise", "marchandises", "inventaire", "approvisionnement"]),
+        ("fournisseur", ["fournisseur"]),
+    ]
+    for category, keywords in category_map:
+        if _contains_any(text, keywords):
+            if tx_type == TransactionType.STOCK_PURCHASE and category == "stock":
+                return "stock"
+            if tx_type != TransactionType.STOCK_PURCHASE or category != "stock":
+                return category
+    if tx_type == TransactionType.STOCK_PURCHASE:
+        return "stock"
+    if tx_type == TransactionType.CREDIT_SALE:
+        return "vente_credit"
+    if tx_type in {TransactionType.CASH_SALE, TransactionType.MOBILE_MONEY_SALE}:
+        return "vente"
+    if tx_type == TransactionType.CUSTOMER_REPAYMENT:
+        return "remboursement_client"
+    if tx_type == TransactionType.SUPPLIER_PAYMENT:
+        return "paiement_fournisseur"
+    if tx_type == TransactionType.PERSONAL_WITHDRAWAL:
+        return "retrait_personnel"
+    if tx_type == TransactionType.INTERNAL_TRANSFER:
+        return "transfert_interne"
+    if tx_type == TransactionType.EXPENSE:
+        return "depense"
+    return None
+
+
+def _date_question() -> str:
+    return (
+        "Je n'ai pas compris la date indiquée. Précise une date passée, "
+        "par exemple « hier », « 20/11 » ou « le 20 novembre »."
+    )
+
+
+def _detect_occurred_at(text: str, now: datetime) -> tuple[datetime, str | None]:
+    """Retourne la date détectée et une question si une date explicite est invalide.
+
+    Une date explicite ne doit jamais être remplacée silencieusement par la date
+    du jour. Les dates futures sont refusées : une opération ne peut pas être
+    enregistrée avant d'avoir eu lieu.
+    """
+    if "avant-hier" in text or "avant hier" in text:
+        return now - timedelta(days=2), None
+    if "hier" in text:
+        return now - timedelta(days=1), None
+    if "aujourd'hui" in text or "aujourd’hui" in text or "ce jour" in text:
+        return now, None
+
+    month_match = _MONTH_DATE_RE.search(text)
+    if month_match:
+        day = int(month_match.group(1))
+        month = _MONTHS[month_match.group(2).lower()]
+        try:
+            candidate = now.replace(year=now.year, month=month, day=day)
+        except ValueError:
+            return now, _date_question()
+        if candidate.date() > now.date():
+            return now, "Cette date est dans le futur. Indique une date passée pour l'opération."
+        return candidate, None
+
+    numeric_match = _NUMERIC_DATE_RE.search(text)
+    if numeric_match:
+        day = int(numeric_match.group(1))
+        month = int(numeric_match.group(2))
+        raw_year = numeric_match.group(3)
+        year = now.year if raw_year is None else int(raw_year)
+        if raw_year is not None and len(raw_year) == 2:
+            year += 2000
+        try:
+            candidate = now.replace(year=year, month=month, day=day)
+        except ValueError:
+            return now, _date_question()
+        if candidate.date() > now.date():
+            return now, "Cette date est dans le futur. Indique une date passée pour l'opération."
+        return candidate, None
+
+    return now, None
+
+
+def _extract_name_after_keywords(text: str, keywords: list[str]) -> str | None:
+    # Very conservative name extraction: capture 1-3 words after keyword.
+    ntext = _normalize_for_match(text)
+    for kw in keywords:
+        m = re.search(rf"\b{re.escape(_normalize_for_match(kw))}\s+([a-z][a-z\-']+(?:\s+[a-z][a-z\-']+){{0,2}})", ntext, re.IGNORECASE)
+        if m:
+            candidate = m.group(1).strip(" .,!?:;")
+            lowered = _normalize(candidate)
+            stopwords = {"me", "m", "nous", "a", "au", "aux", "pour", "de", "du", "le", "la", "les", "un", "une", "cash", "momo"}
+            if lowered in stopwords:
+                continue
+            return " ".join(w.capitalize() for w in candidate.split())
+    return None
+
+
+def _detect_customer_name(text: str, tx_type: TransactionType) -> str | None:
+    # "Kossi me doit ..." / "remboursement de Kossi" / "vente a credit a Kossi"
+    ntext = _normalize_for_match(text)
+    patterns = [
+        r"\b([a-z][a-z\-']+(?:\s+[a-z][a-z\-']+){0,2})\s+me\s+doit\b",
+        r"\b([a-z][a-z\-']+(?:\s+[a-z][a-z\-']+){0,2})\s+a\s+rembourse\b",
+        r"\bremboursement\s+(?:de|du|d')\s*([a-z][a-z\-']+(?:\s+[a-z][a-z\-']+){0,2})",
+        r"\bcredit\s+(?:a|au|pour)\s+([a-z][a-z\-']+(?:\s+[a-z][a-z\-']+){0,2})",
+        r"\bclient\s+([a-z][a-z\-']+(?:\s+[a-z][a-z\-']+){0,2})",
+    ]
+    for pattern in patterns:
+        m = re.search(pattern, ntext, re.IGNORECASE)
+        if m:
+            name = m.group(1).strip(" .,!?:;")
+            if _normalize(name) not in {"client", "un", "une", "cash", "momo", "flooz", "tmoney"}:
+                cleaned = _leading_person_name(name)
+                if cleaned:
+                    return cleaned
+    if tx_type in {TransactionType.CREDIT_SALE, TransactionType.CUSTOMER_REPAYMENT}:
+        return _extract_name_after_keywords(ntext, ["client", "de", "du"])
+    return None
+
+
+_NAME_FILLER_WORDS = {
+    "en",
+    "au",
+    "aux",
+    "a",
+    "chez",
+    "de",
+    "du",
+    "le",
+    "la",
+    "les",
+    "mon",
+    "ma",
+    "mes",
+    "un",
+    "une",
+    "cash",
+    "espece",
+    "especes",
+    "liquide",
+    "momo",
+    "mobile",
+    "money",
+    "flooz",
+    "tmoney",
+}
+
+
+def _clean_person_name(raw: str) -> str | None:
+    words = [w for w in raw.split() if _normalize(w) not in _NAME_FILLER_WORDS]
+    if not words:
+        return None
+    return " ".join(w.capitalize() for w in words)
+
+
+def _leading_person_name(raw: str) -> str | None:
+    """« kossi en mobile » → « Kossi » : s'arrête au premier mot non nominal."""
+    words: list[str] = []
+    for word in raw.split():
+        if _normalize(word) in _NAME_FILLER_WORDS:
+            if words:
+                break
+            continue
+        words.append(word.capitalize())
+    return " ".join(words) or None
+
+
+def _detect_supplier_name(text: str) -> str | None:
+    ntext = _normalize_for_match(text)
+    patterns = [
+        r"\bfournisseur\s+([a-z][a-z\-']+(?:\s+[a-z][a-z\-']+){0,2})",
+        r"\bpaye\s+(?:au\s+)?fournisseur\s+([a-z][a-z\-']+(?:\s+[a-z][a-z\-']+){0,2})",
+    ]
+    for pattern in patterns:
+        m = re.search(pattern, ntext, re.IGNORECASE)
+        if m:
+            name = _clean_person_name(m.group(1).strip(" .,!?:;"))
+            if name:
+                return name
+    return None
+
+
+_CASH_ACCOUNT_TOKENS = ["cash", "espece", "especes", "caisse", "liquide"]
+_MOBILE_MONEY_ACCOUNT_TOKENS = [
+    "momo",
+    "mobile money",
+    "flooz",
+    "tmoney",
+    "t-money",
+    "wave",
+    "orange money",
+]
+
+
+def _detect_transfer_accounts(text: str) -> tuple[str | None, str | None]:
+    """Infer transfer direction from the order in which both accounts are mentioned."""
+    cash_positions = [text.find(token) for token in _CASH_ACCOUNT_TOKENS if token in text]
+    momo_positions = [text.find(token) for token in _MOBILE_MONEY_ACCOUNT_TOKENS if token in text]
+    if not cash_positions or not momo_positions:
+        return None, None
+    if min(cash_positions) < min(momo_positions):
+        return "cash", "mobile_money"
+    return "mobile_money", "cash"
+
+
+def _looks_like_transfer(text: str) -> bool:
+    return _contains_any(text, ["transfert", "transferer", "transfere", "deplace"]) and _contains_any(
+        text,
+        ["cash", "espece", "especes", "caisse", "momo", "flooz", "tmoney", "mobile money", "compte"],
+    )
+
+
+def _looks_like_credit_sale(text: str) -> bool:
+    return _contains_any(text, ["a credit", "au credit", "credit", "dette", "me doit", "il me doit", "elle me doit"])
+
+
+def _looks_like_repayment(text: str) -> bool:
+    return _contains_any(text, ["rembourse", "remboursement", "a paye sa dette", "regle sa dette"])
+
+
+def _looks_like_supplier_payment(text: str) -> bool:
+    has_supplier = "fournisseur" in text
+    has_payment = _contains_any(text, ["paye", "payer", "paie", "regle", "regler", "verse", "versement", "remis"])
+    return has_supplier and has_payment
+
+
+def _looks_like_stock_purchase(text: str) -> bool:
+    return _contains_any(text, ["achat stock", "acheter stock", "achat de stock", "marchandise", "marchandises", "inventaire", "approvisionnement", "reapprovisionnement"])
+
+
+def _looks_like_personal_withdrawal(text: str) -> bool:
+    return _contains_any(text, ["retrait personnel", "pour moi", "usage personnel", "j'ai retire", "j ai retire", "retrait pour moi"])
+
+
+def _looks_like_sale(text: str) -> bool:
+    return _contains_any(text, ["vendu", "vente", "j'ai vendu", "j ai vendu", "encaisse", "encaissement"])
+
+
+def _looks_like_expense(text: str) -> bool:
+    return _contains_any(text, ["depense", "depense", "paye", "payer", "achete", "achat", "frais", "facture"])
+
+
+def _detect_transaction_type(text: str, payment_method: PaymentMethod) -> TransactionType | None:
+    if _looks_like_transfer(text):
+        return TransactionType.INTERNAL_TRANSFER
+    if _looks_like_repayment(text):
+        return TransactionType.CUSTOMER_REPAYMENT
+    if _looks_like_credit_sale(text) and not _looks_like_repayment(text):
+        return TransactionType.CREDIT_SALE
+    if _looks_like_supplier_payment(text):
+        return TransactionType.SUPPLIER_PAYMENT
+    if _looks_like_stock_purchase(text):
+        return TransactionType.STOCK_PURCHASE
+    if _looks_like_personal_withdrawal(text):
+        return TransactionType.PERSONAL_WITHDRAWAL
+    if _looks_like_sale(text):
+        if payment_method == PaymentMethod.MOBILE_MONEY:
+            return TransactionType.MOBILE_MONEY_SALE
+        if payment_method == PaymentMethod.CASH:
+            return TransactionType.CASH_SALE
+        # Ambiguous sale payment method: default to cash sale? No, ask clarification.
+        return TransactionType.CASH_SALE
+    if _looks_like_expense(text):
+        return TransactionType.EXPENSE
+    return None
+
+
+def looks_like_new_transaction(text: str) -> bool:
+    """Indique si un message décrit une nouvelle opération complète.
+
+    Utilisé pour ne pas fusionner une nouvelle opération avec une clarification
+    laissée en attente par l'utilisateur.
+    """
+    if not _extract_amounts(text):
+        return False
+    normalized = _normalize_for_match(text)
+    return _detect_transaction_type(normalized, _detect_payment_method(normalized)) is not None
+
+
+def _needs_clarification_for_type(text: str, tx_type: TransactionType, payment_method: PaymentMethod, amount: int | None) -> tuple[bool, str | None]:
+    if amount is None or amount <= 0:
+        return True, "Quel est le montant exact en FCFA de l'opération ?"
+    if tx_type in {TransactionType.CASH_SALE, TransactionType.MOBILE_MONEY_SALE} and _looks_like_sale(text):
+        if payment_method == PaymentMethod.UNKNOWN and not _contains_any(_normalize(text), ["cash", "espece", "especes", "liquide", "momo", "mobile money", "flooz", "tmoney", "wave", "orange money"]):
+            return True, "Cette vente a été encaissée en cash ou en mobile money ?"
+    if tx_type == TransactionType.CREDIT_SALE:
+        customer = _detect_customer_name(text, tx_type)
+        if not customer:
+            return True, "Quel est le nom du client pour cette vente à crédit ?"
+    if tx_type == TransactionType.CUSTOMER_REPAYMENT:
+        customer = _detect_customer_name(text, tx_type)
+        if not customer:
+            return True, "Quel client a effectué ce remboursement ?"
+    if tx_type == TransactionType.INTERNAL_TRANSFER:
+        # Need explicit source and destination accounts.
+        source, destination = _detect_transfer_accounts(text)
+        if not (source and destination):
+            return True, "Précise le transfert : de quel compte vers quel compte (cash ou mobile money) ?"
+    if tx_type == TransactionType.SUPPLIER_PAYMENT and payment_method == PaymentMethod.UNKNOWN:
+        return True, "Ce paiement fournisseur a été fait en cash ou en mobile money ?"
+    if tx_type == TransactionType.STOCK_PURCHASE and payment_method == PaymentMethod.UNKNOWN:
+        return True, "Cet achat de stock a été payé en cash ou en mobile money ?"
+    if tx_type == TransactionType.EXPENSE and payment_method == PaymentMethod.UNKNOWN and _looks_like_expense(text):
+        # For expenses, payment method matters for cash impact; ask when not explicit.
+        return True, "Cette dépense a été payée en cash ou en mobile money ?"
+    if tx_type == TransactionType.PERSONAL_WITHDRAWAL and payment_method == PaymentMethod.UNKNOWN:
+        return True, "Ce retrait personnel a été fait depuis le cash ou le mobile money ?"
+    return False, None
+
+
+def _split_operations(text: str) -> list[str]:
+    raw_parts = [p.strip(" .,!?:;\n\t") for p in SPLIT_RE.split(text) if p.strip(" .,!?:;\n\t")]
+    if len(raw_parts) <= 1:
+        return [text.strip()]
+    # Keep only parts that look like operation fragments; if split is noisy, fallback to full text.
+    plausible = [p for p in raw_parts if _extract_amounts(p) or _detect_transaction_type(_normalize_for_match(p), PaymentMethod.UNKNOWN)]
+    return plausible if plausible else [text.strip()]
+
+
+def _build_operation(
+    fragment: str,
+    amount: int,
+    index: int,
+    now: datetime,
+    *,
+    tx_type: TransactionType | None = None,
+) -> TransactionOperationDraft:
+    normalized = _normalize_for_match(fragment)
+    payment_method = _detect_payment_method(normalized)
+    tx_type = tx_type or _detect_transaction_type(normalized, payment_method)
+    if tx_type is None:
+        # Ne jamais transformer un montant isolé en dépense par défaut.
+        raise ValueError("operation_type_required")
+    # Refine sale type once clarification is not needed by explicit method.
+    if _looks_like_sale(normalized) and not _looks_like_credit_sale(normalized):
+        if payment_method == PaymentMethod.MOBILE_MONEY:
+            tx_type = TransactionType.MOBILE_MONEY_SALE
+        elif payment_method == PaymentMethod.CASH:
+            tx_type = TransactionType.CASH_SALE
+        else:
+            tx_type = TransactionType.CASH_SALE  # placeholder; clarification will be required
+    source_account = None
+    destination_account = None
+    if tx_type == TransactionType.INTERNAL_TRANSFER:
+        payment_method = PaymentMethod.UNKNOWN
+        source_account, destination_account = _detect_transfer_accounts(normalized)
+    needs_clarification, question = _needs_clarification_for_type(normalized, tx_type, payment_method, amount)
+    category = _detect_category(normalized, tx_type)
+    occurred_at, date_error = _detect_occurred_at(normalized, now)
+    if date_error:
+        needs_clarification = True
+        question = date_error
+    customer_name = _detect_customer_name(fragment, tx_type)
+    supplier_name = _detect_supplier_name(fragment) if tx_type in {TransactionType.SUPPLIER_PAYMENT, TransactionType.STOCK_PURCHASE} else None
+    description = fragment.strip()
+    return TransactionOperationDraft(
+        operation_index=index,
+        transaction_type=tx_type,
+        amount=amount,
+        currency="XOF",
+        category=category,
+        payment_method=payment_method,
+        description=description[:500],
+        occurred_at=occurred_at,
+        customer_name=customer_name,
+        supplier_name=supplier_name,
+        counterparty_name=customer_name or supplier_name,
+        account_name=None,
+        source_account=source_account,
+        destination_account=destination_account,
+        related_note=None,
+        confidence=0.9 if not needs_clarification else 0.6,
+        needs_clarification=needs_clarification,
+        clarification_question=question,
+        raw_excerpt=fragment.strip()[:500],
+    )
+
+
+class DeterministicTransactionExtractor:
+    """Rule-based extractor for common merchant messages in French."""
+
+    def __init__(self, default_timezone: str = "Africa/Lome") -> None:
+        self.default_timezone = default_timezone
+
+    def extract(self, text: str, *, now: datetime | None = None) -> ExtractionResult:
+        original = (text or "").strip()
+        if not original:
+            return ExtractionResult(
+                success=False,
+                needs_clarification=True,
+                clarification_question="Quel opération veux-tu enregistrer ? Indique le type, le montant en FCFA et le moyen de paiement.",
+                errors=["empty_message"],
+                original_text=original,
+            )
+
+        tz = ZoneInfo(self.default_timezone)
+        now_dt = now.astimezone(tz) if now else datetime.now(tz)
+        normalized = _normalize_for_match(original)
+
+        # Ignore obvious non-financial questions/greetings.
+        if _contains_any(normalized, ["bonjour", "salut", "bonsoir", "merci", "comment ca va"]) and not _extract_amounts(original):
+            return ExtractionResult(success=False, needs_clarification=False, errors=["non_financial_message"], original_text=original)
+
+        fragments = _split_operations(original)
+        operations: list[TransactionOperationDraft] = []
+        errors: list[str] = []
+        questions: list[str] = []
+        blocking_errors: set[str] = set()
+
+        for idx, fragment in enumerate(fragments, start=1):
+            amounts = _extract_amounts(fragment)
+            normalized_fragment = _normalize_for_match(fragment)
+            tx_type = _detect_transaction_type(
+                normalized_fragment, _detect_payment_method(normalized_fragment)
+            )
+            if not amounts:
+                # If fragment looks financial but amount missing.
+                if tx_type is not None:
+                    questions.append("Quel est le montant exact en FCFA de l'opération ?")
+                    errors.append("missing_amount")
+                    blocking_errors.add("missing_amount")
+                continue
+            if len(amounts) > 1:
+                # Ambiguous: multiple amounts in one fragment.
+                questions.append("J'ai détecté plusieurs montants dans la même opération. Peux-tu préciser le montant exact à enregistrer ?")
+                errors.append("ambiguous_amounts")
+                blocking_errors.add("ambiguous_amounts")
+                continue
+            if tx_type is None:
+                # Un montant seul (ou accompagné uniquement d'un moyen de
+                # paiement) ne suffit pas à déterminer une opération. Ne jamais
+                # le transformer en dépense par défaut.
+                questions.append(
+                    "J'ai détecté un montant sans type d'opération. "
+                    "Précise s'il s'agit d'une vente, d'une dépense, d'un crédit, "
+                    "d'un remboursement ou d'un transfert."
+                )
+                errors.append("missing_operation_type")
+                blocking_errors.add("missing_operation_type")
+                continue
+            amount = amounts[0].amount
+            op = _build_operation(fragment, amount, idx, now_dt, tx_type=tx_type)
+            operations.append(op)
+            if op.needs_clarification and op.clarification_question:
+                questions.append(op.clarification_question)
+
+        # Une ambiguïté structurelle invalide tout le message : mieux vaut
+        # demander une reformulation que créer une opération partielle ou
+        # fusionner ensuite la réponse avec le mauvais fragment.
+        if blocking_errors:
+            if "ambiguous_amounts" in blocking_errors or len(fragments) > 1:
+                blocking_question = (
+                    "J'ai détecté plusieurs montants ou plusieurs opérations ambiguës. "
+                    "Reformule chaque opération avec son type et son montant, par exemple : "
+                    "« vente 5000 cash ; dépense 3000 transport cash »."
+                )
+            else:
+                blocking_question = questions[0]
+            return ExtractionResult(
+                success=False,
+                operations=[],
+                needs_clarification=True,
+                clarification_question=blocking_question,
+                errors=errors,
+                original_text=original,
+            )
+
+        if not operations:
+            if questions:
+                return ExtractionResult(
+                    success=False,
+                    needs_clarification=True,
+                    clarification_question=questions[0],
+                    errors=errors or ["unable_to_extract"],
+                    original_text=original,
+                )
+            return ExtractionResult(
+                success=False,
+                needs_clarification=False,
+                errors=["unable_to_extract"],
+                original_text=original,
+            )
+
+        # Re-index operations sequentially.
+        for i, op in enumerate(operations, start=1):
+            op.operation_index = i
+
+        needs_clarification = any(op.needs_clarification for op in operations) or bool(errors)
+        clarification_question = questions[0] if questions else None
+        if needs_clarification and not clarification_question:
+            clarification_question = "Peux-tu préciser les informations manquantes pour que je puisse préparer l'aperçu ?"
+
+        return ExtractionResult(
+            success=not needs_clarification,
+            operations=operations,
+            needs_clarification=needs_clarification,
+            clarification_question=clarification_question,
+            errors=errors,
+            original_text=original,
+        )
+
+
+_default_extractor: TransactionExtractor | None = None
+
+
+def get_transaction_extractor(default_timezone: str = "Africa/Lome") -> TransactionExtractor:
+    global _default_extractor
+    if _default_extractor is None or getattr(_default_extractor, "default_timezone", None) != default_timezone:
+        _default_extractor = DeterministicTransactionExtractor(default_timezone=default_timezone)
+    return _default_extractor

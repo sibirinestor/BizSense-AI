@@ -1,0 +1,1545 @@
+import ipaddress
+import json
+import logging
+import re
+import socket
+from dataclasses import dataclass
+from datetime import datetime, timedelta, timezone
+from urllib.parse import urljoin, urlsplit
+
+import httpx
+
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from app.ai.message_rewriter import build_message_rewriter, may_contain_amount
+from app.ai.sale_extraction import (
+    SaleExtractionError,
+    SaleExtractionInvalidResponse,
+    SaleExtractionProvider,
+    SaleExtractionUnavailable,
+    looks_like_sale_description,
+)
+from app.core.config import get_settings
+from app.messaging.base import MessagingProvider
+from app.models.conversation import Conversation, Message
+from app.models.enums import (
+    ConversationState,
+    MessageStatus,
+    MessageType,
+    PendingConfirmationStatus,
+    TransactionStatus,
+    TransactionType,
+)
+from app.models.finance import PendingConfirmation, Transaction
+from app.models.merchant import Business, User
+from app.schemas.conversation import SimulatedInboundMessage
+from app.schemas.transaction import PendingConfirmationPayload, TransactionCancellation
+from app.services.confirmation_service import (
+    apply_correction,
+    build_preview_message,
+    cancel_pending,
+    confirm_pending,
+    create_pending_confirmation,
+    get_active_pending_confirmation,
+    load_payload,
+)
+from app.services.conversation_service import (
+    get_message_by_external_id,
+    get_or_create_conversation,
+    get_or_create_merchant,
+    mark_inbound_processed,
+    persist_inbound_message,
+    persist_outbound_message,
+    set_conversation_state,
+)
+from app.services.financial_rules import validate_operations
+from app.services.sale_conversation_service import (
+    SALE_PENDING_KIND,
+    handle_sale_clarification,
+    handle_sale_confirmation,
+    handle_sale_correction,
+    start_sale_draft,
+)
+from app.services.assistant_insights import (
+    answer_balance_declaration,
+    answer_business_question,
+    answer_business_question_with_ai,
+)
+from app.services.transaction_extraction import (
+    get_transaction_extractor,
+    looks_like_new_transaction,
+)
+from app.services.transaction_service import (
+    TransactionServiceError,
+    cancel_transaction,
+)
+from app.services.whatsapp_link_service import (
+    WhatsAppIdentityReassignmentBlocked,
+    WhatsAppLinkError,
+    consume_link_code,
+    extract_link_code,
+    persist_reassignment_refusal,
+)
+from app.transcription.base import AudioTranscriptionProvider, TranscriptionError
+
+logger = logging.getLogger(__name__)
+
+WELCOME_MESSAGE = (
+    "Bonjour 👋 Bienvenue chez BizSense AI.\n\n"
+    "Je suis là pour t'aider à suivre ton argent, tes ventes, tes dépenses et les crédits de tes clients.\n\n"
+    "Tu peux m'écrire normalement, par exemple :\n\n"
+    "• J'ai vendu 25 000 aujourd'hui.\n"
+    "• J'ai payé 3 000 pour le transport.\n"
+    "• Kossi me doit 10 000.\n"
+    "• Combien ai-je dépensé cette semaine ?\n\n"
+    "Qu'est-ce qu'on enregistre aujourd'hui ? Écris « menu » pour voir les options."
+)
+
+CONFIRMATION_NO_PENDING = (
+    "Je n'ai aucune opération en attente de confirmation pour le moment. "
+    "Tu peux m'envoyer une vente, une dépense ou une question sur ton commerce."
+)
+
+UNSUPPORTED_AUDIO_MESSAGE = (
+    "J'ai bien reçu ton message vocal, mais la transcription vocale n'est pas encore configurée. "
+    "Pour l'instant, écris-moi ton message en texte et je t'aiderai."
+)
+
+SALE_PENDING_EXPIRED_MESSAGE = (
+    "Ces informations de vente ont expiré et rien n'a été enregistré. "
+    "Renvoie la vente pour recommencer."
+)
+SALE_AI_UNAVAILABLE_MESSAGE = (
+    "Le service de compréhension des ventes est momentanément indisponible. "
+    "Rien n'a été enregistré. Réessaie dans un instant ou envoie la vente par écrit."
+)
+SALE_AI_INVALID_MESSAGE = (
+    "Je n'ai pas réussi à comprendre cette vente. Rien n'a été enregistré. "
+    "Reformule en précisant le produit, la quantité et le prix."
+)
+
+FALLBACK_MESSAGE = (
+    "Je n'ai pas compris ce message. Je peux enregistrer une vente, une dépense, "
+    "un crédit, un remboursement ou un transfert, puis te montrer un aperçu avant "
+    "toute écriture. Par exemple : « J'ai vendu 25 000 en cash » ou "
+    "« Combien ai-je vendu cette semaine ? ».\n\n"
+    "Écris « menu » pour voir les options numérotées."
+)
+
+MENU_MESSAGE = (
+    "Que veux-tu faire ? Réponds avec un numéro 👇\n\n"
+    "1. Enregistrer une vente\n"
+    "2. Enregistrer une dépense\n"
+    "3. Noter un crédit client\n"
+    "4. Enregistrer un remboursement\n"
+    "5. Consulter mes chiffres\n"
+    "6. Annuler la dernière opération\n"
+    "7. Aide et exemples"
+)
+
+MENU_QUERIES_MESSAGE = (
+    "Quel chiffre veux-tu voir ? Écris ta question, par exemple :\n\n"
+    "• « Quel est mon solde ? »\n"
+    "• « Combien ai-je vendu aujourd'hui ? »\n"
+    "• « Combien ai-je dépensé cette semaine ? »\n"
+    "• « Comment se porte mon commerce ? »"
+)
+
+MENU_INTRO = "Que veux-tu faire ? Choisis une option 👇"
+MENU_LIST_BUTTON = "Voir les options"
+# Identifiants volontairement namespacés : une ancienne ligne de menu ne doit
+# jamais pouvoir confirmer l'aperçu courant. Les chiffres tapés au clavier
+# gardent leur sens historique (1 = confirmer, 2 = modifier, 3 = annuler).
+MENU_ROWS = [
+    {"id": "menu:1", "title": "Enregistrer une vente", "description": "Ex. « J'ai vendu 5 000 cash »"},
+    {"id": "menu:2", "title": "Enregistrer une dépense", "description": "Ex. « Transport 1 500 cash »"},
+    {"id": "menu:3", "title": "Noter un crédit client", "description": "Ex. « Kossi me doit 10 000 »"},
+    {"id": "menu:4", "title": "Noter un remboursement", "description": "Ex. « Kossi m'a remboursé 5 000 »"},
+    {"id": "menu:5", "title": "Consulter mes chiffres", "description": "Solde, ventes, dépenses"},
+    {"id": "menu:6", "title": "Annuler la dernière", "description": "Avec confirmation avant annulation"},
+    {"id": "menu:7", "title": "Aide et exemples", "description": "Ce que je sais faire"},
+]
+# Les boutons de confirmation sont liés à l'aperçu courant. Un ancien bouton
+# resté dans l'historique WhatsApp ne doit jamais agir sur une opération plus
+# récente : son identifiant contient donc l'identifiant du pending.
+def build_confirmation_buttons(pending_id: str) -> list[dict]:
+    return [
+        {"id": f"confirm:{pending_id}:confirm", "title": "Confirmer"},
+        {"id": f"confirm:{pending_id}:modify", "title": "Modifier"},
+        {"id": f"confirm:{pending_id}:cancel", "title": "Annuler"},
+    ]
+
+
+def build_cancellation_buttons(pending_id: str) -> list[dict]:
+    return [
+        {"id": f"cancel:{pending_id}:confirm", "title": "Confirmer"},
+        {"id": f"cancel:{pending_id}:cancel", "title": "Annuler"},
+    ]
+
+
+OBSOLETE_MENU_MESSAGE = (
+    "Ce menu n'est plus actif pour l'opération en attente. "
+    "Réponds 1 pour confirmer, 2 pour modifier ou 3 pour annuler l'aperçu en cours."
+)
+OBSOLETE_MENU_CANCEL_MESSAGE = (
+    "Ce menu n'est plus actif pour l'opération en attente. "
+    "Réponds 1 pour confirmer l'annulation ou 3 pour laisser l'opération en place."
+)
+
+MENU_CHOICE_GUIDES = {
+    "1": (
+        "Envoie ta vente en une phrase, par exemple :\n"
+        "« J'ai vendu 5 000 cash » ou « 3 pagnes à 2 500 en mobile money ».\n"
+        "Je te montre un aperçu avant d'enregistrer quoi que ce soit."
+    ),
+    "2": (
+        "Envoie ta dépense en une phrase, par exemple :\n"
+        "« J'ai payé 1 500 pour le transport » ou « la moto m'a pris 1 500 cash ».\n"
+        "Je te montre un aperçu avant d'enregistrer quoi que ce soit."
+    ),
+    "3": (
+        "Dis-moi qui te doit et combien, par exemple :\n"
+        "« Kossi me doit 10 000 ».\n"
+        "Le crédit sera suivi jusqu'au remboursement."
+    ),
+    "4": (
+        "Dis-moi qui a remboursé et combien, par exemple :\n"
+        "« Kossi m'a remboursé 5 000 cash ».\n"
+        "Je te montre un aperçu avant d'enregistrer."
+    ),
+}
+
+HELP_MESSAGE = (
+    "Voici ce que je sais faire 👇\n\n"
+    "• Enregistrer une vente : « J'ai vendu 5 000 cash »\n"
+    "• Enregistrer une dépense : « J'ai payé 1 500 pour le transport »\n"
+    "• Noter un crédit client : « Kossi me doit 10 000 »\n"
+    "• Enregistrer un remboursement : « Kossi m'a remboursé 5 000 »\n"
+    "• Consulter tes chiffres : « Combien ai-je vendu aujourd'hui ? », "
+    "« Quel est mon solde ? », « Combien ai-je dépensé cette semaine ? »\n\n"
+    "Après une opération, je t'envoie un aperçu : réponds 1 pour confirmer, "
+    "2 pour modifier ou 3 pour annuler.\n\n"
+    "Écris « menu » pour les options numérotées, ou « aide » à tout moment."
+)
+
+GREETING_MESSAGE = (
+    "Bonjour 👋 Que veux-tu enregistrer aujourd'hui ?\n\n"
+    "Par exemple : « J'ai vendu 5 000 cash » ou « Combien ai-je vendu cette semaine ? ».\n"
+    "Écris « menu » pour voir les options, ou « aide » pour les exemples."
+)
+
+THANKS_MESSAGE = (
+    "Avec plaisir 🙌 Si tu veux enregistrer autre chose, écris-le simplement. "
+    "« menu » affiche les options, « aide » la liste complète."
+)
+
+CANCEL_NO_PENDING_MESSAGE = (
+    "Il n'y a aucune opération en attente à annuler. "
+    "Tu peux m'envoyer une vente, une dépense, un crédit ou une question sur ton commerce."
+)
+
+_GREETING_ONLY_RE = re.compile(
+    r"^\s*(bonjour|salut|bonsoir|hello|coucou|merci|ok|d'accord|"
+    r"comment (?:ca|ça) va)[\s!.,?]*$",
+    re.IGNORECASE,
+)
+
+_HELP_ONLY_RE = re.compile(
+    r"^\s*(aide|aidez[- ]moi|help|menu|commandes?|"
+    r"que (?:peux[- ]tu|sais[- ]tu) faire|qu'est[- ]ce que tu (?:peux|sais) faire|"
+    r"comment (?:ça|ca) marche|qui es[- ]tu|tu es qui|c'est quoi bizsense)"
+    r"[\s!.,?]*$",
+    re.IGNORECASE,
+)
+
+_THANKS_ONLY_RE = re.compile(
+    r"^\s*(merci(?: beaucoup| bien)?|thanks|thank you)[\s!.,?]*$",
+    re.IGNORECASE,
+)
+
+_GREETING_ONLY_AGAIN_RE = re.compile(
+    r"^\s*(bonjour|salut|bonsoir|hello|coucou|hey|yo|"
+    r"comment (?:ça|ca) va)[\s!.,?]*$",
+    re.IGNORECASE,
+)
+
+# « 3 » seul n'est pas inclus : hors menu, il peut être un montant. Seul le
+# mot explicite est interprété comme une annulation sans opération en attente.
+_CANCEL_ALONE_RE = re.compile(r"^\s*(annuler|annule|cancel)[\s!.,?]*$", re.IGNORECASE)
+
+_MENU_ONLY_RE = re.compile(r"^\s*(menu|options?)[\s!.,?]*$", re.IGNORECASE)
+
+_MENU_CHOICE_RE = re.compile(r"^\s*(?:menu:)?([1-7])[\s!.,?]*$", re.IGNORECASE)
+
+# Un identifiant de ligne ne peut venir que d'un menu interactif : il est
+# reconnu à part pour ne jamais être confondu avec un chiffre tapé.
+_MENU_SELECTION_RE = re.compile(r"^\s*menu:[1-7][\s!.,?]*$", re.IGNORECASE)
+
+# Boutons liés à un pending : « prefix:pending_id:action ». L'action est
+# ramenée aux chiffres historiques 1/2/3 une fois l'appartenance vérifiée.
+_INTERACTIVE_ACTION_RE = re.compile(
+    r"^\s*(confirm|cancel):([^:\s]+):(confirm|modify|cancel)[\s!.,?]*$",
+    re.IGNORECASE,
+)
+_LEGACY_INTERACTIVE_ACTION_IDS = frozenset({"confirm", "modify", "cancel"})
+_ACTION_TO_TEXT = {"confirm": "1", "modify": "2", "cancel": "3"}
+
+
+def _interactive_action(text: str) -> tuple[str, str] | None:
+    match = _INTERACTIVE_ACTION_RE.fullmatch(text or "")
+    if match is None:
+        return None
+    return match.group(2), _ACTION_TO_TEXT[match.group(3).lower()]
+
+
+def _small_talk_reply(text: str) -> str | None:
+    """Réponses conversationnelles déterministes, hors opération financière.
+
+    Uniquement sur un message entier : « merci, j'ai vendu 5 000 » continue donc
+    vers l'extraction normale au lieu d'être avalé par le small talk.
+    """
+    cleaned = (text or "").strip()
+    if not cleaned:
+        return None
+    if _MENU_ONLY_RE.fullmatch(cleaned):
+        return MENU_MESSAGE
+    if _HELP_ONLY_RE.fullmatch(cleaned):
+        return HELP_MESSAGE
+    if _THANKS_ONLY_RE.fullmatch(cleaned):
+        return THANKS_MESSAGE
+    if _GREETING_ONLY_AGAIN_RE.fullmatch(cleaned):
+        return GREETING_MESSAGE
+    if _CANCEL_ALONE_RE.fullmatch(cleaned):
+        return CANCEL_NO_PENDING_MESSAGE
+    return None
+
+
+def _should_process_after_welcome(text: str, payload: SimulatedInboundMessage) -> bool:
+    if payload.message_type == MessageType.AUDIO:
+        return True
+    if not text:
+        return False
+    return not bool(_GREETING_ONLY_RE.fullmatch(text))
+
+
+@dataclass
+class ProcessingResult:
+    conversation: Conversation
+    inbound_message: Message
+    outbound_messages: list[Message]
+    duplicate: bool = False
+
+
+def _normalize_text(text: str | None) -> str:
+    return (text or "").strip()
+
+
+def _is_first_contact(db: Session, conversation: Conversation, inbound_message: Message) -> bool:
+    from sqlalchemy import select
+    from app.models.enums import MessageDirection as MD
+
+    outbound_exists = db.execute(
+        select(Message.id).where(
+            Message.conversation_id == conversation.id,
+            Message.direction == MD.OUTBOUND,
+        )
+    ).first()
+    return outbound_exists is None
+
+
+async def _reply(db: Session, provider: MessagingProvider, conversation: Conversation, to: str, body: str) -> Message:
+    send_result = await provider.send_text(to=to, body=body)
+    return persist_outbound_message(
+        db,
+        conversation=conversation,
+        body_text=body,
+        message_type=MessageType.TEXT,
+        status=MessageStatus.SENT,
+        external_message_id=send_result.get("external_message_id"),
+        raw_payload=json.dumps(send_result, ensure_ascii=False),
+    )
+
+
+async def _reply_interactive(
+    db: Session,
+    provider: MessagingProvider,
+    conversation: Conversation,
+    to: str,
+    *,
+    body: str,
+    buttons: list[dict] | None = None,
+    sections: list[dict] | None = None,
+    list_button: str | None = None,
+    footer: str | None = None,
+    fallback_text: str | None = None,
+) -> Message:
+    send_result = await provider.send_interactive(
+        to=to,
+        body=body,
+        buttons=buttons,
+        sections=sections,
+        list_button=list_button,
+        footer=footer,
+        fallback_text=fallback_text,
+    )
+    # Le provider signale un repli texte : on persiste le message réellement
+    # délivré, pour que l'historique ne mente pas sur le canal utilisé.
+    used_text_fallback = send_result.get("fallback") == "text"
+    sent_body = fallback_text if used_text_fallback and fallback_text else body
+    return persist_outbound_message(
+        db,
+        conversation=conversation,
+        body_text=sent_body,
+        message_type=MessageType.TEXT if used_text_fallback else MessageType.INTERACTIVE,
+        status=MessageStatus.SENT,
+        external_message_id=send_result.get("external_message_id"),
+        raw_payload=json.dumps(send_result, ensure_ascii=False),
+    )
+
+
+async def _reply_with_buttons(
+    db: Session,
+    provider: MessagingProvider,
+    conversation: Conversation,
+    to: str,
+    *,
+    body: str,
+    buttons: list[dict],
+) -> Message:
+    """Boutons sur un canal interactif, texte complet sinon (aucune perte)."""
+    if not getattr(provider, "supports_interactive", False) or len(body) > 1024:
+        return await _reply(db, provider, conversation, to, body)
+    # L'aperçu est déjà un texte complet : c'est le repli naturel si Meta
+    # refuse le message à boutons.
+    return await _reply_interactive(
+        db,
+        provider,
+        conversation,
+        to,
+        body=body,
+        buttons=buttons,
+        fallback_text=body,
+    )
+
+
+async def _send_menu(
+    db: Session, provider: MessagingProvider, conversation: Conversation, to: str
+) -> Message:
+    if not getattr(provider, "supports_interactive", False):
+        return await _reply(db, provider, conversation, to, MENU_MESSAGE)
+    return await _reply_interactive(
+        db,
+        provider,
+        conversation,
+        to,
+        body=MENU_INTRO,
+        sections=[{"title": "Actions", "rows": MENU_ROWS}],
+        list_button=MENU_LIST_BUTTON,
+        footer="Écris « aide » pour les exemples",
+        fallback_text=MENU_MESSAGE,
+    )
+
+
+_NAME_ANSWER_RE = re.compile(r"[A-Za-zÀ-ÿ'’\-]+(?:\s+[A-Za-zÀ-ÿ'’\-]+){0,2}")
+_PAYMENT_OR_TYPE_WORDS_RE = re.compile(
+    r"\b(cash|espece|especes|liquide|momo|mobile|money|flooz|tmoney|wave|orange|transfert|depense|vente|credit)\b"
+)
+
+
+def _merge_clarification_answer(source_text: str, answer: str, payload: PendingConfirmationPayload) -> str:
+    """Merge a short answer into the original message without losing its context."""
+    asks_customer = any(
+        op.needs_clarification
+        and op.clarification_question
+        and "client" in op.clarification_question.lower()
+        for op in payload.operations
+    )
+    clean = answer.strip()
+    if (
+        asks_customer
+        and clean
+        and _NAME_ANSWER_RE.fullmatch(clean)
+        and not re.search(r"\d", clean)
+        and not _PAYMENT_OR_TYPE_WORDS_RE.search(clean.lower())
+    ):
+        return f"{source_text}. Précision: pour le client {clean}".strip()
+    return f"{source_text}. Précision: {clean}".strip()
+
+
+def _is_confirmation(text: str) -> bool:
+    return text.strip().lower() in {"1", "confirmer", "confirm", "oui", "ok"}
+
+
+def _is_correction(text: str) -> bool:
+    return text.strip().lower() in {"2", "modifier", "modifie", "modify"}
+
+
+def _is_cancellation(text: str) -> bool:
+    return text.strip().lower() in {"3", "annuler", "cancel", "non"}
+
+
+CANCELLATION_PENDING_KIND = "transaction_cancellation"
+_CANCEL_LAST_RE = re.compile(
+    r"\b(?:annuler|annule|cancel)\s+(?:la\s+)?(?:derni[eè]re|derniere)\s+"
+    r"(?:op[eé]ration|operation|transaction|d[eé]pense|vente|retrait)\b",
+    re.IGNORECASE,
+)
+_CONFIRMED_CANCELLABLE_TYPES = {
+    TransactionType.EXPENSE,
+    TransactionType.STOCK_PURCHASE,
+    TransactionType.SUPPLIER_PAYMENT,
+    TransactionType.PERSONAL_WITHDRAWAL,
+    TransactionType.CASH_SALE,
+    TransactionType.MOBILE_MONEY_SALE,
+    TransactionType.INTERNAL_TRANSFER,
+}
+
+
+def _is_cancel_last_request(text: str) -> bool:
+    return bool(_CANCEL_LAST_RE.search(text or ""))
+
+
+def _transaction_label(tx: Transaction) -> str:
+    labels = {
+        TransactionType.EXPENSE: "une dépense",
+        TransactionType.STOCK_PURCHASE: "un achat de stock",
+        TransactionType.SUPPLIER_PAYMENT: "un paiement fournisseur",
+        TransactionType.PERSONAL_WITHDRAWAL: "un retrait personnel",
+        TransactionType.CASH_SALE: "une vente en espèces",
+        TransactionType.MOBILE_MONEY_SALE: "une vente Mobile Money",
+        TransactionType.INTERNAL_TRANSFER: "un transfert interne",
+    }
+    return labels.get(TransactionType(tx.type), "une opération")
+
+
+async def _start_cancellation_confirmation(
+    db: Session, provider: MessagingProvider, conversation: Conversation, wa_id: str, text: str
+) -> tuple[list[Message], ConversationState]:
+    active = get_active_pending_confirmation(db, conversation.id)
+    if active is not None:
+        msg = await _reply(
+            db,
+            provider,
+            conversation,
+            wa_id,
+            "Une opération est déjà en attente. Répondez 1 pour confirmer, 2 pour modifier ou 3 pour annuler.",
+        )
+        return [msg], ConversationState.AWAITING_TRANSACTION_CONFIRMATION
+
+    tx = db.execute(
+        select(Transaction)
+        .where(
+            Transaction.business_id == conversation.business_id,
+            Transaction.status == TransactionStatus.CONFIRMED,
+            Transaction.sale_id.is_(None),
+            Transaction.related_receivable_id.is_(None),
+            Transaction.type.in_(list(_CONFIRMED_CANCELLABLE_TYPES)),
+        )
+        .order_by(Transaction.occurred_at.desc(), Transaction.created_at.desc())
+    ).scalars().first()
+    if tx is None:
+        msg = await _reply(
+            db,
+            provider,
+            conversation,
+            wa_id,
+            "Je ne trouve aucune opération confirmée récente à annuler. "
+            "Les ventes et remboursements liés à une créance doivent être annulés via leur flux dédié.",
+        )
+        return [msg], ConversationState.IDLE
+
+    now = datetime.now(timezone.utc)
+    prompt = (
+        f"Voulez-vous annuler {_transaction_label(tx)} de {int(tx.amount):,} FCFA".replace(",", " ")
+        + (f" ({tx.description})" if tx.description else "")
+        + " ?\n\nRépondez 1 pour confirmer ou 3 pour annuler. "
+        "L'opération restera dans l'historique avec le statut « annulée »."
+    )
+    pending = PendingConfirmation(
+        business_id=conversation.business_id,
+        conversation_id=conversation.id,
+        kind=CANCELLATION_PENDING_KIND,
+        status=PendingConfirmationStatus.PENDING,
+        payload=json.dumps({"transaction_id": tx.id}, ensure_ascii=False),
+        confirmation_prompt=prompt,
+        expires_at=now + timedelta(minutes=get_settings().confirmation_expiry_minutes),
+    )
+    db.add(pending)
+    db.flush()
+    msg = await _reply_with_buttons(
+        db, provider, conversation, wa_id, body=prompt, buttons=build_cancellation_buttons(pending.id)
+    )
+    return [msg], ConversationState.AWAITING_TRANSACTION_CONFIRMATION
+
+
+async def _handle_cancellation_confirmation(
+    db: Session, provider: MessagingProvider, conversation: Conversation, wa_id: str, text: str, pending
+) -> tuple[list[Message], ConversationState]:
+    if _is_cancellation(text):
+        result = cancel_pending(db, pending=pending)
+        msg = await _reply(db, provider, conversation, wa_id, result.message)
+        return [msg], result.new_state
+    if not _is_confirmation(text):
+        msg = await _reply(
+            db,
+            provider,
+            conversation,
+            wa_id,
+            "Répondez 1 pour confirmer l'annulation ou 3 pour laisser l'opération en place.",
+        )
+        return [msg], ConversationState.AWAITING_TRANSACTION_CONFIRMATION
+
+    try:
+        payload = json.loads(pending.payload or "{}")
+        transaction_id = payload.get("transaction_id")
+    except (TypeError, ValueError):
+        transaction_id = None
+    tx = db.get(Transaction, transaction_id) if transaction_id else None
+    if tx is None or tx.business_id != conversation.business_id:
+        pending.status = PendingConfirmationStatus.CANCELLED
+        pending.resolved_at = datetime.now(timezone.utc)
+        db.flush()
+        msg = await _reply(
+            db,
+            provider,
+            conversation,
+            wa_id,
+            "Cette opération est introuvable ou a déjà changé. Rien n'a été modifié.",
+        )
+        return [msg], ConversationState.IDLE
+
+    business = db.get(Business, conversation.business_id)
+    actor = db.get(User, business.owner_user_id) if business else None
+    try:
+        cancel_transaction(
+            db,
+            transaction=tx,
+            payload=TransactionCancellation(reason="Annulation confirmée via WhatsApp"),
+            actor=actor,
+        )
+    except TransactionServiceError as exc:
+        msg = await _reply(db, provider, conversation, wa_id, exc.message)
+        return [msg], ConversationState.IDLE
+
+    pending.status = PendingConfirmationStatus.CONFIRMED
+    pending.resolved_at = datetime.now(timezone.utc)
+    db.flush()
+    msg = await _reply(
+        db,
+        provider,
+        conversation,
+        wa_id,
+        "C'est annulé ✅ L'opération reste dans l'historique et les soldes ont été recalculés.",
+    )
+    return [msg], ConversationState.IDLE
+
+
+async def _handle_awaiting_confirmation(
+    db: Session, provider: MessagingProvider, conversation: Conversation, wa_id: str, text: str
+) -> tuple[list[Message], ConversationState]:
+    pending = get_active_pending_confirmation(db, conversation.id)
+    if pending is None:
+        msg = await _reply(db, provider, conversation, wa_id, CONFIRMATION_NO_PENDING)
+        return [msg], ConversationState.IDLE
+
+    if pending.kind == CANCELLATION_PENDING_KIND:
+        return await _handle_cancellation_confirmation(
+            db, provider, conversation, wa_id, text, pending
+        )
+
+    if _is_confirmation(text):
+        result = confirm_pending(db, pending=pending)
+        msg = await _reply(db, provider, conversation, wa_id, result.message)
+        return [msg], result.new_state
+
+    if _is_correction(text):
+        msg = await _reply(
+            db,
+            provider,
+            conversation,
+            wa_id,
+            "D'accord. Dis-moi ce qu'il faut modifier (ex: \"montant 3000\", \"catégorie transport\", \"type dépense\", \"moyen cash\").",
+        )
+        return [msg], ConversationState.AWAITING_TRANSACTION_CORRECTION
+
+    if _is_cancellation(text):
+        result = cancel_pending(db, pending=pending)
+        msg = await _reply(db, provider, conversation, wa_id, result.message)
+        return [msg], result.new_state
+
+    # If the user sent a new financial-looking message while a confirmation is pending,
+    # do not create a parallel pending operation silently. Ask them to resolve current first.
+    looks_like_new_operation = bool(re.search(r"\d", text)) and bool(
+        re.search(r"\b(vente|vendu|depense|dépense|payer|payé|achat|stock|fournisseur|rembourse|credit|crédit|transfert|retrait|solde|fcfa|f)\b", text.lower())
+    )
+    if looks_like_new_operation:
+        msg = await _reply(
+            db,
+            provider,
+            conversation,
+            wa_id,
+            "J'ai déjà une opération en attente de confirmation. Réponds d'abord par 1 (confirmer), 2 (modifier) ou 3 (annuler), puis envoie la nouvelle opération.",
+        )
+        return [msg], ConversationState.AWAITING_TRANSACTION_CONFIRMATION
+
+    msg = await _reply(
+        db,
+        provider,
+        conversation,
+        wa_id,
+        "Je n'ai pas compris ta réponse. Réponds avec 1 pour confirmer, 2 pour modifier, ou 3 pour annuler.",
+    )
+    return [msg], ConversationState.AWAITING_TRANSACTION_CONFIRMATION
+
+
+async def _handle_correction(
+    db: Session, provider: MessagingProvider, conversation: Conversation, wa_id: str, text: str
+) -> tuple[list[Message], ConversationState]:
+    pending = get_active_pending_confirmation(db, conversation.id)
+    if pending is None:
+        msg = await _reply(db, provider, conversation, wa_id, CONFIRMATION_NO_PENDING)
+        return [msg], ConversationState.IDLE
+
+    if _is_cancellation(text):
+        result = cancel_pending(db, pending=pending)
+        msg = await _reply(db, provider, conversation, wa_id, result.message)
+        return [msg], result.new_state
+
+    if _is_confirmation(text):
+        result = confirm_pending(db, pending=pending)
+        msg = await _reply(db, provider, conversation, wa_id, result.message)
+        return [msg], result.new_state
+
+    result = apply_correction(db, pending=pending, text=text)
+    msg = await _reply(db, provider, conversation, wa_id, result.message)
+    return [msg], result.new_state
+
+
+async def _handle_clarification(
+    db: Session, provider: MessagingProvider, conversation: Conversation, wa_id: str, text: str, inbound: Message
+) -> tuple[list[Message], ConversationState]:
+    pending = get_active_pending_confirmation(db, conversation.id)
+    if pending is not None:
+        if _is_cancellation(text):
+            result = cancel_pending(db, pending=pending)
+            msg = await _reply(db, provider, conversation, wa_id, result.message)
+            return [msg], result.new_state
+        if _is_confirmation(text):
+            msg = await _reply(
+                db,
+                provider,
+                conversation,
+                wa_id,
+                "Je ne peux pas confirmer tant que les informations manquantes ne sont pas précisées.",
+            )
+            return [msg], ConversationState.AWAITING_CLARIFICATION
+        if _is_correction(text):
+            msg = await _reply(
+                db,
+                provider,
+                conversation,
+                wa_id,
+                "Précise simplement l'information manquante (par exemple: cash, mobile money, nom du client).",
+            )
+            return [msg], ConversationState.AWAITING_CLARIFICATION
+
+    settings = get_settings()
+    extractor = get_transaction_extractor(settings.default_timezone)
+
+    merged_text = text
+    if pending is not None:
+        # Une nouvelle opération complète abandonne la clarification précédente
+        # au lieu d'être fusionnée avec elle (ce qui produisait des montants ambigus).
+        if looks_like_new_transaction(text):
+            cancel_pending(db, pending=pending)
+            merged_text = text
+        else:
+            try:
+                payload = load_payload(pending)
+                source_text = payload.source_text or ""
+                merged_text = _merge_clarification_answer(source_text, text, payload)
+            except Exception:
+                merged_text = text
+            cancel_pending(db, pending=pending)
+
+    extraction = extractor.extract(merged_text)
+    return await _handle_extraction_result(db, provider, conversation, wa_id, extraction, inbound)
+
+
+async def _handle_new_sale_attempt(
+    db: Session,
+    provider: MessagingProvider,
+    conversation: Conversation,
+    wa_id: str,
+    text: str,
+    inbound: Message,
+    sale_extraction_provider: SaleExtractionProvider | None,
+) -> tuple[list[Message], ConversationState] | None:
+    """Try the conversational sale draft. Returns None when this is not a sale."""
+
+    if sale_extraction_provider is None or not looks_like_sale_description(text):
+        return None
+
+    try:
+        extraction = await sale_extraction_provider.extract_sale(text)
+    except SaleExtractionUnavailable:
+        logger.warning("Sale extraction provider unavailable")
+        msg = await _reply(db, provider, conversation, wa_id, SALE_AI_UNAVAILABLE_MESSAGE)
+        return [msg], ConversationState.IDLE
+    except SaleExtractionInvalidResponse:
+        logger.warning("Sale extraction provider returned an invalid payload")
+        msg = await _reply(db, provider, conversation, wa_id, SALE_AI_INVALID_MESSAGE)
+        return [msg], ConversationState.IDLE
+    except SaleExtractionError:
+        logger.warning("Sale extraction failed")
+        msg = await _reply(db, provider, conversation, wa_id, SALE_AI_UNAVAILABLE_MESSAGE)
+        return [msg], ConversationState.IDLE
+
+    if not extraction.is_sale or not extraction.lines:
+        return None
+
+    result = start_sale_draft(
+        db,
+        business_id=conversation.business_id,
+        conversation_id=conversation.id,
+        source_message_id=inbound.id,
+        source_text=text,
+        extraction=extraction,
+    )
+    msg = await _reply(db, provider, conversation, wa_id, result.message)
+    return [msg], result.new_state
+
+
+_MISSING_INFORMATION_QUESTIONS = {
+    "customer_required_for_credit_sale": "Je n'ai pas le nom du client pour cette vente à crédit. Quel est-il ?",
+    "customer_required_for_repayment": "Je n'ai pas le nom du client qui rembourse. De quel client s'agit-il ?",
+    "payment_method_required": "Le paiement a été fait en cash ou en mobile money ?",
+    "internal_transfer_direction_unknown": "Précise le compte source et le compte destination du transfert.",
+}
+
+
+def _missing_information_question(operations) -> str | None:
+    """Question à poser quand une opération ne peut pas être confirmée en l'état.
+
+    LOT8 : un aperçu confirmable ne doit jamais être affiché si une information
+    obligatoire manque (client d'un remboursement, moyen de paiement...), sinon
+    la confirmation échoue après coup.
+    """
+    validation = validate_operations(list(operations))
+    if validation.ok:
+        return None
+    questions: list[str] = []
+    for error in validation.errors:
+        question = _MISSING_INFORMATION_QUESTIONS.get(str(error).rsplit(":", 1)[-1])
+        if question and question not in questions:
+            questions.append(question)
+    if not questions:
+        return None
+    return " ".join(questions)
+
+
+async def _handle_extraction_result(
+    db: Session,
+    provider: MessagingProvider,
+    conversation: Conversation,
+    wa_id: str,
+    extraction,
+    inbound: Message,
+) -> tuple[list[Message], ConversationState]:
+    if extraction.needs_clarification and extraction.operations:
+        payload = PendingConfirmationPayload(
+            source_message_id=inbound.id,
+            source_text=extraction.original_text,
+            operations=extraction.operations,
+        )
+        pending = create_pending_confirmation(db, business_id=conversation.business_id, conversation_id=conversation.id, payload=payload)
+        # Keep it pending but in clarification state; we don't want confirm to write ambiguous data.
+        question = extraction.clarification_question or "Peux-tu préciser les informations manquantes ?"
+        msg = await _reply(db, provider, conversation, wa_id, question)
+        return [msg], ConversationState.AWAITING_CLARIFICATION
+
+    if extraction.needs_clarification and not extraction.operations:
+        msg = await _reply(
+            db,
+            provider,
+            conversation,
+            wa_id,
+            extraction.clarification_question or "Peux-tu préciser le montant en FCFA et le type d'opération ?",
+        )
+        return [msg], ConversationState.AWAITING_CLARIFICATION
+
+    if not extraction.success or not extraction.operations:
+        # Non-financial or not understood: fallback.
+        if "non_financial_message" in extraction.errors:
+            msg = await _reply(db, provider, conversation, wa_id, FALLBACK_MESSAGE)
+            return [msg], ConversationState.IDLE
+        msg = await _reply(db, provider, conversation, wa_id, FALLBACK_MESSAGE)
+        return [msg], ConversationState.IDLE
+
+    missing_information = _missing_information_question(extraction.operations)
+    if missing_information:
+        # On garde l'opération en attente pour que la réponse du commerçant la complète.
+        payload = PendingConfirmationPayload(
+            source_message_id=inbound.id,
+            source_text=extraction.original_text,
+            operations=extraction.operations,
+        )
+        create_pending_confirmation(
+            db, business_id=conversation.business_id, conversation_id=conversation.id, payload=payload
+        )
+        msg = await _reply(db, provider, conversation, wa_id, missing_information)
+        return [msg], ConversationState.AWAITING_CLARIFICATION
+
+    payload = PendingConfirmationPayload(
+        source_message_id=inbound.id,
+        source_text=extraction.original_text,
+        operations=extraction.operations,
+    )
+    pending = create_pending_confirmation(db, business_id=conversation.business_id, conversation_id=conversation.id, payload=payload)
+    preview = build_preview_message(payload)
+    pending.confirmation_prompt = preview
+    db.flush()
+    msg = await _reply_with_buttons(
+        db, provider, conversation, wa_id, body=preview, buttons=build_confirmation_buttons(pending.id)
+    )
+    return [msg], ConversationState.AWAITING_TRANSACTION_CONFIRMATION
+
+
+
+AUDIO_TRANSCRIPTION_UNAVAILABLE_MESSAGE = (
+    "J'ai bien reçu ton message vocal, mais la transcription vocale n'est pas disponible pour le moment. "
+    "Tu peux m'envoyer ton opération par écrit ?"
+)
+AUDIO_TRANSCRIPTION_EMPTY_MESSAGE = (
+    "Je n'ai pas pu comprendre ton message vocal. Peux-tu le renvoyer plus clairement, ou m'écrire ton opération ?"
+)
+AUDIO_TRANSCRIPTION_ERROR_MESSAGE = (
+    "Je n'ai pas réussi à transcrire ton message vocal. Peux-tu réessayer ou m'envoyer ton opération par écrit ?"
+)
+
+
+def _allowed_audio_mime_types() -> set[str]:
+    settings = get_settings()
+    raw = settings.transcription_allowed_mime_types or ""
+    return {m.strip().lower() for m in raw.split(",") if m.strip()}
+
+
+def _normalize_mime_type(value: str | None) -> str:
+    """Retire les paramètres de codec (ex. Meta : ``audio/ogg; codecs=opus``)."""
+    return (value or "").split(";", 1)[0].strip().lower()
+
+
+def _validate_audio_payload(payload: SimulatedInboundMessage) -> str | None:
+    settings = get_settings()
+    mime = _normalize_mime_type(payload.media_mime_type)
+    allowed = _allowed_audio_mime_types()
+    if mime and allowed and mime not in allowed:
+        return "Ce format audio n'est pas pris en charge. Envoie un message vocal dans un format audio courant (ogg, mp3, m4a, wav, webm)."
+    if payload.media_size_bytes is not None and payload.media_size_bytes > settings.transcription_max_bytes:
+        max_mb = max(1, settings.transcription_max_bytes // (1024 * 1024))
+        return f"Ton fichier audio est trop volumineux. La taille maximale est de {max_mb} Mo."
+    if payload.media_duration_seconds is not None and payload.media_duration_seconds > settings.transcription_max_duration_seconds:
+        return f"Ton message vocal est trop long. La durée maximale est de {settings.transcription_max_duration_seconds} secondes."
+    return None
+
+
+def _is_disallowed_media_ip(ip: ipaddress._BaseAddress) -> bool:
+    return (
+        ip.is_private
+        or ip.is_loopback
+        or ip.is_link_local
+        or ip.is_multicast
+        or ip.is_reserved
+        or ip.is_unspecified
+    )
+
+
+def _validate_media_url(url: str) -> str:
+    parts = urlsplit(url)
+    scheme = (parts.scheme or "").lower()
+    if scheme not in {"http", "https"}:
+        raise ValueError("unsupported_audio_source")
+    if not parts.hostname:
+        raise ValueError("unsupported_audio_source")
+    if parts.username or parts.password:
+        raise ValueError("unsupported_audio_source")
+
+    host = parts.hostname.lower()
+    if host in {"localhost", "localhost.localdomain"} or host.endswith(".local"):
+        raise ValueError("unsupported_audio_source")
+
+    try:
+        ip = ipaddress.ip_address(host)
+    except ValueError:
+        ip = None
+    if ip is not None and _is_disallowed_media_ip(ip):
+        raise ValueError("unsupported_audio_source")
+
+    port = parts.port or (443 if scheme == "https" else 80)
+    try:
+        infos = socket.getaddrinfo(host, port, type=socket.SOCK_STREAM)
+    except socket.gaierror as exc:
+        raise ValueError("unsupported_audio_source") from exc
+    if not infos:
+        raise ValueError("unsupported_audio_source")
+    for info in infos:
+        sockaddr = info[4]
+        resolved_ip = ipaddress.ip_address(sockaddr[0])
+        if _is_disallowed_media_ip(resolved_ip):
+            raise ValueError("unsupported_audio_source")
+    return url
+
+
+async def _get_audio_bytes(payload: SimulatedInboundMessage, provider: AudioTranscriptionProvider) -> bytes:
+    # For simulated provider, allow placeholder bytes when no real audio source is provided.
+    if getattr(provider, "name", "") == "simulated" and not payload.media_url:
+        # Use a small placeholder; simulated provider does not decode audio.
+        return b"SIMULATED_AUDIO"
+
+    if not payload.media_url:
+        raise ValueError("missing_audio_source")
+
+    settings = get_settings()
+    url = payload.media_url
+    max_bytes = settings.transcription_max_bytes
+    max_redirects = 3
+
+    async with httpx.AsyncClient(timeout=30.0, follow_redirects=False) as client:
+        current_url = url
+        for _ in range(max_redirects + 1):
+            current_url = _validate_media_url(current_url)
+            resp = await client.get(current_url)
+            if resp.is_redirect:
+                location = resp.headers.get("location")
+                if not location:
+                    raise ValueError("unsupported_audio_source")
+                current_url = urljoin(str(resp.url), location)
+                continue
+
+            resp.raise_for_status()
+            content_type = (resp.headers.get("content-type") or "").split(";")[0].strip().lower()
+            allowed_types = _allowed_audio_mime_types()
+            if content_type and allowed_types and content_type not in allowed_types and content_type != "application/octet-stream":
+                raise ValueError("unsupported_audio_content_type")
+
+            # Best-effort: vérifier l'IP réellement connectée quand le transport
+            # l'expose, pour réduire l'écart entre validation DNS et connexion.
+            extensions = getattr(resp, "extensions", None) or {}
+            stream = extensions.get("network_stream") if isinstance(extensions, dict) else None
+            peer = None
+            if stream is not None:
+                try:
+                    peer = stream.get_extra_info("server_addr")
+                except Exception:
+                    peer = None
+            if peer:
+                raw_peer = peer[0] if isinstance(peer, (tuple, list)) else peer
+                try:
+                    peer_ip = ipaddress.ip_address(raw_peer)
+                except ValueError:
+                    peer_ip = None
+                if peer_ip is not None and _is_disallowed_media_ip(peer_ip):
+                    raise ValueError("unsupported_audio_source")
+
+            content_length = resp.headers.get("content-length")
+            if content_length:
+                try:
+                    if int(content_length) > max_bytes:
+                        raise ValueError("audio_too_large")
+                except ValueError as exc:
+                    if str(exc) == "audio_too_large":
+                        raise
+                    # invalid content-length: fall through to streamed size check
+
+            content = bytearray()
+            async for chunk in resp.aiter_bytes():
+                content.extend(chunk)
+                if len(content) > max_bytes:
+                    raise ValueError("audio_too_large")
+            return bytes(content)
+
+    raise ValueError("unsupported_audio_source")
+
+
+async def _transcribe_audio_message(
+    payload: SimulatedInboundMessage,
+    transcription_provider: AudioTranscriptionProvider | None,
+    *,
+    audio_bytes_override: bytes | None = None,
+) -> tuple[str | None, str | None]:
+    """Returns (transcribed_text, error_message_for_user)."""
+    if transcription_provider is None:
+        return None, UNSUPPORTED_AUDIO_MESSAGE
+
+    validation_error = _validate_audio_payload(payload)
+    if validation_error:
+        return None, validation_error
+
+    try:
+        if audio_bytes_override is not None:
+            max_bytes = get_settings().transcription_max_bytes
+            if len(audio_bytes_override) > max_bytes:
+                raise ValueError("audio_too_large")
+            audio_bytes = audio_bytes_override
+        else:
+            audio_bytes = await _get_audio_bytes(payload, transcription_provider)
+    except ValueError as e:
+        if str(e) == "audio_too_large":
+            settings = get_settings()
+            max_mb = max(1, settings.transcription_max_bytes // (1024 * 1024))
+            return None, f"Ton fichier audio est trop volumineux. La taille maximale est de {max_mb} Mo."
+        return None, AUDIO_TRANSCRIPTION_ERROR_MESSAGE
+    except httpx.HTTPError:
+        return None, AUDIO_TRANSCRIPTION_ERROR_MESSAGE
+
+    try:
+        result = await transcription_provider.transcribe(
+            audio_bytes=audio_bytes,
+            mime_type=payload.media_mime_type,
+            filename=payload.media_id or "audio",
+            language="fr",
+        )
+    except TranscriptionError:
+        return None, AUDIO_TRANSCRIPTION_ERROR_MESSAGE
+    except Exception:
+        return None, AUDIO_TRANSCRIPTION_ERROR_MESSAGE
+
+    text = (result.text or "").strip()
+    if not text:
+        return None, AUDIO_TRANSCRIPTION_EMPTY_MESSAGE
+    return text, None
+
+
+async def _handle_turn(
+    db: Session,
+    *,
+    provider: MessagingProvider,
+    conversation: Conversation,
+    wa_id: str,
+    text: str,
+    inbound: Message,
+    sale_extraction_provider: SaleExtractionProvider | None,
+    financial_analysis_provider=None,
+) -> tuple[list[Message], ConversationState]:
+    previous_state = conversation.state
+    active_pending = get_active_pending_confirmation(db, conversation.id)
+    sale_pending = active_pending is not None and active_pending.kind == SALE_PENDING_KIND
+    sale_states = {
+        ConversationState.AWAITING_SALE_CLARIFICATION,
+        ConversationState.AWAITING_SALE_CONFIRMATION,
+        ConversationState.AWAITING_SALE_CORRECTION,
+    }
+
+    if active_pending is None and previous_state in sale_states:
+        # Never let an old "1" confirm an expired or cancelled sale.
+        msg = await _reply(db, provider, conversation, wa_id, SALE_PENDING_EXPIRED_MESSAGE)
+        return [msg], ConversationState.IDLE
+
+    if previous_state in sale_states and not sale_pending:
+        previous_state = ConversationState.IDLE
+        set_conversation_state(db, conversation, ConversationState.IDLE)
+    if active_pending is None and previous_state in {
+        ConversationState.AWAITING_TRANSACTION_CONFIRMATION,
+        ConversationState.AWAITING_TRANSACTION_CORRECTION,
+        ConversationState.AWAITING_CLARIFICATION,
+    }:
+        previous_state = ConversationState.IDLE
+        set_conversation_state(db, conversation, ConversationState.IDLE)
+
+    # Mark processing state transiently for observability; final state is set below.
+    set_conversation_state(db, conversation, ConversationState.PROCESSING_MESSAGE)
+    db.flush()
+
+    # Une ligne de menu interactive reste cliquable dans l'historique WhatsApp.
+    # Elle ne doit jamais confirmer, modifier ou annuler l'aperçu courant : on
+    # répond que le menu est obsolète et on laisse l'opération en attente intacte.
+    if active_pending is not None and _MENU_SELECTION_RE.fullmatch(text or ""):
+        body = (
+            OBSOLETE_MENU_CANCEL_MESSAGE
+            if active_pending.kind == CANCELLATION_PENDING_KIND
+            else OBSOLETE_MENU_MESSAGE
+        )
+        msg = await _reply(db, provider, conversation, wa_id, body)
+        return [msg], previous_state
+
+    # Boutons de confirmation liés à un pending : seul celui de l'aperçu courant
+    # est accepté. Un ancien bouton (ou un bouton générique historique) reçu sur
+    # le canal interactif ne doit jamais confirmer/modifier/annuler l'aperçu.
+    interactive_action = _interactive_action(text)
+    if interactive_action is not None:
+        pending_id, mapped_text = interactive_action
+        if active_pending is not None and pending_id == active_pending.id:
+            text = mapped_text
+        else:
+            body = (
+                CONFIRMATION_NO_PENDING
+                if active_pending is None
+                else OBSOLETE_MENU_CANCEL_MESSAGE
+                if active_pending.kind == CANCELLATION_PENDING_KIND
+                else OBSOLETE_MENU_MESSAGE
+            )
+            msg = await _reply(db, provider, conversation, wa_id, body)
+            return [msg], previous_state if active_pending is not None else ConversationState.IDLE
+    elif (
+        inbound.message_type == MessageType.INTERACTIVE
+        and (text or "").strip().lower() in _LEGACY_INTERACTIVE_ACTION_IDS
+    ):
+        body = (
+            CONFIRMATION_NO_PENDING
+            if active_pending is None
+            else OBSOLETE_MENU_CANCEL_MESSAGE
+            if active_pending.kind == CANCELLATION_PENDING_KIND
+            else OBSOLETE_MENU_MESSAGE
+        )
+        msg = await _reply(db, provider, conversation, wa_id, body)
+        return [msg], previous_state if active_pending is not None else ConversationState.IDLE
+
+    if previous_state == ConversationState.AWAITING_SALE_CONFIRMATION and sale_pending:
+        result = handle_sale_confirmation(db, pending=active_pending, text=text)
+        msg = await _reply(db, provider, conversation, wa_id, result.message)
+        return [msg], result.new_state
+    if previous_state == ConversationState.AWAITING_SALE_CORRECTION and sale_pending:
+        result = handle_sale_correction(db, pending=active_pending, text=text)
+        msg = await _reply(db, provider, conversation, wa_id, result.message)
+        return [msg], result.new_state
+    if previous_state == ConversationState.AWAITING_SALE_CLARIFICATION and sale_pending:
+        result = handle_sale_clarification(db, pending=active_pending, text=text)
+        msg = await _reply(db, provider, conversation, wa_id, result.message)
+        return [msg], result.new_state
+    if previous_state == ConversationState.AWAITING_TRANSACTION_CONFIRMATION and active_pending is not None:
+        return await _handle_awaiting_confirmation(db, provider, conversation, wa_id, text)
+    if previous_state == ConversationState.AWAITING_TRANSACTION_CORRECTION and active_pending is not None:
+        return await _handle_correction(db, provider, conversation, wa_id, text)
+    if previous_state == ConversationState.AWAITING_CLARIFICATION and active_pending is not None:
+        return await _handle_clarification(db, provider, conversation, wa_id, text, inbound)
+
+    if _is_cancel_last_request(text):
+        return await _start_cancellation_confirmation(
+            db, provider, conversation, wa_id, text
+        )
+
+    # Small talk (salutation, remerciement, aide) et « annuler » sans opération
+    # en attente : répondre utilement au lieu du fallback générique. Le message
+    # doit correspondre en entier pour ne jamais intercepter une opération.
+    small_talk = _small_talk_reply(text)
+    if small_talk is not None:
+        if small_talk == MENU_MESSAGE:
+            msg = await _send_menu(db, provider, conversation, wa_id)
+        else:
+            msg = await _reply(db, provider, conversation, wa_id, small_talk)
+        return [msg], ConversationState.IDLE
+
+    # Menu numéroté : hors opération en attente, un chiffre seul choisit une
+    # action guidée. Les réponses 1/2/3 d'une confirmation restent traitées
+    # plus haut, donc aucun risque de confirmer par erreur via le menu.
+    choice = _MENU_CHOICE_RE.fullmatch(text or "")
+    if choice:
+        digit = choice.group(1)
+        if digit == "5":
+            msg = await _reply(db, provider, conversation, wa_id, MENU_QUERIES_MESSAGE)
+            return [msg], ConversationState.IDLE
+        if digit == "6":
+            return await _start_cancellation_confirmation(
+                db, provider, conversation, wa_id, "annuler la dernière opération"
+            )
+        if digit == "7":
+            msg = await _reply(db, provider, conversation, wa_id, HELP_MESSAGE)
+            return [msg], ConversationState.IDLE
+        guide = MENU_CHOICE_GUIDES.get(digit)
+        if guide is not None:
+            msg = await _reply(db, provider, conversation, wa_id, guide)
+            return [msg], ConversationState.IDLE
+
+    # Une déclaration de solde est un acte de rapprochement, jamais une dépense.
+    declaration_answer = answer_balance_declaration(
+        db, business_id=conversation.business_id, text=text
+    )
+    if declaration_answer:
+        msg = await _reply(db, provider, conversation, wa_id, declaration_answer)
+        return [msg], ConversationState.IDLE
+
+    # Les questions d'interprétation utilisent Rodium si configuré. La réponse
+    # factuelle déterministe reste la base ; aucun montant n'est accepté sans
+    # référence backend.
+    ai_answer = await answer_business_question_with_ai(
+        db,
+        business_id=conversation.business_id,
+        text=text,
+        provider=financial_analysis_provider,
+    )
+    if ai_answer:
+        msg = await _reply(db, provider, conversation, wa_id, ai_answer)
+        return [msg], ConversationState.IDLE
+
+    # Les questions de consultation sont répondues avec les chiffres backend,
+    # avant toute tentative d'extraction financière (sinon « Combien ai-je
+    # vendu ? » serait pris pour une opération).
+    answer = answer_business_question(db, business_id=conversation.business_id, text=text)
+    if answer:
+        msg = await _reply(db, provider, conversation, wa_id, answer)
+        return [msg], ConversationState.IDLE
+
+    sale_outcome = await _handle_new_sale_attempt(
+        db,
+        provider,
+        conversation,
+        wa_id,
+        text,
+        inbound,
+        sale_extraction_provider,
+    )
+    if sale_outcome is not None:
+        return sale_outcome
+
+    settings = get_settings()
+    extractor = get_transaction_extractor(settings.default_timezone)
+    extraction = extractor.extract(text)
+    # Aucune opération trouvée par les règles : l'IA peut reformuler le message,
+    # puis les mêmes règles (et la confirmation) s'appliquent à la reformulation.
+    if not extraction.operations and may_contain_amount(text):
+        rewriter = build_message_rewriter(settings)
+        rewritten = await rewriter.rewrite(text) if rewriter is not None else None
+        if rewritten:
+            candidate = extractor.extract(rewritten)
+            if candidate.operations:
+                extraction = candidate
+    return await _handle_extraction_result(db, provider, conversation, wa_id, extraction, inbound)
+
+
+async def process_inbound_message(
+    db: Session,
+    *,
+    provider: MessagingProvider,
+    payload: SimulatedInboundMessage,
+    channel: str = "whatsapp",
+    authenticated_user=None,
+    transcription_provider: AudioTranscriptionProvider | None = None,
+    sale_extraction_provider: SaleExtractionProvider | None = None,
+    financial_analysis_provider=None,
+    audio_bytes_override: bytes | None = None,
+) -> ProcessingResult:
+    wa_id = payload.from_number.strip()
+    link_code = extract_link_code(payload.text or "") if authenticated_user is None else None
+    linked_now = None
+    link_error: str | None = None
+    _user = None
+    if link_code:
+        try:
+            linked_now = consume_link_code(
+                db,
+                code=link_code,
+                wa_id=wa_id,
+                phone_number_id=payload.phone_number_id,
+                display_phone_number=wa_id,
+            )
+            business = linked_now.business
+            _user = linked_now.user
+        except WhatsAppIdentityReassignmentBlocked as exc:
+            db.rollback()
+            persist_reassignment_refusal(db, exc.refusal)
+            link_error = exc.message
+        except WhatsAppLinkError as exc:
+            link_error = exc.message
+
+    if authenticated_user is not None:
+        from fastapi import HTTPException, status
+        from sqlalchemy import select
+        from app.models.merchant import Business, WhatsAppIdentity
+        from app.services.authorization_service import get_user_business_ids
+
+        identity_stmt = select(WhatsAppIdentity).where(WhatsAppIdentity.wa_id == wa_id)
+        if payload.phone_number_id:
+            identity_stmt = identity_stmt.where(
+                WhatsAppIdentity.phone_number_id == payload.phone_number_id
+            )
+        else:
+            identity_stmt = identity_stmt.order_by(WhatsAppIdentity.created_at.desc())
+        identity = db.execute(identity_stmt).scalars().first()
+        if identity is not None:
+            business = db.get(Business, identity.business_id)
+            if business is None or business.owner_user_id != authenticated_user.id:
+                raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Conversation not found")
+        else:
+            business_ids = get_user_business_ids(db, authenticated_user)
+            if business_ids:
+                business = db.get(Business, business_ids[0])
+            else:
+                business = Business(
+                    owner_user_id=authenticated_user.id,
+                    name=f"Commerce de {authenticated_user.display_name}" if authenticated_user.display_name else "Mon commerce",
+                )
+                db.add(business)
+                db.flush()
+            identity = WhatsAppIdentity(
+                user_id=authenticated_user.id,
+                business_id=business.id,
+                wa_id=wa_id,
+                phone_number_id=payload.phone_number_id,
+                display_phone_number=wa_id,
+                is_primary=True,
+            )
+            db.add(identity)
+            db.flush()
+        _user, _identity = authenticated_user, identity
+    elif linked_now is None:
+        _user, business, _identity = get_or_create_merchant(
+            db,
+            wa_id=wa_id,
+            display_phone_number=wa_id,
+            sender_name=payload.sender_name,
+            phone_number_id=payload.phone_number_id,
+        )
+    conversation, _created = get_or_create_conversation(
+        db, business=business, channel=channel, channel_user_id=wa_id
+    )
+
+    existing = get_message_by_external_id(db, conversation_id=conversation.id, external_message_id=payload.external_message_id)
+    if existing is not None and existing.status == MessageStatus.PROCESSED:
+        logger.info("Duplicate inbound message ignored: %s", payload.external_message_id)
+        return ProcessingResult(conversation=conversation, inbound_message=existing, outbound_messages=[], duplicate=True)
+
+    if existing is not None:
+        # Le message avait été enregistré mais le serveur a redémarré avant la
+        # réponse : reprendre le traitement au lieu de laisser le commerçant
+        # sans réponse. Le statut PROCESSED reste la garde contre les doublons.
+        logger.info("Resuming previously received message: %s", payload.external_message_id)
+        inbound = existing
+    else:
+        raw_payload = json.dumps(payload.model_dump(mode="json"), ensure_ascii=False)
+        inbound = persist_inbound_message(
+            db,
+            conversation=conversation,
+            body_text=payload.text,
+            message_type=payload.message_type,
+            external_message_id=payload.external_message_id,
+            media_id=payload.media_id,
+            media_mime_type=payload.media_mime_type,
+            raw_payload=raw_payload,
+        )
+
+    outbound_messages: list[Message] = []
+    text = _normalize_text(payload.text)
+    new_state = ConversationState.IDLE
+
+    try:
+        if _user is not None and not _user.is_active:
+            logger.warning(
+                "Inbound WhatsApp blocked for inactive account: user_id=%s wa_id=%s",
+                _user.id,
+                wa_id,
+            )
+            reply = await _reply(
+                db,
+                provider,
+                conversation,
+                wa_id,
+                "Votre compte BizSense est actuellement suspendu. "
+                "Contactez le support pour réactiver l'accès.",
+            )
+            outbound_messages.append(reply)
+            mark_inbound_processed(db, inbound)
+            set_conversation_state(db, conversation, ConversationState.IDLE)
+            db.commit()
+            db.refresh(conversation)
+            db.refresh(inbound)
+            db.refresh(reply)
+            return ProcessingResult(
+                conversation=conversation,
+                inbound_message=inbound,
+                outbound_messages=outbound_messages,
+            )
+
+        if linked_now is not None:
+            reply = await _reply(
+                db,
+                provider,
+                conversation,
+                wa_id,
+                "Compte lié ✅\n\nCe numéro WhatsApp est maintenant associé à votre commerce. "
+                "Vous pouvez enregistrer une vente, une dépense ou poser une question.",
+            )
+            outbound_messages.append(reply)
+            mark_inbound_processed(db, inbound)
+            set_conversation_state(db, conversation, ConversationState.IDLE)
+            db.commit()
+            db.refresh(conversation)
+            db.refresh(inbound)
+            db.refresh(reply)
+            return ProcessingResult(
+                conversation=conversation,
+                inbound_message=inbound,
+                outbound_messages=outbound_messages,
+            )
+        if link_error is not None:
+            reply = await _reply(
+                db,
+                provider,
+                conversation,
+                wa_id,
+                f"{link_error} Générez un nouveau code depuis votre compte Web, "
+                "puis envoyez : lier VOTRE-CODE. Rien n'a été associé.",
+            )
+            outbound_messages.append(reply)
+            mark_inbound_processed(db, inbound)
+            set_conversation_state(db, conversation, ConversationState.IDLE)
+            db.commit()
+            db.refresh(conversation)
+            db.refresh(inbound)
+            db.refresh(reply)
+            return ProcessingResult(
+                conversation=conversation,
+                inbound_message=inbound,
+                outbound_messages=outbound_messages,
+            )
+
+        first_contact = _is_first_contact(db, conversation, inbound)
+        if first_contact:
+            welcome = await _reply(db, provider, conversation, wa_id, WELCOME_MESSAGE)
+            outbound_messages.append(welcome)
+
+        should_process = (not first_contact) or _should_process_after_welcome(text, payload)
+
+        audio_error: str | None = None
+        if should_process:
+            # Audio: transcribe, then reuse the normal text pipeline. Never record before confirmation.
+            if payload.message_type == MessageType.AUDIO:
+                transcribed_text, audio_error = await _transcribe_audio_message(
+                    payload,
+                    transcription_provider,
+                    audio_bytes_override=audio_bytes_override,
+                )
+                if audio_error:
+                    reply = await _reply(db, provider, conversation, wa_id, audio_error)
+                    outbound_messages.append(reply)
+                else:
+                    inbound.transcription_text = transcribed_text
+                    text = _normalize_text(transcribed_text)
+                    db.flush()
+            if not (payload.message_type == MessageType.AUDIO and audio_error is not None):
+                turn_messages, new_state = await _handle_turn(
+                    db,
+                    provider=provider,
+                    conversation=conversation,
+                    wa_id=wa_id,
+                    text=text,
+                    inbound=inbound,
+                    sale_extraction_provider=sale_extraction_provider,
+                    financial_analysis_provider=financial_analysis_provider,
+                )
+                outbound_messages.extend(turn_messages)
+
+        mark_inbound_processed(db, inbound)
+        set_conversation_state(db, conversation, new_state)
+        db.commit()
+
+        db.refresh(conversation)
+        db.refresh(inbound)
+        for msg in outbound_messages:
+            db.refresh(msg)
+        return ProcessingResult(conversation=conversation, inbound_message=inbound, outbound_messages=outbound_messages)
+
+    except Exception:
+        db.rollback()
+        logger.exception("Failed to process inbound message")
+        raise

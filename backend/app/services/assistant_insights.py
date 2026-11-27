@@ -1,0 +1,410 @@
+"""Réponses aux questions de consultation du commerçant.
+
+Les chiffres viennent toujours des services financiers backend. Les réponses
+factuelles sont déterministes ; une interprétation RodiumAI peut être ajoutée
+uniquement sur demande explicite, à partir du snapshot de la dernière clôture.
+Les questions non reconnues retournent ``None`` pour laisser le pipeline
+d'enregistrement opérationnel continuer.
+"""
+
+from __future__ import annotations
+
+import re
+from datetime import date, datetime, time, timedelta, timezone
+
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from app.core.config import get_settings
+from app.models.enums import TransactionStatus, TransactionType
+from app.models.finance import Transaction
+from app.services.activity_aggregator import aggregate_activity
+from app.services.financial_account_service import get_account_balances
+from app.models.merchant import FinancialAccount
+from app.services.financial_analysis_service import (
+    AIAnalysisServiceError,
+    explain_snapshot_for_chat,
+)
+from app.services.reconciliation_service import list_closes
+from app.services.weekly_summary_service import (
+    build_weekly_summary,
+    format_fcfa,
+    week_bounds,
+)
+
+_QUESTION_START = re.compile(
+    r"^\s*(combien|pourquoi|quel|quelle|quels|quelles|comment|est-ce|peux-tu|tu peux|"
+    r"fais|fais-moi|donne|donne-moi|montre|montre-moi|r[ée]sume)\b",
+    re.IGNORECASE,
+)
+_SALES = re.compile(r"\b(vendu|vente|ventes|chiffre d'affaires|chiffre d’affaires)\b", re.IGNORECASE)
+_EXPENSES = re.compile(r"\b(d[ée]pens[ée]s?|d[ée]caissements?)\b", re.IGNORECASE)
+_BALANCE = re.compile(r"\b(solde|argent|tr[ée]sorerie|caisse|mobile money|momo)\b", re.IGNORECASE)
+_WHY = re.compile(r"\b(pourquoi|explique|diminu|baiss|baisse)\b", re.IGNORECASE)
+_WEEK = re.compile(r"\b(semaine|hebdo|r[ée]sum[ée]|bilan)\b", re.IGNORECASE)
+_TODAY = re.compile(r"\b(aujourd'hui|aujourd’hui|ce jour)\b", re.IGNORECASE)
+_AI_INTENT = re.compile(
+    r"\b(analyse|analyser|explique|expliquer|pourquoi|comment se porte|comment va|"
+    r"sant[ée]|que dois-je v[ée]rifier|v[ée]rifier.{0,40}tr[ée]sorerie)\b",
+    re.IGNORECASE,
+)
+
+
+def _start_of_day(value: date) -> datetime:
+    return datetime.combine(value, time.min, tzinfo=timezone.utc)
+
+
+def _end_of_day(value: date) -> datetime:
+    return datetime.combine(value, time.max, tzinfo=timezone.utc)
+
+
+def _period_totals(
+    db: Session, *, business_id: str, start: date, end: date
+) -> dict[str, int]:
+    transactions = list(
+        db.execute(
+            select(Transaction).where(
+                Transaction.business_id == business_id,
+                Transaction.status == TransactionStatus.CONFIRMED,
+                Transaction.occurred_at >= _start_of_day(start),
+                Transaction.occurred_at <= _end_of_day(end),
+            )
+        ).scalars().all()
+    )
+    totals = aggregate_activity(transactions)
+    return {
+        "sales": totals.sales_total,
+        "cash_sales": totals.cash_sales_total,
+        "mobile_sales": totals.mobile_money_sales_total,
+        "credit_sales": totals.credit_sales_total,
+        "repayments": totals.repayments_total,
+        "expenses": totals.expense_total + totals.supplier_payment_total,
+        "stock": totals.stock_purchase_total,
+        "withdrawals": totals.personal_withdrawal_total,
+        "inflow": totals.inflow_total,
+        "outflow": totals.outflow_total,
+        "count": totals.transaction_count,
+    }
+
+
+def _top_expense_categories(
+    db: Session, *, business_id: str, start: date, end: date, limit: int = 3
+) -> list[tuple[str, int]]:
+    transactions = list(
+        db.execute(
+            select(Transaction).where(
+                Transaction.business_id == business_id,
+                Transaction.status == TransactionStatus.CONFIRMED,
+                Transaction.type.in_(
+                    [
+                        TransactionType.EXPENSE,
+                        TransactionType.STOCK_PURCHASE,
+                        TransactionType.SUPPLIER_PAYMENT,
+                    ]
+                ),
+                Transaction.occurred_at >= _start_of_day(start),
+                Transaction.occurred_at <= _end_of_day(end),
+            )
+        ).scalars().all()
+    )
+    totals: dict[str, int] = {}
+    for tx in transactions:
+        label = (tx.category or "non catégorisé").strip() or "non catégorisé"
+        totals[label] = totals.get(label, 0) + int(tx.amount)
+    return sorted(totals.items(), key=lambda item: (-item[1], item[0]))[:limit]
+
+
+def _format_period(start: date, end: date) -> str:
+    if start == end:
+        return f"le {start.isoformat()}"
+    return f"du {start.isoformat()} au {end.isoformat()}"
+
+
+def _answer_balance(db: Session, *, business_id: str) -> str | None:
+    accounts = list(
+        db.execute(
+            select(FinancialAccount)
+            .where(FinancialAccount.business_id == business_id)
+            .order_by(FinancialAccount.created_at.asc())
+        ).scalars().all()
+    )
+    if not accounts:
+        return (
+            "Aucun compte financier n'est encore configuré. "
+            "Créez la caisse et le Mobile Money pour suivre les soldes."
+        )
+    balances = get_account_balances(db, business_id)
+    lines = ["Voici vos soldes théoriques (calculés depuis les opérations confirmées) :"]
+    total = 0
+    for account in accounts:
+        amount = int(balances.get(account.id, account.opening_balance))
+        total += amount
+        lines.append(f"• {account.name} : {format_fcfa(amount)}")
+    lines.append(f"Total : {format_fcfa(total)}.")
+    lines.append(
+        "Ce sont des soldes théoriques : le solde réellement constaté reste celui de votre clôture."
+    )
+    return "\n".join(lines)
+
+
+def _answer_why(db: Session, *, business_id: str, today: date) -> str:
+    start, end = week_bounds(today)
+    totals = _period_totals(db, business_id=business_id, start=start, end=end)
+    top = _top_expense_categories(db, business_id=business_id, start=start, end=end)
+    summary = build_weekly_summary(db, business_id=business_id, week_start=start)
+    lines = [
+        f"Sur la semaine {_format_period(start, end)}, voici les mouvements enregistrés :",
+        f"• Encaissements : {format_fcfa(totals['inflow'])}.",
+        f"• Décaissements : {format_fcfa(totals['outflow'])}.",
+        f"• Mouvement net : {format_fcfa(totals['inflow'] - totals['outflow'])}.",
+    ]
+    if top:
+        lines.append(
+            "• Principaux postes de sortie : "
+            + ", ".join(f"{label} ({format_fcfa(amount)})" for label, amount in top)
+            + "."
+        )
+    if totals["credit_sales"]:
+        lines.append(
+            f"• Ventes à crédit : {format_fcfa(totals['credit_sales'])} — cet argent n'est pas encore encaissé."
+        )
+    if summary.receivables.total_outstanding:
+        lines.append(
+            f"• Créances encore ouvertes : {format_fcfa(summary.receivables.total_outstanding)}."
+        )
+    lines.append(
+        "Je ne peux pas affirmer une cause unique : ces chiffres montrent les mouvements, "
+        "pas leur motif. Vérifiez les dépenses et les crédits ci-dessus."
+    )
+    return "\n".join(lines)
+
+
+def answer_balance_declaration(
+    db: Session, *, business_id: str, text: str
+) -> str | None:
+    """Refuse explicitement d'enregistrer un solde déclaré comme une dépense.
+
+    La déclaration de solde est un acte de rapprochement, pas une opération de
+    trésorerie. Le chat oriente vers l'écran prévu sans écrire de transaction.
+    """
+    cleaned = (text or "").strip()
+    if not cleaned or "?" in cleaned or _QUESTION_START.search(cleaned):
+        return None
+    lowered = cleaned.lower()
+    if not re.search(r"\d", lowered):
+        return None
+    amount = r"\d[\d\s.,]*\s*(?:fcfa|f)?"
+    looks_like_declaration = bool(
+        re.search(r"\bsolde\b", lowered)
+        or re.search(
+            rf"\bj'ai\s+{amount}\s+(?:en caisse|sur mobile money|sur momo)\b",
+            lowered,
+        )
+        or re.search(
+            rf"\b(?:il me reste|il y a)\s+{amount}\s+"
+            rf"(?:en caisse|dans la caisse|sur mobile money|sur momo)\b",
+            lowered,
+        )
+        or re.search(
+            rf"\b(?:ma|la) caisse contient\s+{amount}\b",
+            lowered,
+        )
+    )
+    if not looks_like_declaration:
+        return None
+
+    balances = get_account_balances(db, business_id)
+    accounts = list(
+        db.execute(
+            select(FinancialAccount).where(FinancialAccount.business_id == business_id)
+        ).scalars().all()
+    )
+    total = sum(int(balances.get(a.id, a.opening_balance)) for a in accounts)
+    return (
+        "Je n'enregistre pas une déclaration de solde comme une dépense. "
+        "Rien n'a été écrit dans vos transactions.\n\n"
+        "Pour déclarer votre solde réel, utilisez l'écran « Rapprochement » : "
+        "le backend comparera ce montant au solde théorique et enregistrera l'écart.\n"
+        f"Solde théorique actuel : {format_fcfa(total)}."
+    )
+
+
+def _combine_answer(base: str | None, addition: str) -> str:
+    return f"{base}\n\n{addition}" if base else addition
+
+
+def _format_ai_analysis(payload, close) -> str:
+    lines = [
+        f"Analyse IA de la dernière clôture ({close.close_date.isoformat()}) :",
+        payload.summary,
+    ]
+    if payload.facts:
+        lines.append("")
+        lines.append("Faits vérifiés par le backend :")
+        for fact in payload.facts:
+            lines.append(
+                f"• {fact.statement} — {format_fcfa(fact.amount)} ({fact.reference})"
+            )
+    if payload.hypotheses:
+        lines.append("")
+        lines.append("Hypothèses à vérifier (pas des faits) :")
+        for hypothesis in payload.hypotheses:
+            lines.append(
+                f"• {hypothesis.statement} — {hypothesis.reason} "
+                f"(confiance {hypothesis.confidence})"
+            )
+    if payload.missing_data:
+        lines.append("")
+        lines.append("Données manquantes :")
+        lines.append("• " + " · ".join(item.label for item in payload.missing_data))
+    if payload.recommendations:
+        lines.append("")
+        lines.append("À vérifier :")
+        for recommendation in payload.recommendations:
+            lines.append(f"• {recommendation.action}")
+    lines.append("")
+    lines.append(
+        f"Confiance : {payload.confidence.level} ({payload.confidence.score}/100). "
+        "Les montants sont calculés par le backend ; l'IA ne les modifie pas."
+    )
+    return "\n".join(lines)
+
+
+async def answer_business_question_with_ai(
+    db: Session,
+    *,
+    business_id: str,
+    text: str,
+    today: date | None = None,
+    provider=None,
+) -> str | None:
+    """Ajoute une interprétation RodiumAI aux questions qui la demandent.
+
+    La réponse factuelle déterministe reste toujours la base. L'IA ne reçoit que
+    le snapshot calculé par le backend et ses sorties sont validées avant envoi.
+    """
+    cleaned = (text or "").strip()
+    if not cleaned or not _AI_INTENT.search(cleaned):
+        return None
+
+    base = answer_business_question(db, business_id=business_id, text=cleaned, today=today)
+
+    settings = get_settings()
+    provider_name = (settings.financial_analysis_provider or "none").strip().lower()
+    if provider is None and provider_name in {"", "none"}:
+        return _combine_answer(
+            base,
+            "L'analyse IA n'est pas configurée sur ce serveur. "
+            "Les chiffres ci-dessus restent calculés par le backend ; "
+            "aucune hypothèse n'a été inventée.",
+        )
+
+    try:
+        closes = list_closes(db, business_id=business_id, limit=1)
+    except Exception:
+        closes = []
+    if not closes:
+        return _combine_answer(
+            base,
+            "Aucune clôture n'est enregistrée. Lancez d'abord une clôture dans "
+            "« Rapprochement » pour obtenir une analyse IA vérifiable.",
+        )
+
+    try:
+        payload = await explain_snapshot_for_chat(
+            db,
+            business_id=business_id,
+            close_id=closes[0].id,
+            provider=provider,
+        )
+    except AIAnalysisServiceError as exc:
+        if exc.error_code in {"provider_disabled", "configuration_error", "authentication_error"}:
+            note = (
+                "L'analyse IA n'est pas configurée ou a refusé l'authentification. "
+                "Aucune analyse n'a été inventée."
+            )
+        elif exc.error_code in {"snapshot_error", "not_found"}:
+            note = "La clôture n'est plus disponible pour l'analyse."
+        else:
+            note = (
+                "L'analyse IA est temporairement indisponible. "
+                "Les chiffres ci-dessus restent valides."
+            )
+        return _combine_answer(base, note)
+    except Exception:
+        return _combine_answer(
+            base,
+            "L'analyse IA est temporairement indisponible. "
+            "Les chiffres ci-dessus restent valides.",
+        )
+
+    return _combine_answer(base, _format_ai_analysis(payload, closes[0]))
+
+
+def answer_business_question(
+    db: Session, *, business_id: str, text: str, today: date | None = None
+) -> str | None:
+    """Retourne une réponse chiffrée, ou None si ce n'est pas une question gérée."""
+    cleaned = (text or "").strip()
+    if not cleaned:
+        return None
+    is_question = "?" in cleaned or bool(_QUESTION_START.search(cleaned))
+    if not is_question:
+        return None
+
+    today = today or datetime.now(timezone.utc).date()
+
+    if _WHY.search(cleaned) and _BALANCE.search(cleaned):
+        return _answer_why(db, business_id=business_id, today=today)
+
+    if _BALANCE.search(cleaned) and not _SALES.search(cleaned) and not _EXPENSES.search(cleaned):
+        return _answer_balance(db, business_id=business_id)
+
+    if _WEEK.search(cleaned) and not _SALES.search(cleaned) and not _EXPENSES.search(cleaned):
+        start, end = week_bounds(today)
+        summary = build_weekly_summary(db, business_id=business_id, week_start=start)
+        from app.services.weekly_summary_service import summary_as_text
+
+        return summary_as_text(summary)
+
+    if _SALES.search(cleaned):
+        if _TODAY.search(cleaned):
+            start = end = today
+            label = "aujourd'hui"
+        else:
+            start, end = week_bounds(today)
+            label = f"cette semaine ({_format_period(start, end)})"
+        totals = _period_totals(db, business_id=business_id, start=start, end=end)
+        return (
+            f"Ventes enregistrées {label} : {format_fcfa(totals['sales'])}.\n"
+            f"• Espèces : {format_fcfa(totals['cash_sales'])}\n"
+            f"• Mobile Money : {format_fcfa(totals['mobile_sales'])}\n"
+            f"• À crédit : {format_fcfa(totals['credit_sales'])}\n"
+            f"Encaissements réels (ventes payées + remboursements) : {format_fcfa(totals['inflow'])}.\n"
+            "Le chiffre d'affaires inclut les ventes à crédit, qui ne sont pas encore de l'argent reçu."
+        )
+
+    if _EXPENSES.search(cleaned):
+        if _TODAY.search(cleaned):
+            start = end = today
+            label = "aujourd'hui"
+        else:
+            start, end = week_bounds(today)
+            label = f"cette semaine ({_format_period(start, end)})"
+        totals = _period_totals(db, business_id=business_id, start=start, end=end)
+        top = _top_expense_categories(db, business_id=business_id, start=start, end=end)
+        lines = [
+            f"Dépenses enregistrées {label} : {format_fcfa(totals['expenses'] + totals['stock'])}.",
+            f"• Dépenses courantes : {format_fcfa(totals['expenses'])}",
+            f"• Achats de stock : {format_fcfa(totals['stock'])}",
+            f"• Retraits personnels : {format_fcfa(totals['withdrawals'])}",
+        ]
+        if top:
+            lines.append(
+                "• Postes : "
+                + ", ".join(f"{name} ({format_fcfa(amount)})" for name, amount in top)
+                + "."
+            )
+        return "\n".join(lines)
+
+    return None

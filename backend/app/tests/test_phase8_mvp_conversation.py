@@ -1,0 +1,283 @@
+from __future__ import annotations
+
+from datetime import date, datetime, time, timedelta, timezone
+from types import SimpleNamespace
+from uuid import uuid4
+from zoneinfo import ZoneInfo
+
+from app.api.deps import get_transcription_provider
+from app.main import app
+from app.models.accounting import DailyAccountClose
+from app.models.enums import PaymentMethod, TransactionStatus, TransactionType
+from app.models.finance import Transaction
+from app.models.merchant import FinancialAccount
+from app.services.financial_analysis_provider import FinancialAnalysisResult
+from app.services.transaction_extraction import DeterministicTransactionExtractor
+from app.transcription.simulated import SimulatedTranscriptionProvider
+
+
+def _sim(client, number: str, text: str | None, **extra):
+    payload = {"from_number": number, "text": text, **extra}
+    return client.post("/api/simulate/whatsapp", json=payload)
+
+
+def _seed_close(db, business_id: str, *, close_date: date | None = None):
+    close_date = close_date or datetime.now(ZoneInfo("Africa/Lome")).date()
+    now = datetime.now(timezone.utc)
+    account = FinancialAccount(
+        business_id=business_id,
+        name="Caisse cash",
+        account_type="cash",
+        currency="XOF",
+        opening_balance=5000,
+        current_balance=7000,
+        created_at=now - timedelta(days=30),
+        updated_at=now,
+    )
+    db.add(account)
+    db.flush()
+    db.add(
+        Transaction(
+            business_id=business_id,
+            account_id=account.id,
+            type=TransactionType.CASH_SALE,
+            status=TransactionStatus.CONFIRMED,
+            amount=2000,
+            currency="XOF",
+            payment_method=PaymentMethod.CASH,
+            category="vente",
+            description="vente test",
+            occurred_at=datetime.combine(close_date, time(9, 0), tzinfo=timezone.utc),
+        )
+    )
+    close = DailyAccountClose(
+        business_id=business_id,
+        account_id=account.id,
+        close_date=close_date,
+        theoretical_balance=7000,
+        declared_balance=6500,
+        difference=-500,
+        currency="XOF",
+        status="closed",
+        idempotency_key=f"mvp-close-{uuid4().hex}",
+        closed_at=now,
+    )
+    db.add(close)
+    db.commit()
+    return close
+
+
+class FakeAnalysisProvider:
+    name = "fake"
+
+    def __init__(self):
+        self.calls = 0
+
+    async def analyze(self, snapshot):
+        self.calls += 1
+        return FinancialAnalysisResult(
+            provider="fake",
+            model="fake-model",
+            payload={
+                "summary": "Les mouvements de la période sont cohérents avec la clôture.",
+                "facts": [
+                    {
+                        "statement": "Solde théorique calculé par le backend.",
+                        "reference": "close.theoretical_balance",
+                        "amount": snapshot.references["close.theoretical_balance"],
+                    }
+                ],
+                "hypotheses": [
+                    {
+                        "statement": "Une dépense a peut-être été oubliée.",
+                        "reason": "L'écart est négatif.",
+                        "confidence": "low",
+                    }
+                ],
+                "missing_data": [],
+                "recommendations": [
+                    {"action": "Vérifier les dépenses de la journée.", "priority": "medium"}
+                ],
+                "confidence": {"level": "medium", "score": 70, "reasons": ["test"]},
+            },
+        )
+
+
+def test_explicit_date_is_not_replaced_by_today():
+    tz = ZoneInfo("Africa/Lome")
+    now = datetime(2026, 11, 24, 10, 0, tzinfo=tz)
+    target = date(2026, 11, 20)
+    result = DeterministicTransactionExtractor("Africa/Lome").extract(
+        "J'ai vendu 5 000 cash le 20 novembre", now=now
+    )
+    assert result.success is True
+    assert result.operations[0].occurred_at.date() == target
+
+
+def test_bare_amount_never_becomes_an_expense(client):
+    number = "+22874000001"
+    _sim(client, number, "Bonjour")
+    response = _sim(client, number, "5 000 cash")
+    assert response.status_code == 200
+    body = response.json()["outbound_messages"][0]["body_text"].lower()
+    assert "type d'opération" in body or "type d’opération" in body
+    assert client.get("/api/transactions").json() == []
+    assert client.get("/api/pending-confirmations?status=pending").json() == []
+
+
+def test_balance_declaration_is_never_recorded_as_expense(client):
+    number = "+22874000002"
+    _sim(client, number, "Bonjour")
+    response = _sim(client, number, "Mon solde cash est 50 000")
+    assert response.status_code == 200
+    body = response.json()["outbound_messages"][0]["body_text"].lower()
+    assert "déclaration de solde" in body
+    assert "dépense" in body
+    assert client.get("/api/transactions").json() == []
+    assert client.get("/api/pending-confirmations?status=pending").json() == []
+
+
+def test_sale_phrase_with_en_caisse_is_not_a_balance_declaration(client):
+    number = "+22874000008"
+    _sim(client, number, "Bonjour")
+    response = _sim(client, number, "J'ai vendu 4 000 en caisse")
+    assert response.status_code == 200
+    body = response.json()["outbound_messages"][0]["body_text"].lower()
+    assert "confirmer" in body
+    assert response.json()["state"] == "awaiting_transaction_confirmation"
+
+
+def test_imperative_weekly_summary_is_answered(client, db_session, auth_context):
+    _seed_close(db_session, auth_context["business_id"])
+    number = "+22874000009"
+    _sim(client, number, "Bonjour")
+    response = _sim(client, number, "Fais-moi le bilan de la semaine.")
+    assert response.status_code == 200
+    body = response.json()["outbound_messages"][0]["body_text"]
+    assert "Résumé de la semaine" in body
+
+
+def test_ambiguous_multiple_amounts_require_reformulation(client):
+    number = "+22874000003"
+    _sim(client, number, "Bonjour")
+    response = _sim(client, number, "J'ai vendu 5 000 et 3 000 cash")
+    assert response.status_code == 200
+    body = response.json()["outbound_messages"][0]["body_text"].lower()
+    assert "ambigu" in body or "reformule" in body
+    assert client.get("/api/transactions").json() == []
+    assert client.get("/api/pending-confirmations?status=pending").json() == []
+
+
+def test_first_message_operation_is_processed_and_visible_in_dashboard(client):
+    number = "+22874000004"
+    response = _sim(client, number, "J'ai vendu 12 500 cash")
+    assert response.status_code == 200
+    replies = [m["body_text"] for m in response.json()["outbound_messages"]]
+    assert len(replies) == 2
+    assert "Bienvenue" in replies[0]
+    assert "confirmer" in replies[1].lower()
+    assert response.json()["state"] == "awaiting_transaction_confirmation"
+
+    confirmation = _sim(client, number, "1")
+    assert confirmation.status_code == 200
+    transactions = client.get("/api/transactions").json()
+    assert len(transactions) == 1
+    assert transactions[0]["type"] == "cash_sale"
+    assert transactions[0]["amount"] == 12500
+
+    accounts = client.get("/api/financial-accounts").json()
+    cash = next(item for item in accounts if item["account_type"] == "cash")
+    assert cash["theoretical_balance"] == 12500
+
+    summary = client.get("/api/reports/weekly-summary")
+    assert summary.status_code == 200
+    assert summary.json()["activity"]["sales_total"] >= 12500
+    assert summary.json()["accounts"][0]["theoretical_balance"] == 12500
+
+
+def test_first_message_audio_is_transcribed_and_not_written_before_confirmation(client):
+    app.dependency_overrides[get_transcription_provider] = lambda: SimulatedTranscriptionProvider(
+        text="J'ai vendu 7 000 cash"
+    )
+    try:
+        number = "+22874000005"
+        response = _sim(
+            client,
+            number,
+            None,
+            message_type="audio",
+            media_id="mvp-audio-1",
+            media_mime_type="audio/ogg",
+        )
+        assert response.status_code == 200, response.text
+        replies = [m["body_text"] for m in response.json()["outbound_messages"]]
+        assert len(replies) == 2
+        assert "Bienvenue" in replies[0]
+        assert "confirmer" in replies[1].lower()
+        assert client.get("/api/transactions").json() == []
+        assert len(client.get("/api/pending-confirmations?status=pending").json()) == 1
+    finally:
+        app.dependency_overrides.pop(get_transcription_provider, None)
+
+
+def test_ai_intent_is_explicit_when_provider_is_disabled(client, db_session, auth_context):
+    _seed_close(db_session, auth_context["business_id"])
+    number = "+22874000006"
+    _sim(client, number, "Bonjour")
+    response = _sim(client, number, "Comment se porte mon commerce ?")
+    assert response.status_code == 200
+    body = response.json()["outbound_messages"][0]["body_text"].lower()
+    assert "analyse ia" in body
+    assert "pas configurée" in body
+    assert len(client.get("/api/transactions").json()) == 1
+
+
+def test_ai_intent_uses_validated_snapshot_with_injected_provider(
+    client, db_session, auth_context, monkeypatch
+):
+    _seed_close(db_session, auth_context["business_id"])
+    provider = FakeAnalysisProvider()
+    from app.services import assistant_insights
+
+    monkeypatch.setattr(
+        assistant_insights,
+        "get_settings",
+        lambda: SimpleNamespace(financial_analysis_provider="rodium"),
+    )
+    monkeypatch.setattr(
+        "app.services.financial_analysis_service.build_financial_analysis_provider",
+        lambda: provider,
+    )
+
+    number = "+22874000007"
+    _sim(client, number, "Bonjour")
+    response = _sim(client, number, "Comment se porte mon commerce ?")
+    assert response.status_code == 200, response.text
+    body = response.json()["outbound_messages"][0]["body_text"]
+    assert "Analyse IA" in body
+    assert "Faits vérifiés" in body
+    assert "Hypothèses à vérifier" in body
+    assert "Les montants sont calculés par le backend" in body
+    assert provider.calls == 1
+    assert len(client.get("/api/transactions").json()) == 1
+
+
+def test_same_wa_id_on_two_phone_number_ids_does_not_raise(db_session, auth_context):
+    from app.services.conversation_service import get_or_create_merchant
+
+    first = get_or_create_merchant(
+        db_session,
+        wa_id="+22899990000",
+        phone_number_id="phone-a",
+        sender_name="Awa",
+    )
+    second = get_or_create_merchant(
+        db_session,
+        wa_id="+22899990000",
+        phone_number_id="phone-b",
+        sender_name="Awa",
+    )
+    db_session.commit()
+    assert first[0].id == second[0].id
+    assert first[2].id != second[2].id
+    assert first[1].id == second[1].id
