@@ -1,3 +1,4 @@
+from app.schemas.amounts import MAX_MONEY_AMOUNT
 from datetime import datetime
 from typing import Literal
 
@@ -10,7 +11,7 @@ class FinancialAccountCreate(BaseModel):
     account_type: Literal["cash", "mobile_money"]
     name: str | None = Field(default=None, max_length=120)
     provider: str | None = Field(default=None, max_length=64)
-    opening_balance: int = Field(default=0, ge=0)
+    opening_balance: int = Field(default=0, ge=0, le=MAX_MONEY_AMOUNT)
     # Date d'effet du solde initial. Omise : NULL, comportement historique
     # (solde initial valable sur tout l'historique).
     opening_balance_effective_at: datetime | None = None
@@ -53,7 +54,7 @@ class FinancialAccountRead(BaseModel):
 class BalanceDeclarationCreate(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    declared_balance: int = Field(..., ge=0)
+    declared_balance: int = Field(..., ge=0, le=MAX_MONEY_AMOUNT)
     declared_at: datetime | None = None
     note: str | None = Field(default=None, max_length=1000)
     source: Literal["api", "assistant"] = "api"

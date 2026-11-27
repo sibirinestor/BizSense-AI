@@ -302,3 +302,106 @@ test('ApiError signale une panne réseau', async () => {
     },
   )
 })
+
+test('baseUrl vide en production produit des appels relatifs sans localhost', async () => {
+  const captured = []
+  const client = createApiClient({
+    baseUrl: '',
+    fetchImpl: async (url, options) => {
+      captured.push({ url, options })
+      return jsonResponse({ ok: true })
+    },
+  })
+
+  await client.get('/api/auth/me')
+
+  assert.equal(captured.length, 1)
+  assert.equal(captured[0].url, '/api/auth/me')
+  assert.equal(captured[0].url.startsWith('http://127.0.0.1:8000'), false)
+})
+
+test('baseUrl explicite utilise cette origine API', async () => {
+  let capturedUrl = ''
+  const client = createApiClient({
+    baseUrl: 'https://api.example.com',
+    fetchImpl: async (url) => {
+      capturedUrl = url
+      return jsonResponse({ ok: true })
+    },
+  })
+
+  await client.get('/api/auth/me')
+
+  assert.equal(capturedUrl, 'https://api.example.com/api/auth/me')
+})
+
+test('développement local sans base explicite conserve le backend local', async () => {
+  let capturedUrl = ''
+  const client = createApiClient({
+    fetchImpl: async (url) => {
+      capturedUrl = url
+      return jsonResponse({ ok: true })
+    },
+  })
+
+  await client.get('/api/auth/me')
+
+  assert.equal(capturedUrl, `${DEFAULT_API_URL}/api/auth/me`)
+})
+
+test('développement local avec base vide résolue reste sur le backend local', async () => {
+  let capturedUrl = ''
+  const client = createApiClient({
+    baseUrl: resolveBaseUrl('', 'localhost'),
+    fetchImpl: async (url) => {
+      capturedUrl = url
+      return jsonResponse({ ok: true })
+    },
+  })
+
+  await client.get('/api/auth/me')
+
+  assert.equal(capturedUrl, `${DEFAULT_API_URL}/api/auth/me`)
+})
+
+test('base vide conserve Authorization et Idempotency-Key', async () => {
+  let captured
+  const client = createApiClient({
+    baseUrl: '',
+    getToken: () => 'token-123',
+    fetchImpl: async (url, options) => {
+      captured = { url, options }
+      return jsonResponse({ ok: true })
+    },
+  })
+
+  await client.request('/api/transactions', {
+    method: 'POST',
+    body: { amount: 1000 },
+    headers: { 'Idempotency-Key': 'idem-123' },
+  })
+
+  assert.equal(captured.url, '/api/transactions')
+  assert.equal(captured.options.headers.get('Authorization'), 'Bearer token-123')
+  assert.equal(captured.options.headers.get('Idempotency-Key'), 'idem-123')
+  assert.equal(captured.options.headers.get('Content-Type'), 'application/json')
+})
+
+test('base vide conserve la gestion des erreurs réseau', async () => {
+  const client = createApiClient({
+    baseUrl: '',
+    fetchImpl: async () => {
+      throw new TypeError('fetch failed')
+    },
+  })
+
+  await assert.rejects(
+    () => client.get('/api/auth/me'),
+    (error) => {
+      assert.equal(error.isNetwork, true)
+      assert.equal(error.status, 0)
+      assert.match(error.message, /Impossible de joindre BizSense/i)
+      return true
+    },
+  )
+})

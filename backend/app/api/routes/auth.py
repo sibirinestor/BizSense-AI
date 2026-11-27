@@ -1,5 +1,6 @@
 import logging
 from datetime import datetime, timedelta, timezone
+from uuid import uuid4
 
 import jwt
 from fastapi import APIRouter, Depends, HTTPException, Request, status
@@ -15,6 +16,7 @@ from app.core.config import get_settings, phone_code_exposure_allowed
 from app.core.phone import canonicalize_phone_number
 from app.core.rate_limit import LoginRateLimiter
 from app.core.security import (
+    JWT_ALGORITHM,
     create_access_token,
     hash_password,
     password_fingerprint,
@@ -66,6 +68,7 @@ _reset_request_last_sent: dict[str, datetime] = {}
 RESEND_VERIFICATION_COOLDOWN_SECONDS = 60
 RESET_REQUEST_COOLDOWN_SECONDS = 60
 reset_request_ip_limiter = LoginRateLimiter(max_attempts=10, window_seconds=3600)
+registration_limiter = LoginRateLimiter(max_attempts=5, window_seconds=3600)
 # Une demande de code par numéro, plafonnée par IP : le débit par compte est
 # déjà contrôlé en base (cooldown + plafond horaire).
 otp_request_limiter = LoginRateLimiter(max_attempts=10, window_seconds=3600)
@@ -73,16 +76,22 @@ PURPOSE_LOGIN_OTP = "login"
 PURPOSE_CHANGE_PHONE = "change_phone"
 
 
-def _issue_verification_token(user_id: str) -> str:
+def _issue_verification_token(user: User) -> str:
+    """JWT vérification e-mail, lié au mail courant et à un nonce à usage unique."""
     settings = get_settings()
     now = datetime.now(timezone.utc)
+    nonce = uuid4().hex
+    user.verification_nonce = nonce
     payload = {
-        "sub": user_id,
+        "sub": user.id,
         "iat": int(now.timestamp()),
         "exp": int((now + timedelta(hours=settings.verification_token_ttl_hours)).timestamp()),
         "type": "verify",
+        "email": (user.email or "").strip().lower(),
+        "nonce": nonce,
+        "pwd": password_fingerprint(user.hashed_password),
     }
-    return jwt.encode(payload, settings.auth_secret_key, algorithm=settings.auth_algorithm)
+    return jwt.encode(payload, settings.auth_secret_key, algorithm=JWT_ALGORITHM)
 
 
 def _issue_reset_token(user: User) -> str:
@@ -96,7 +105,7 @@ def _issue_reset_token(user: User) -> str:
         # Lie le jeton au mot de passe courant : il devient inutilisable après reset.
         "pwd": password_fingerprint(user.hashed_password),
     }
-    return jwt.encode(payload, settings.auth_secret_key, algorithm=settings.auth_algorithm)
+    return jwt.encode(payload, settings.auth_secret_key, algorithm=JWT_ALGORITHM)
 
 
 def _decode_token(token: str, *, expected_type: str) -> dict:
@@ -106,7 +115,7 @@ def _decode_token(token: str, *, expected_type: str) -> dict:
         decoded = jwt.decode(
             token,
             settings.auth_secret_key,
-            algorithms=[settings.auth_algorithm],
+            algorithms=[JWT_ALGORITHM],
             options={"require": ["sub", "exp", "iat", "type"]},
         )
     except jwt.ExpiredSignatureError as exc:
@@ -150,6 +159,10 @@ ACCOUNT_EXISTS_MESSAGE = (
     "Un compte existe déjà avec ces informations. Connectez-vous ou utilisez "
     "la récupération de compte."
 )
+REGISTRATION_ACCEPTED_MESSAGE = (
+    "Si vos informations sont correctes, vérifiez votre e-mail ou votre numéro "
+    "pour continuer. Aucun nouveau compte n’est créé avec des identifiants déjà utilisés."
+)
 OTP_REQUEST_ACCEPTED = (
     "Si ce numéro correspond à un compte BizSense, un code vient d'être envoyé "
     "sur WhatsApp."
@@ -174,12 +187,26 @@ def _phone_already_used(db: Session, phone_e164: str) -> bool:
     return existing is not None
 
 
+def _registration_accepted_without_account_change() -> dict:
+    """Réponse non énumérative : ne pas indiquer si l'identité existe déjà."""
+    return {
+        "status": "ok",
+        "message": REGISTRATION_ACCEPTED_MESSAGE,
+        "verification_required": True,
+        "phone_verification_required": False,
+    }
+
+
 @router.post("/register", response_model=dict)
 def register(
     payload: RegisterRequest,
     request: Request,
     db: Session = Depends(get_db),
 ):
+    registration_key = f"register:{_client_ip(request)}"
+    if registration_limiter.is_blocked(registration_key):
+        raise HTTPException(status_code=status.HTTP_429_TOO_MANY_REQUESTS, detail="Too many registration attempts. Please retry later.")
+    registration_limiter.record_failure(registration_key)
     if not payload.accept_terms:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
@@ -191,13 +218,13 @@ def register(
             select(User).where(User.email == payload.email)
         ).scalar_one_or_none()
         if existing_email is not None:
-            raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=ACCOUNT_EXISTS_MESSAGE)
+            return _registration_accepted_without_account_change()
 
     phone_e164 = None
     if payload.phone_number:
         phone_e164 = _canonical_phone_or_400(payload.phone_number)
         if _phone_already_used(db, phone_e164):
-            raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=ACCOUNT_EXISTS_MESSAGE)
+            return _registration_accepted_without_account_change()
 
     user = User(
         email=payload.email,
@@ -245,6 +272,7 @@ def register(
     access_token, expires_in = create_access_token(
         subject=user.id,
         hashed_password=user.hashed_password,
+        version=user.auth_token_version,
     )
     db.commit()
     db.refresh(user)
@@ -252,7 +280,10 @@ def register(
     email_sent = False
     verification_token = None
     if user.email:
-        verification_token = _issue_verification_token(user.id)
+        verification_token = _issue_verification_token(user)
+        # Le nonce est généré après le commit d’inscription : le persister
+        # avant l’envoi, sans transmettre aucune valeur secrète en logs.
+        db.commit()
         email_sent = _try_send(
             sender=send_verification_email,
             to=user.email,
@@ -350,6 +381,7 @@ def login(payload: LoginRequest, request: Request, db: Session = Depends(get_db)
     token, expires_in = create_access_token(
         subject=user.id,
         hashed_password=user.hashed_password,
+        version=user.auth_token_version,
     )
     db.commit()
     return TokenResponse(access_token=token, token_type="bearer", expires_in=expires_in)
@@ -362,21 +394,34 @@ def verify_account(payload: dict, request: Request, db: Session = Depends(get_db
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Verification token required")
     decoded = _decode_token(token, expected_type="verify")
     user = db.get(User, decoded.get("sub"))
+    invalid = HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Invalid verification token")
     if user is None:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="User not found")
-    if not user.is_verified:
-        user.is_verified = True
-        user.verified_at = datetime.now(timezone.utc)
-        record_audit(
-            db,
-            action="auth.verify",
-            resource_type="user",
-            resource_id=user.id,
-            actor=user,
-            request=request,
-        )
-        db.commit()
-        db.refresh(user)
+        raise invalid
+    nonce = decoded.get("nonce")
+    email = (user.email or "").strip().lower()
+    if (
+        not user.is_active
+        or user.is_verified
+        or not isinstance(nonce, str)
+        or not user.verification_nonce
+        or nonce != user.verification_nonce
+        or decoded.get("email") != email
+        or decoded.get("pwd") != password_fingerprint(user.hashed_password)
+    ):
+        raise invalid
+    user.is_verified = True
+    user.verified_at = datetime.now(timezone.utc)
+    user.verification_nonce = None
+    record_audit(
+        db,
+        action="auth.verify",
+        resource_type="user",
+        resource_id=user.id,
+        actor=user,
+        request=request,
+    )
+    db.commit()
+    db.refresh(user)
     return {"status": "verified", "user": UserRead.model_validate(user).model_dump()}
 
 
@@ -408,7 +453,7 @@ def resend_verification(payload: dict, request: Request, db: Session = Depends(g
     if user is None or user.is_verified or not user.is_active:
         return response
 
-    token = _issue_verification_token(user.id)
+    token = _issue_verification_token(user)
     record_audit(
         db,
         action="auth.resend_verification",
@@ -482,6 +527,7 @@ def reset_password(payload: ResetPasswordRequest, request: Request, db: Session 
         raise generic_error
 
     user.hashed_password = hash_password(payload.new_password)
+    user.auth_token_version += 1
     record_audit(
         db,
         action="auth.password_reset",
@@ -490,6 +536,26 @@ def reset_password(payload: ResetPasswordRequest, request: Request, db: Session 
         actor=user,
         request=request,
         status="success",
+    )
+    db.commit()
+    return {"status": "ok"}
+
+
+@router.post("/logout")
+def logout(
+    request: Request,
+    current_user: User = Depends(get_current_active_user),
+    db: Session = Depends(get_db),
+):
+    """Révoque toutes les sessions marchands, puis le frontend efface son token."""
+    current_user.auth_token_version += 1
+    record_audit(
+        db,
+        action="auth.logout",
+        resource_type="user",
+        resource_id=current_user.id,
+        actor=current_user,
+        request=request,
     )
     db.commit()
     return {"status": "ok"}
@@ -705,6 +771,7 @@ def verify_login_otp(
     token, expires_in = create_access_token(
         subject=user.id,
         hashed_password=user.hashed_password,
+        version=user.auth_token_version,
     )
     record_audit(
         db,
@@ -879,7 +946,7 @@ def change_email(
     # Une nouvelle adresse n'est jamais réputée vérifiée.
     current_user.is_verified = False
     current_user.verified_at = None
-    verification_token = _issue_verification_token(current_user.id)
+    verification_token = _issue_verification_token(current_user)
     record_audit(
         db,
         action="auth.email_change",

@@ -32,27 +32,30 @@ services:
     # Déploiement manuel : la CI doit être verte et le pilote validé avant.
     autoDeployTrigger: "off"
     envVars:
-      # `staging` tant que les secrets ne sont pas tous renseignés ; passer à
-      # `production` active la validation stricte au démarrage (refus de boot
-      # si un secret est faible ou manquant).
+      # Mode strict : au démarrage, secrets, CORS, SMTP, WhatsApp et providers
+      # incomplets bloquent le boot ; aucune valeur secrète n’est définie ici.
       - key: APP_ENV
-        value: staging
+        value: production
       - key: DEBUG
         value: "false"
       # Les migrations ne sont pas lancées au démarrage : elles le sont par
       # `preDeployCommand` ci-dessus.
       - key: DB_AUTO_MIGRATE
         value: "false"
+      - key: MAX_REQUEST_BODY_BYTES
+        value: "10000000"
       # URL PostgreSQL externe, ex. Neon (postgresql+psycopg://...?sslmode=require).
       - key: DATABASE_URL
         sync: false
       - key: AUTH_SECRET_KEY
         generateValue: true
-      # Le conteneur n'est joignable que via le proxy Render, qui réécrit
-      # X-Forwarded-For. Sans cette valeur, tous les clients partageraient
-      # l'IP du proxy et les limites par IP deviendraient globales.
+      - key: AUTH_ALGORITHM
+        value: HS256
+      # Uniquement le proxy local. Ne pas mettre * : une origine directe pourrait
+      # falsifier X-Forwarded-For. Sur Render, confirmer le proxy réellement
+      # utilisé et bloquer l’accès direct à l’origine si possible.
       - key: FORWARDED_ALLOW_IPS
-        value: "*"
+        value: "127.0.0.1"
       # Origine du site publié sur Cloudflare Pages. Ajouter d'autres origines
       # (préversions, futur domaine) séparées par des virgules.
       - key: CORS_ORIGINS

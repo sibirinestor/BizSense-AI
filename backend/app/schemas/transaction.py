@@ -3,6 +3,7 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
+from app.schemas.amounts import MAX_MONEY_AMOUNT
 from app.models.enums import PaymentMethod, PendingConfirmationStatus, TransactionStatus, TransactionType
 
 
@@ -15,7 +16,7 @@ class TransactionOperationDraft(StrictSchema):
 
     operation_index: int = Field(..., ge=1)
     transaction_type: TransactionType
-    amount: int = Field(..., gt=0, description="Amount in FCFA/XOF, integer")
+    amount: int = Field(..., gt=0, le=MAX_MONEY_AMOUNT, description="Amount in FCFA/XOF, integer")
     currency: str = Field(default="XOF", min_length=3, max_length=8)
     category: str | None = Field(default=None, max_length=120)
     payment_method: PaymentMethod = Field(default=PaymentMethod.UNKNOWN)
@@ -100,7 +101,7 @@ class TransactionCreate(StrictSchema):
     """
 
     transaction_type: TransactionType
-    amount: int = Field(..., gt=0, description="Montant en FCFA/XOF, entier positif")
+    amount: int = Field(..., gt=0, le=MAX_MONEY_AMOUNT, description="Montant en FCFA/XOF, entier positif")
     currency: str = Field(default="XOF", min_length=3, max_length=8)
     payment_method: PaymentMethod = Field(default=PaymentMethod.UNKNOWN)
     category: str | None = Field(default=None, max_length=120)
@@ -146,7 +147,7 @@ class TransactionCorrection(StrictSchema):
     description peuvent être corrigés. La raison est obligatoire et auditée.
     """
 
-    amount: int | None = Field(default=None, gt=0)
+    amount: int | None = Field(default=None, gt=0, le=MAX_MONEY_AMOUNT)
     category: str | None = Field(default=None, max_length=120)
     description: str | None = Field(default=None, max_length=500)
     reason: str = Field(..., min_length=3, max_length=500)

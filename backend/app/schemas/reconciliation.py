@@ -2,6 +2,7 @@ from datetime import date, datetime
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
+from app.schemas.amounts import MAX_MONEY_AMOUNT
 from app.models.enums import ReconciliationCompleteness
 
 
@@ -10,7 +11,7 @@ class DailyCloseCreate(BaseModel):
 
     account_id: str = Field(..., min_length=1, max_length=36)
     close_date: date
-    declared_balance: int = Field(..., ge=0)
+    declared_balance: int = Field(..., ge=0, le=MAX_MONEY_AMOUNT)
     note: str | None = Field(default=None, max_length=1000)
 
     @field_validator("note")

@@ -133,7 +133,10 @@ export function createApiClient({
   onUnauthorized = () => {},
   fetchImpl,
 } = {}) {
-  const root = resolveBaseUrl(baseUrl)
+  // Une base vide explicite signifie « même origine » (proxy Cloudflare).
+  // Ne pas repasser par resolveBaseUrl('') sans hostname, qui choisit le
+  // backend local en développement. `undefined` conserve le défaut local.
+  const root = baseUrl === '' ? RELATIVE_API_URL : resolveBaseUrl(baseUrl)
   const doFetch = fetchImpl || ((...args) => fetch(...args))
 
   async function request(path, { method = 'GET', body, headers, signal } = {}) {

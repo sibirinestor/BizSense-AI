@@ -4,6 +4,7 @@ from urllib.parse import urlsplit
 
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
+from starlette.responses import JSONResponse
 
 from app.api.routes import (
     admin_auth,
@@ -87,6 +88,8 @@ def validate_runtime_security(cfg=None) -> None:
         )
     if bool(getattr(s, "debug", False)):
         raise RuntimeError("DEBUG must be false when APP_ENV is production.")
+    if (getattr(s, "auth_algorithm", "HS256") or "HS256").strip().upper() != "HS256":
+        raise RuntimeError("AUTH_ALGORITHM must be HS256.")
     origins = [o.strip() for o in (getattr(s, "cors_origins", "") or "").split(",") if o.strip()]
     if any(o == "*" for o in origins) or not origins:
         raise RuntimeError("CORS_ORIGINS must be explicit and non-empty when APP_ENV is production.")
@@ -170,6 +173,24 @@ app.add_middleware(
     allow_methods=["GET", "POST", "PATCH", "DELETE", "OPTIONS"],
     allow_headers=["Authorization", "Content-Type", "Idempotency-Key"],
 )
+
+@app.middleware("http")
+async def _limit_request_body(request, call_next):
+    """Refuse les corps HTTP démesurés, y compris sans Content-Length fiable."""
+    max_bytes = max(1, int(get_settings().max_request_body_bytes))
+    content_length = request.headers.get("content-length")
+    if content_length is not None:
+        try:
+            if int(content_length) > max_bytes:
+                return JSONResponse(status_code=413, content={"detail": "Request body too large"})
+        except (TypeError, ValueError):
+            return JSONResponse(status_code=413, content={"detail": "Invalid Content-Length"})
+    if request.method not in {"GET", "HEAD", "DELETE", "OPTIONS"}:
+        body = await request.body()
+        if len(body) > max_bytes:
+            return JSONResponse(status_code=413, content={"detail": "Request body too large"})
+    return await call_next(request)
+
 
 @app.middleware("http")
 async def _private_response_headers(request, call_next):

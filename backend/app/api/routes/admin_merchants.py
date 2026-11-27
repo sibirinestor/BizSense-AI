@@ -161,6 +161,7 @@ def set_merchant_status(
 
     user.is_active = payload.status == "active"
     user.admin_token_version += 1
+    user.auth_token_version += 1
     record_audit(
         db,
         action="admin.merchant.status_changed",

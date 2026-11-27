@@ -19,6 +19,8 @@ class Settings(BaseSettings):
     api_port: int = 8000
 
     database_url: str = "sqlite:///./data/bizsense.db"
+    # Taille maximale d’un corps HTTP, vérifiée avant appel backend.
+    max_request_body_bytes: int = 10_000_000
     # Migrations au démarrage. À laisser à true en développement ; en
     # production, `scripts/migrate.py` s'exécute avant le déploiement pour
     # éviter que plusieurs instances migrent en parallèle.

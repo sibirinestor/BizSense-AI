@@ -8,6 +8,10 @@ import jwt
 
 from app.core.config import get_settings
 
+JWT_ALGORITHM = "HS256"
+MAX_ACCESS_TOKEN_EXPIRE_MINUTES = 60 * 24
+MIN_ACCESS_TOKEN_EXPIRE_MINUTES = 1
+
 
 class AuthError(Exception):
     """Raised when a token is invalid or expired."""
@@ -31,14 +35,24 @@ def password_fingerprint(hashed_password: str | None) -> str:
     return hashlib.sha256((hashed_password or "").encode("utf-8")).hexdigest()[:16]
 
 
+def _access_token_expire_minutes(value: int | None) -> int:
+    """Durée entre 1 minute et 24 h, sans configuration indéfinie."""
+    try:
+        minutes = int(value) if value is not None else get_settings().auth_access_token_expire_minutes
+    except (TypeError, ValueError):
+        minutes = get_settings().auth_access_token_expire_minutes
+    return max(MIN_ACCESS_TOKEN_EXPIRE_MINUTES, min(int(minutes), MAX_ACCESS_TOKEN_EXPIRE_MINUTES))
+
+
 def create_access_token(
     *,
     subject: str,
     expires_minutes: int | None = None,
     hashed_password: str | None = None,
+    version: int = 0,
 ) -> tuple[str, int]:
     settings = get_settings()
-    expires = expires_minutes if expires_minutes is not None else settings.auth_access_token_expire_minutes
+    expires = _access_token_expire_minutes(expires_minutes)
     now = datetime.now(timezone.utc)
     expire = now + timedelta(minutes=expires)
     payload: dict[str, Any] = {
@@ -46,10 +60,12 @@ def create_access_token(
         "iat": int(now.timestamp()),
         "exp": int(expire.timestamp()),
         "type": "access",
+        "ver": max(0, int(version)),
+        "jti": uuid4().hex,
     }
     if hashed_password is not None:
         payload["pwd"] = password_fingerprint(hashed_password)
-    token = jwt.encode(payload, settings.auth_secret_key, algorithm=settings.auth_algorithm)
+    token = jwt.encode(payload, settings.auth_secret_key, algorithm=JWT_ALGORITHM)
     return token, expires * 60
 
 
@@ -66,7 +82,7 @@ def create_admin_access_token(
     pour révoquer toutes les sessions existantes en une seule écriture.
     """
     settings = get_settings()
-    expires = settings.auth_access_token_expire_minutes
+    expires = _access_token_expire_minutes(settings.auth_access_token_expire_minutes)
     now = datetime.now(timezone.utc)
     expire = now + timedelta(minutes=expires)
     payload: dict[str, Any] = {
@@ -79,7 +95,7 @@ def create_admin_access_token(
     }
     if hashed_password is not None:
         payload["pwd"] = password_fingerprint(hashed_password)
-    token = jwt.encode(payload, settings.auth_secret_key, algorithm=settings.auth_algorithm)
+    token = jwt.encode(payload, settings.auth_secret_key, algorithm=JWT_ALGORITHM)
     return token, expires * 60
 
 
@@ -89,7 +105,7 @@ def decode_admin_access_token(token: str) -> dict[str, Any]:
         payload = jwt.decode(
             token,
             settings.auth_secret_key,
-            algorithms=[settings.auth_algorithm],
+            algorithms=[JWT_ALGORITHM],
             options={"require": ["sub", "exp", "iat", "type", "ver", "jti"]},
         )
     except jwt.ExpiredSignatureError as exc:
@@ -115,7 +131,7 @@ def decode_access_token(token: str) -> dict[str, Any]:
         payload = jwt.decode(
             token,
             settings.auth_secret_key,
-            algorithms=[settings.auth_algorithm],
+            algorithms=[JWT_ALGORITHM],
             options={"require": ["sub", "exp", "iat", "type"]},
         )
     except jwt.ExpiredSignatureError as exc:

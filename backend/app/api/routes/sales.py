@@ -3,7 +3,8 @@ from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, selectinload
 
-from app.api.deps import get_current_verified_user, get_db
+from app.api.deps import get_db, require_permission
+from app.core.rbac import Permission
 from app.models.merchant import User
 from app.models.sales import Sale
 from app.schemas.sale import SaleConfirm, SaleCreate, SaleRead, SaleUpdate
@@ -47,7 +48,7 @@ def create_sale_endpoint(
         default=None, alias="Idempotency-Key", min_length=8, max_length=255
     ),
     db: Session = Depends(get_db),
-    current_user: User = Depends(get_current_verified_user),
+    current_user: User = Depends(require_permission(Permission.FINANCE_WRITE)),
 ) -> SaleRead:
     resolved_business_id = _resolve_business_id(db, current_user, business_id)
 
@@ -108,7 +109,7 @@ def create_sale_endpoint(
 def list_sales(
     business_id: str | None = None,
     db: Session = Depends(get_db),
-    current_user: User = Depends(get_current_verified_user),
+    current_user: User = Depends(require_permission(Permission.FINANCE_READ)),
 ) -> list[SaleRead]:
     stmt = select(Sale).options(selectinload(Sale.lines)).order_by(Sale.sale_date.desc(), Sale.created_at.desc())
     if business_id:
@@ -126,7 +127,7 @@ def list_sales(
 def get_sale(
     sale_id: str,
     db: Session = Depends(get_db),
-    current_user: User = Depends(get_current_verified_user),
+    current_user: User = Depends(require_permission(Permission.FINANCE_READ)),
 ) -> SaleRead:
     return _get_sale_or_404(db, current_user, sale_id)
 
@@ -137,7 +138,7 @@ def patch_sale(
     payload: SaleUpdate,
     request: Request,
     db: Session = Depends(get_db),
-    current_user: User = Depends(get_current_verified_user),
+    current_user: User = Depends(require_permission(Permission.FINANCE_WRITE)),
 ) -> SaleRead:
     sale = _get_sale_or_404(db, current_user, sale_id)
     result = update_pending_sale(db, sale=sale, payload=payload)
@@ -163,7 +164,7 @@ def confirm_sale_endpoint(
     request: Request,
     payload: SaleConfirm | None = None,
     db: Session = Depends(get_db),
-    current_user: User = Depends(get_current_verified_user),
+    current_user: User = Depends(require_permission(Permission.FINANCE_WRITE)),
 ) -> SaleRead:
     sale = _get_sale_or_404(db, current_user, sale_id)
     result = confirm_sale(db, sale=sale, payment_method=payload.payment_method if payload else None)
@@ -193,7 +194,7 @@ def cancel_sale_endpoint(
     sale_id: str,
     request: Request,
     db: Session = Depends(get_db),
-    current_user: User = Depends(get_current_verified_user),
+    current_user: User = Depends(require_permission(Permission.FINANCE_WRITE)),
 ) -> SaleRead:
     sale = _get_sale_or_404(db, current_user, sale_id)
     result = cancel_sale(db, sale=sale)

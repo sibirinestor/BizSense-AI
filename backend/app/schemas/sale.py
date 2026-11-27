@@ -5,14 +5,15 @@ from typing import Literal
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from app.models.enums import SaleStatus
+from app.schemas.amounts import MAX_LIST_ITEMS, MAX_MONEY_AMOUNT, MAX_QUANTITY
 
 
 class SaleLineCreate(BaseModel):
     product_id: str | None = None
     description: str | None = Field(default=None, max_length=255)
-    quantity: Decimal = Field(..., gt=0)
+    quantity: Decimal = Field(..., gt=0, le=MAX_QUANTITY)
     unit: str | None = Field(default=None, max_length=32)
-    unit_price: int | None = Field(default=None, ge=0)
+    unit_price: int | None = Field(default=None, ge=0, le=MAX_MONEY_AMOUNT)
 
     @field_validator("quantity")
     @classmethod
@@ -42,9 +43,9 @@ class SaleCreate(BaseModel):
     customer_id: str | None = None
     sale_date: datetime | None = None
     due_date: datetime | None = None
-    lines: list[SaleLineCreate] = Field(..., min_length=1)
-    discount_total: int = Field(default=0, ge=0)
-    amount_paid: int = Field(default=0, ge=0)
+    lines: list[SaleLineCreate] = Field(..., min_length=1, max_length=MAX_LIST_ITEMS)
+    discount_total: int = Field(default=0, ge=0, le=MAX_MONEY_AMOUNT)
+    amount_paid: int = Field(default=0, ge=0, le=MAX_MONEY_AMOUNT)
     payment_method: Literal["cash", "mobile_money"] | None = None
     currency: str = Field(default="XOF", min_length=3, max_length=8)
     notes: str | None = Field(default=None, max_length=1000)
@@ -60,9 +61,9 @@ class SaleUpdate(BaseModel):
     customer_id: str | None = None
     sale_date: datetime | None = None
     due_date: datetime | None = None
-    lines: list[SaleLineCreate] | None = None
-    discount_total: int | None = Field(default=None, ge=0)
-    amount_paid: int | None = Field(default=None, ge=0)
+    lines: list[SaleLineCreate] | None = Field(default=None, max_length=MAX_LIST_ITEMS)
+    discount_total: int | None = Field(default=None, ge=0, le=MAX_MONEY_AMOUNT)
+    amount_paid: int | None = Field(default=None, ge=0, le=MAX_MONEY_AMOUNT)
     payment_method: Literal["cash", "mobile_money"] | None = None
     notes: str | None = Field(default=None, max_length=1000)
 

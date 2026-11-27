@@ -491,53 +491,6 @@ export function StoreProvider({ children }) {
     [applySession, refresh],
   )
 
-  const register = useCallback(
-    async (payload) => {
-      const created = await authApi.register(payload)
-      // Le backend peut renvoyer un jeton de vérification en développement.
-      if (created?.verification_token) {
-        await authApi.verify(created.verification_token)
-        return adoptSession(created.access_token)
-      }
-      if (created?.verification_required) {
-        if (created?.phone_verification_required) {
-          // Inscription sans e-mail : la preuve se fait sur WhatsApp. Le jeton
-          // reste en mémoire pour demander le code, puis il est adopté.
-          writeToken(created.access_token)
-          const err = new Error(
-            'Compte créé. Saisissez le code reçu sur WhatsApp pour activer votre espace.',
-          )
-          err.code = 'phone_verification_required'
-          err.phone = payload.phone_number
-          err.accessToken = created.access_token
-          throw err
-        }
-        writeToken(null)
-        setAuth({ status: 'anonymous', user: null, businessIds: [] })
-        const message =
-          'Compte créé. Vérifiez votre e-mail pour activer votre compte, puis connectez-vous.'
-        setAuthMessage(message)
-        const err = new Error(message)
-        err.code = 'verification_required'
-        err.email = payload.email
-        throw err
-      }
-      return adoptSession(created.access_token)
-    },
-    [adoptSession],
-  )
-
-  const loginWithOtp = useCallback(
-    async (phoneNumber, code) => {
-      const session = await authApi.verifyLoginCode(phoneNumber, code)
-      writeToken(session.access_token)
-      applySession(session)
-      await refresh(session.business_ids?.[0])
-      return session
-    },
-    [applySession, refresh],
-  )
-
   // Adopte une session déjà prouvée (ex. inscription vérifiée par code WhatsApp)
   // sans redemander un second code à l'utilisateur.
   const adoptSession = useCallback(
@@ -562,14 +515,64 @@ export function StoreProvider({ children }) {
     [applySession, refresh],
   )
 
+  const register = useCallback(
+    async (payload) => {
+      const created = await authApi.register(payload)
+      // Le backend peut renvoyer un jeton de vérification en développement.
+      if (created?.verification_token) {
+        await authApi.verify(created.verification_token)
+        return adoptSession(created.access_token)
+      }
+      if (created?.verification_required) {
+        if (created?.phone_verification_required) {
+          // Inscription sans e-mail : la preuve se fait sur WhatsApp. Le jeton
+          // reste en mémoire pour demander le code, puis il est adopté.
+          writeToken(created.access_token)
+          const err = new Error(
+            'Compte créé. Saisissez le code reçu sur WhatsApp pour activer votre espace.',
+          )
+          err.code = 'phone_verification_required'
+          err.phone = payload.phone_number
+          err.accessToken = created.access_token
+          throw err
+        }
+        writeToken(null)
+        setAuth({ status: 'anonymous', user: null, businessIds: [] })
+        const message =
+          created?.message ||
+          'Compte créé. Vérifiez votre e-mail pour activer votre compte, puis connectez-vous.'
+        setAuthMessage(message)
+        const err = new Error(message)
+        err.code = 'verification_required'
+        err.email = payload.email
+        throw err
+      }
+      return adoptSession(created.access_token)
+    },
+    [adoptSession],
+  )
+
+  const loginWithOtp = useCallback(
+    async (phoneNumber, code) => {
+      const session = await authApi.verifyLoginCode(phoneNumber, code)
+      writeToken(session.access_token)
+      applySession(session)
+      await refresh(session.business_ids?.[0])
+      return session
+    },
+    [applySession, refresh],
+  )
+
   const logout = useCallback(() => {
+    // Lancer la révocation avant effacer le token local ; ne pas bloquer l’UI.
+    authApi.logout().catch(() => {})
     clearToken()
     setAuth({ status: 'anonymous', user: null, businessIds: [] })
     setAuthMessage(null)
     setLive(EMPTY_LIVE)
     setMode('live')
     persistMode('live')
-    notify('Déconnecté', 'Vous avez été déconnecté de votre commerce.')
+    notify('Déconnecté', 'Vous êtes déconnecté de votre commerce.')
   }, [notify])
 
   const enterDemo = useCallback(() => {

@@ -3,6 +3,7 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
+from app.schemas.amounts import MAX_MONEY_AMOUNT
 from app.schemas.transaction import TransactionRead
 
 
@@ -52,7 +53,7 @@ class ReceivableRead(BaseModel):
 class RepaymentCreate(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    amount: int = Field(..., gt=0)
+    amount: int = Field(..., gt=0, le=MAX_MONEY_AMOUNT)
     payment_method: Literal["cash", "mobile_money"]
     occurred_at: datetime | None = None
     note: str | None = Field(default=None, max_length=1000)

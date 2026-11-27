@@ -110,6 +110,18 @@ def get_current_user(
             detail="Invalid authentication credentials",
             headers={"WWW-Authenticate": "Bearer"},
         )
+    # Jetons anciens sans `ver` restent valides uniquement si version courante 0.
+    token_version = payload.get("ver", 0)
+    if (
+        not isinstance(token_version, int)
+        or isinstance(token_version, bool)
+        or token_version != user.auth_token_version
+    ):
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Session revoked",
+            headers={"WWW-Authenticate": "Bearer"},
+        )
     return user
 
 

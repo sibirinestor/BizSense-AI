@@ -75,11 +75,13 @@ def test_register_duplicate_phone_is_generic(raw_client):
     first = _register_phone_only(raw_client)
     assert first.status_code == 200
     second = _register_phone_only(raw_client, display_name="Autre")
-    assert second.status_code == 409
+    assert second.status_code == 200
     # Le message ne doit pas révéler quel identifiant existe déjà.
-    detail = second.json()["detail"]
+    body = second.json()
+    detail = body.get("detail") or body.get("message") or ""
     assert "téléphone" not in detail.lower()
     assert "email" not in detail.lower()
+    assert "existe déjà" not in detail.lower()
 
 
 def test_declared_phone_does_not_unlock_business_endpoints(raw_client):

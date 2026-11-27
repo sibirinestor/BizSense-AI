@@ -251,7 +251,8 @@ def test_register_rejects_duplicate_canonical_phone(raw_client):
             "accept_terms": True,
         },
     )
-    assert r2.status_code == 409
+    assert r2.status_code == 200
+    assert "existe déjà" not in r2.text.lower()
 
 
 # ---------- Migrations ----------

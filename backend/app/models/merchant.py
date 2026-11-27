@@ -56,6 +56,12 @@ class User(Base):
     admin_token_version: Mapped[int] = mapped_column(
         Integer, nullable=False, default=0, server_default="0"
     )
+    # Vérification de session marchand : incrémentation = révocation de tous les JWT marchands.
+    auth_token_version: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=0, server_default="0"
+    )
+    # Nonce courant de vérification e-mail, à usage unique et lié au mail courant.
+    verification_nonce: Mapped[str | None] = mapped_column(String(64), nullable=True)
     preferred_locale: Mapped[str | None] = mapped_column(String(8), nullable=True)
     consent_accepted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     consent_version: Mapped[str | None] = mapped_column(String(64), nullable=True)
