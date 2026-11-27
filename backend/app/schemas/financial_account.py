@@ -11,6 +11,9 @@ class FinancialAccountCreate(BaseModel):
     name: str | None = Field(default=None, max_length=120)
     provider: str | None = Field(default=None, max_length=64)
     opening_balance: int = Field(default=0, ge=0)
+    # Date d'effet du solde initial. Omise : NULL, comportement historique
+    # (solde initial valable sur tout l'historique).
+    opening_balance_effective_at: datetime | None = None
     currency: str = Field(default="XOF", min_length=3, max_length=8)
 
     @field_validator("currency")
@@ -37,6 +40,7 @@ class FinancialAccountRead(BaseModel):
     provider: str | None = None
     currency: str
     opening_balance: int
+    opening_balance_effective_at: datetime | None = None
     current_balance: int
     theoretical_balance: int
     difference: int
@@ -89,6 +93,7 @@ def account_read(account, balances: dict[str, int]):
         provider=account.provider,
         currency=account.currency,
         opening_balance=account.opening_balance,
+        opening_balance_effective_at=account.opening_balance_effective_at,
         current_balance=account.current_balance,
         theoretical_balance=theoretical,
         difference=account.current_balance - theoretical,

@@ -186,6 +186,13 @@ class FinancialAccount(Base):
     provider: Mapped[str | None] = mapped_column(String(64), nullable=True)
     currency: Mapped[str] = mapped_column(String(8), default="XOF", nullable=False)
     opening_balance: Mapped[int] = mapped_column(default=0, nullable=False)
+    # Date à laquelle le solde initial devient valable. NULL conserve le
+    # comportement historique (solde initial valable sur tout l'historique)
+    # pour les comptes créés avant l'introduction de ce champ, ou lorsque
+    # l'appelant ne fournit pas de date d'effet explicite.
+    opening_balance_effective_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
     current_balance: Mapped[int] = mapped_column(default=0, nullable=False)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
     updated_at: Mapped[datetime] = mapped_column(

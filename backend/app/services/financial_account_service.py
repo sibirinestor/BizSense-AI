@@ -74,6 +74,10 @@ def create_account(
         provider=payload.provider,
         currency=payload.currency,
         opening_balance=payload.opening_balance,
+        # Date d'effet uniquement si elle est fournie explicitement. Sinon NULL
+        # conserve le comportement historique : solde initial valable sur tout
+        # l'historique, y compris pour les lectures de dates passées.
+        opening_balance_effective_at=as_utc(payload.opening_balance_effective_at),
         current_balance=payload.opening_balance,
     )
     db.add(account)
@@ -90,6 +94,11 @@ def create_account(
         metadata={
             "account_type": account.account_type,
             "opening_balance": account.opening_balance,
+            "opening_balance_effective_at": (
+                account.opening_balance_effective_at.isoformat()
+                if account.opening_balance_effective_at
+                else None
+            ),
             "currency": account.currency,
         },
     )

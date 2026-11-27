@@ -32,6 +32,23 @@ L’écart n’est jamais corrigé automatiquement.
 Implémentation : `backend/app/services/expected_balance_service.py` et
 `backend/app/services/financial_integrity.py`.
 
+### Date d’effet du solde initial
+
+Chaque compte de trésorerie dispose d’une date d’effet
+(`opening_balance_effective_at`) :
+
+- la date d’effet peut être fournie explicitement lors de la création d’un
+  compte ;
+- lorsqu’elle est omise (ou pour les comptes créés avant ce champ), elle reste
+  `NULL` : le solde initial est valable sur tout l’historique, sans backfill ni
+  réinterprétation ;
+- avec une date d’effet explicite, le solde initial n’est compté qu’à partir de
+  cette date (incluse) ;
+- les opérations antérieures à cette date sont alors ignorées pour ce compte,
+  car elles sont déjà reflétées dans le solde initial déclaré à cette date.
+
+Migration : `0016_opening_balance_effective_at` (colonne nullable, aucun backfill).
+
 ## Frais Mobile Money
 
 Les frais d’opérateur sont des dépenses, mais ils sont suivis dans une catégorie
@@ -69,7 +86,10 @@ règles via `completeness_status` (`complete`, `partial`, `insufficient`).
 - le statut de complétude, les causes possibles et les questions de contrôle.
 
 Les causes et questions sont déterministes : elles ne sont pas des conclusions
-comptables et ne remplacent pas une vérification du commerçant.
+comptables et ne remplacent pas une vérification du commerçant. Les causes sont
+toujours formulées comme des hypothèses (« peut », « pourrait »). Un écart nul
+signifie seulement que les soldes déclarés correspondent aux mouvements
+enregistrés : cela ne garantit pas que toutes les opérations ont été saisies.
 
 ## Correction et annulation
 

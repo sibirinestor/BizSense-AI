@@ -205,7 +205,7 @@ def _possible_causes_and_questions(
     questions: list[str] = []
 
     if completeness != "COMPLET":
-        causes.append("Des opérations ou déclarations manquent sur la période.")
+        causes.append("Des opérations ou déclarations peuvent manquer sur la période.")
         questions.append("Avez-vous enregistré toutes les opérations de chaque jour de la période ?")
     if gap_total is None:
         questions.append("Pouvez-vous déclarer le solde réel de chaque compte pour calculer l'écart ?")
@@ -216,11 +216,14 @@ def _possible_causes_and_questions(
         questions.append("Toutes les ventes encaissées en espèces et Mobile Money ont-elles été saisies ?")
     elif gap_total > 0:
         causes.append("Une vente ou un remboursement encaissé a peut-être été omis.")
-        causes.append("Une erreur de saisie a pu augmenter le solde réel déclaré.")
+        causes.append("Une erreur de saisie pourrait avoir augmenté le solde réel déclaré.")
         questions.append("Avez-vous reçu un paiement ou un remboursement non enregistré ?")
         questions.append("Le montant déclaré correspond-il bien au comptage réel du compte ?")
     else:
-        causes.append("Les soldes déclarés correspondent aux mouvements enregistrés sur la période.")
+        causes.append(
+            "Les soldes déclarés correspondent aux mouvements enregistrés sur la période, "
+            "mais cela ne garantit pas que toutes les opérations ont été saisies."
+        )
         questions.append("Souhaitez-vous vérifier les crédits clients encore en attente ?")
 
     if mobile_money_fee_total > 0 and gap_total is not None and gap_total < 0:
