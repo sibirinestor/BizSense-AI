@@ -1,0 +1,151 @@
+from fastapi import APIRouter, Depends, HTTPException
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from app.api.deps import get_current_verified_user, get_db
+from app.models.catalog import Category, Product
+from app.models.merchant import User
+from app.schemas.catalog import ProductCreate, ProductRead, ProductUpdate
+from app.services.authorization_service import get_user_business_ids, require_business_access, require_resource_business_access
+
+router = APIRouter(prefix="/api/products", tags=["products"])
+
+
+def _normalize_name(value: str) -> str:
+    return " ".join(value.strip().split()).lower()
+
+
+def _resolve_business_id(db: Session, current_user: User, business_id: str | None) -> str:
+    if business_id:
+        require_business_access(db, current_user, business_id)
+        return business_id
+    business_ids = get_user_business_ids(db, current_user)
+    if not business_ids:
+        raise HTTPException(status_code=404, detail="Business not found")
+    return business_ids[0]
+
+
+def _validate_category_for_business(db: Session, current_user: User, business_id: str, category_id: str) -> Category:
+    category = db.get(Category, category_id)
+    if category is None:
+        raise HTTPException(status_code=404, detail="Category not found")
+    # Must belong to same business; do not leak other-business existence
+    if category.business_id != business_id:
+        raise HTTPException(status_code=404, detail="Category not found")
+    require_resource_business_access(db, current_user, category.business_id)
+    return category
+
+
+@router.get("", response_model=list[ProductRead])
+def list_products(
+    business_id: str | None = None,
+    category_id: str | None = None,
+    include_inactive: bool = False,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_verified_user),
+) -> list[ProductRead]:
+    stmt = select(Product).order_by(Product.created_at.desc())
+    if business_id:
+        require_business_access(db, current_user, business_id)
+        stmt = stmt.where(Product.business_id == business_id)
+    else:
+        business_ids = get_user_business_ids(db, current_user)
+        if not business_ids:
+            return []
+        stmt = stmt.where(Product.business_id.in_(business_ids))
+    if category_id:
+        stmt = stmt.where(Product.category_id == category_id)
+    if not include_inactive:
+        stmt = stmt.where(Product.is_active.is_(True))
+    rows = db.execute(stmt).scalars().all()
+    return [ProductRead.model_validate(r) for r in rows]
+
+
+@router.post("", response_model=ProductRead, status_code=201)
+def create_product(
+    payload: ProductCreate,
+    business_id: str | None = None,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_verified_user),
+) -> ProductRead:
+    target_business_id = _resolve_business_id(db, current_user, business_id)
+    if payload.category_id:
+        _validate_category_for_business(db, current_user, target_business_id, payload.category_id)
+
+    product = Product(
+        business_id=target_business_id,
+        category_id=payload.category_id,
+        name=payload.name,
+        normalized_name=_normalize_name(payload.name),
+        unit=payload.unit,
+        purchase_price=payload.purchase_price,
+        sale_price=payload.sale_price,
+    )
+    db.add(product)
+    db.commit()
+    db.refresh(product)
+    return ProductRead.model_validate(product)
+
+
+@router.get("/{product_id}", response_model=ProductRead)
+def get_product(
+    product_id: str,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_verified_user),
+) -> ProductRead:
+    product = db.get(Product, product_id)
+    if product is None:
+        raise HTTPException(status_code=404, detail="Product not found")
+    require_resource_business_access(db, current_user, product.business_id)
+    return ProductRead.model_validate(product)
+
+
+@router.patch("/{product_id}", response_model=ProductRead)
+def update_product(
+    product_id: str,
+    payload: ProductUpdate,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_verified_user),
+) -> ProductRead:
+    product = db.get(Product, product_id)
+    if product is None:
+        raise HTTPException(status_code=404, detail="Product not found")
+    require_resource_business_access(db, current_user, product.business_id)
+
+    if "category_id" in payload.model_fields_set:
+        if payload.category_id is None:
+            product.category_id = None
+        else:
+            _validate_category_for_business(db, current_user, product.business_id, payload.category_id)
+            product.category_id = payload.category_id
+    if payload.name is not None:
+        product.name = payload.name
+        product.normalized_name = _normalize_name(payload.name)
+    if payload.unit is not None:
+        product.unit = payload.unit
+    if "purchase_price" in payload.model_fields_set:
+        product.purchase_price = payload.purchase_price
+    if "sale_price" in payload.model_fields_set:
+        product.sale_price = payload.sale_price
+    if payload.is_active is not None:
+        product.is_active = payload.is_active
+
+    db.commit()
+    db.refresh(product)
+    return ProductRead.model_validate(product)
+
+
+@router.delete("/{product_id}", response_model=ProductRead)
+def deactivate_product(
+    product_id: str,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_verified_user),
+) -> ProductRead:
+    product = db.get(Product, product_id)
+    if product is None:
+        raise HTTPException(status_code=404, detail="Product not found")
+    require_resource_business_access(db, current_user, product.business_id)
+    product.is_active = False
+    db.commit()
+    db.refresh(product)
+    return ProductRead.model_validate(product)
