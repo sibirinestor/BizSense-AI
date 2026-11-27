@@ -215,7 +215,24 @@ function LiveAssistant({ navigate }) {
 
       <div className="grid grid--2 mt-gap" style={{ alignItems: 'start' }}>
         <div className="stack-gap">
-          {whatsappStatus?.cloud_configured && <LinkWhatsApp />}
+          {whatsappStatus?.cloud_configured ? (
+            <LinkWhatsApp />
+          ) : (
+            // Aucune liaison possible tant que le fournisseur Cloud n'est pas
+            // configuré : on l'annonce au lieu d'afficher un bouton inopérant.
+            <section className="card" aria-labelledby="link-unavailable-title">
+              <h2
+                className="card-title"
+                id="link-unavailable-title"
+                style={{ fontSize: 19 }}
+              >
+                Relier votre WhatsApp.
+              </h2>
+              <p className="card-sub">
+                La liaison WhatsApp sera disponible lorsque le service WhatsApp sera configuré.
+              </p>
+            </section>
+          )}
           <section className="card" aria-labelledby="live-natural-title">
             <h2 className="card-title" id="live-natural-title">
               Dites-le naturellement.

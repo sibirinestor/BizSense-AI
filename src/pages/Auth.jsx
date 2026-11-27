@@ -4,6 +4,18 @@ import { Segmented } from '../components/ui.jsx'
 import { useStore } from '../lib/store.jsx'
 import { authApi } from '../lib/api.js'
 import { PRIVACY_URL, TERMS_URL } from '../lib/siteConfig.js'
+import {
+  OTP_CODE_LENGTH,
+  OTP_REQUIRED,
+  SESSION_READY,
+  confirmPhoneActivation,
+  isOtpComplete,
+  loginWithPhoneCode,
+  normalizeOtpInput,
+  otpGuidance,
+  startPhoneActivation,
+  submitPhoneRegistration,
+} from '../lib/merchantAuthFlow.js'
 
 const BENEFITS = [
   ['transactions', 'Le même registre que votre assistant WhatsApp.'],
@@ -258,15 +270,14 @@ export default function Auth() {
     event.preventDefault()
     setError('')
     setInfo('')
-    if (!phoneCode.trim()) {
-      setError('Saisissez le code reçu sur WhatsApp.')
-      return
-    }
     setBusy(true)
     try {
-      await loginWithOtp(form.phone_number.trim(), phoneCode.trim())
-    } catch (err) {
-      setError(err?.message || 'Connexion impossible. Vérifiez le code et réessayez.')
+      const result = await loginWithPhoneCode({
+        phoneNumber: form.phone_number,
+        code: phoneCode,
+        loginWithOtp,
+      })
+      if (!result.ok) setError(result.error)
     } finally {
       setBusy(false)
     }
@@ -274,17 +285,18 @@ export default function Auth() {
 
   async function startPhoneVerification(phone) {
     setPhonePending({ phone })
+    setPendingCode('')
     setBusy(true)
     try {
-      const res = await authApi.requestPhoneVerification()
-      if (res?.code) {
-        setPendingCode(res.code)
-        setInfo('Code de démonstration pré-rempli (environnement de développement).')
-      } else {
-        setInfo('Un code vient d’être envoyé sur votre WhatsApp.')
+      const result = await startPhoneActivation({
+        requestPhoneVerification: authApi.requestPhoneVerification,
+      })
+      if (!result.ok) {
+        setError(result.error)
+        return
       }
-    } catch (err) {
-      setError(err?.message || 'Envoi du code impossible. Réessayez.')
+      if (result.devCode) setPendingCode(result.devCode)
+      setInfo(result.message)
     } finally {
       setBusy(false)
     }
@@ -293,16 +305,14 @@ export default function Auth() {
   async function submitPhoneVerification(event) {
     event.preventDefault()
     setError('')
-    if (!pendingCode.trim()) {
-      setError('Saisissez le code reçu sur WhatsApp.')
-      return
-    }
     setBusy(true)
     try {
-      await authApi.confirmPhoneVerification(pendingCode.trim())
-      await adoptSession()
-    } catch (err) {
-      setError(err?.message || 'Code invalide ou expiré. Demandez un nouveau code.')
+      const result = await confirmPhoneActivation({
+        code: pendingCode,
+        confirmPhoneVerification: authApi.confirmPhoneVerification,
+        adoptSession,
+      })
+      if (!result.ok) setError(result.error)
     } finally {
       setBusy(false)
     }
@@ -363,6 +373,26 @@ export default function Auth() {
     try {
       if (tab === 'login') {
         await login(email, form.password)
+      } else if (!email) {
+        // Inscription téléphone seul : ni e-mail, ni mot de passe.
+        const result = await submitPhoneRegistration({
+          register,
+          phoneNumber: phone,
+          displayName: form.display_name,
+          businessName: form.business_name,
+          businessSector: form.business_sector,
+          city: form.city,
+        })
+        if (result.kind === OTP_REQUIRED) {
+          setInfo(result.message)
+          await startPhoneVerification(result.phone)
+          return
+        }
+        if (result.kind !== SESSION_READY) {
+          setError(result.error)
+          return
+        }
+        return
       } else {
         await register({
           email: email || null,
@@ -559,22 +589,27 @@ export default function Auth() {
                   className="input"
                   inputMode="numeric"
                   autoComplete="one-time-code"
-                  maxLength={6}
+                  maxLength={OTP_CODE_LENGTH}
                   value={pendingCode}
                   onChange={(e) => {
-                    setPendingCode(e.target.value.replace(/\D/g, ''))
+                    setPendingCode(normalizeOtpInput(e.target.value))
                     setError('')
                   }}
                   placeholder="123456"
                   autoFocus
                   disabled={busy}
+                  aria-describedby="phone-verify-code-hint"
+                  aria-invalid={pendingCode.length > 0 && !isOtpComplete(pendingCode)}
                 />
+                <p className="auth-hint" id="phone-verify-code-hint" style={{ marginTop: 6 }}>
+                  {otpGuidance(pendingCode)}
+                </p>
               </div>
 
               <button
                 type="submit"
                 className="btn btn--primary btn--lg btn--block"
-                disabled={busy || pendingCode.length < 4}
+                disabled={busy || !isOtpComplete(pendingCode)}
               >
                 {busy ? (
                   <>
@@ -997,14 +1032,19 @@ export default function Auth() {
                   className="input"
                   inputMode="numeric"
                   autoComplete="one-time-code"
-                  maxLength={6}
+                  maxLength={OTP_CODE_LENGTH}
                   value={phoneCode}
                   onChange={(e) => {
-                    setPhoneCode(e.target.value.replace(/\D/g, ''))
+                    setPhoneCode(normalizeOtpInput(e.target.value))
                     setError('')
                   }}
                   placeholder="123456"
+                  aria-describedby="login-code-hint"
+                  aria-invalid={phoneCode.length > 0 && !isOtpComplete(phoneCode)}
                 />
+                <p className="auth-hint" id="login-code-hint" style={{ marginTop: 6 }}>
+                  {otpGuidance(phoneCode)}
+                </p>
               </div>
             )}
 
@@ -1038,7 +1078,7 @@ export default function Auth() {
                 <button
                   type="submit"
                   className="btn btn--primary btn--lg btn--block"
-                  disabled={busy || phoneCode.length < 4}
+                  disabled={busy || !isOtpComplete(phoneCode)}
                 >
                   {busy ? (
                     <>

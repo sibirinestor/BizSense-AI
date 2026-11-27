@@ -34,6 +34,11 @@ export default function Settings() {
   } = store
   const { query } = useRouter()
 
+  // Le backend exige un mot de passe dès qu'un e-mail est fourni à l'inscription.
+  // Sans e-mail, le compte marchand se connecte uniquement par code WhatsApp :
+  // on n'annonce donc jamais une protection par mot de passe inexistante.
+  const usesPasswordLogin = Boolean(auth.user?.email)
+
   const [tab, setTab] = useState(TABS.some((t) => t.key === query.tab) ? query.tab : 'profil')
   const [form, setForm] = useState({
     name: business.name,
@@ -319,7 +324,21 @@ export default function Settings() {
                   ? [
                       ['shield', 'Connexion sécurisée', 'Votre session est protégée et expire automatiquement.'],
                       ['users', 'Données privées', 'Chaque commerce ne voit que ses propres informations.'],
-                      ['checkDouble', 'Mot de passe protégé', 'Votre mot de passe est chiffré et n’est jamais visible.'],
+                      ...(usesPasswordLogin
+                        ? [
+                            [
+                              'checkDouble',
+                              'Mot de passe protégé',
+                              'Votre mot de passe est chiffré et n’est jamais visible.',
+                            ],
+                          ]
+                        : [
+                            [
+                              'checkDouble',
+                              'Connexion par code WhatsApp',
+                              'Vous vous connectez avec un code à usage unique envoyé sur WhatsApp. Aucun mot de passe n’est stocké pour votre compte.',
+                            ],
+                          ]),
                     ]
                   : [
                       ['shield', 'Protection des données', 'Vos informations sont protégées et accessibles uniquement aux personnes autorisées.'],
