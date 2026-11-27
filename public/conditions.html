@@ -1,0 +1,346 @@
+<!doctype html>
+<html lang="fr">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="theme-color" content="#062C25" />
+    <title>Conditions d’utilisation · BizSense AI</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700;800&family=Prompt:wght@500;600;700&display=swap"
+      rel="stylesheet"
+    />
+    <meta
+      name="description"
+      content="Conditions d’utilisation de BizSense AI, service de suivi financier pour les petits commerces."
+    />
+    <style>
+      :root {
+        --bg: #f6f3eb;
+        --surface: #fffdf8;
+        --ink: #0b1f1a;
+        --muted: #5d6b64;
+        --green: #0c4a3d;
+        --green-deep: #062c25;
+        --line: #ddd7c8;
+        --lime: #d8f25d;
+        --lime-soft: #f1f8cd;
+        --green-soft: #e7eee4;
+      }
+
+      *,
+      *::before,
+      *::after {
+        box-sizing: border-box;
+      }
+
+      body {
+        margin: 0;
+        background: var(--bg);
+        color: var(--ink);
+        font-family: 'Manrope', 'Segoe UI', system-ui, -apple-system, Arial, sans-serif;
+        font-size: 16px;
+        line-height: 1.7;
+      }
+
+      a {
+        color: var(--green);
+        text-underline-offset: 3px;
+      }
+
+      a:hover {
+        color: var(--green-deep);
+      }
+
+      .page {
+        width: min(100% - 40px, 780px);
+        margin-inline: auto;
+        padding: 28px 0 72px;
+      }
+
+      .top {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 20px;
+        padding-bottom: 22px;
+        border-bottom: 1px solid var(--line);
+      }
+
+      .brand {
+        display: inline-flex;
+        align-items: flex-start;
+        gap: 4px;
+        color: var(--green-deep);
+        text-decoration: none;
+        line-height: 1;
+      }
+
+      .brand strong {
+        font-size: 27px;
+        font-weight: 800;
+        letter-spacing: -0.055em;
+      }
+
+      .brand span {
+        font-size: 21px;
+        font-weight: 800;
+        letter-spacing: -0.04em;
+      }
+
+      .brand em {
+        margin-top: 1px;
+        font-size: 9px;
+        font-style: normal;
+        font-weight: 700;
+        letter-spacing: 0.06em;
+      }
+
+      .back {
+        font-size: 13px;
+        font-weight: 700;
+        text-decoration: none;
+      }
+
+      header.hero {
+        padding: 54px 0 34px;
+      }
+
+      .eyebrow {
+        display: flex;
+        align-items: center;
+        gap: 9px;
+        margin: 0;
+        font-size: 11px;
+        font-weight: 800;
+        letter-spacing: 0.14em;
+        text-transform: uppercase;
+        color: var(--green);
+      }
+
+      .eyebrow::before {
+        content: '';
+        width: 7px;
+        height: 7px;
+        flex: 0 0 auto;
+        background: var(--lime);
+        transform: rotate(45deg);
+      }
+
+      h1,
+      h2 {
+        font-family: 'Prompt', 'Manrope', sans-serif;
+      }
+
+      h1 {
+        margin: 14px 0 0;
+        font-size: clamp(32px, 6vw, 52px);
+        font-weight: 600;
+        line-height: 1.06;
+        letter-spacing: -0.045em;
+        color: var(--green-deep);
+      }
+
+      .updated {
+        margin: 18px 0 0;
+        font-size: 12px;
+        color: var(--muted);
+      }
+
+      .intro {
+        margin: 20px 0 0;
+        max-width: 660px;
+        font-size: 15px;
+        color: var(--muted);
+      }
+
+      main {
+        padding: 30px clamp(22px, 4vw, 38px);
+        border: 1px solid var(--line);
+        border-radius: 8px;
+        background: var(--surface);
+      }
+
+      h2 {
+        margin: 32px 0 0;
+        font-size: 20px;
+        font-weight: 600;
+        line-height: 1.3;
+        letter-spacing: -0.02em;
+        color: var(--green-deep);
+      }
+
+      h2:first-child {
+        margin-top: 0;
+      }
+
+      p {
+        margin: 9px 0 0;
+        color: var(--muted);
+      }
+
+      ul {
+        margin: 9px 0 0;
+        padding-left: 20px;
+        color: var(--muted);
+      }
+
+      li + li {
+        margin-top: 5px;
+      }
+
+      .contact {
+        margin-top: 34px;
+        padding: 18px 20px;
+        border-left: 3px solid var(--lime);
+        border-radius: 0 6px 6px 0;
+        background: var(--lime-soft);
+      }
+
+      .contact p {
+        margin-top: 4px;
+        color: var(--green);
+      }
+
+      .contact a {
+        font-weight: 700;
+      }
+
+      .footer {
+        display: flex;
+        flex-wrap: wrap;
+        justify-content: space-between;
+        gap: 10px;
+        margin-top: 30px;
+        padding-top: 18px;
+        border-top: 1px solid var(--line);
+        font-size: 11px;
+        color: var(--muted);
+      }
+
+      .footer a {
+        font-weight: 700;
+        text-decoration: none;
+      }
+
+      @media (max-width: 520px) {
+        .page {
+          width: min(100% - 28px, 780px);
+          padding-top: 18px;
+        }
+
+        .hero {
+          padding-top: 38px;
+        }
+
+        .top {
+          align-items: flex-start;
+        }
+
+        .back {
+          font-size: 12px;
+        }
+
+        main {
+          padding: 22px 18px;
+          border-radius: 6px;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <div class="page">
+      <div class="top">
+        <a class="brand" href="/#accueil" aria-label="BizSense AI, retour à l’accueil">
+          <strong>b.</strong><span>bizsense</span><em>AI</em>
+        </a>
+        <a class="back" href="/#accueil">← Retour à l’accueil</a>
+      </div>
+
+      <header class="hero">
+        <p class="eyebrow">BizSense AI</p>
+        <h1>Conditions d’utilisation</h1>
+        <p class="updated">Dernière mise à jour : 25 novembre 2026</p>
+        <p class="intro">
+          Ces conditions décrivent les règles d’usage de BizSense AI, un service de suivi
+          financier destiné aux petits commerces. Elles s’appliquent à l’espace Web et à
+          l’assistant WhatsApp.
+        </p>
+      </header>
+
+      <main>
+        <h2>1. Objet du service</h2>
+        <p>
+          BizSense AI permet d’enregistrer des ventes, des dépenses, des crédits clients et des
+          remboursements, de consulter des soldes et des rapports, et de recevoir des explications
+          sur l’activité enregistrée.
+        </p>
+
+        <h2>2. Compte et accès</h2>
+        <p>
+          Vous devez fournir des informations exactes et garder vos identifiants confidentiels.
+          Chaque commerce ne voit que ses propres données. Toute utilisation du compte reste sous
+          votre responsabilité.
+        </p>
+
+        <h2>3. Opérations et confirmation</h2>
+        <p>
+          Les opérations sont enregistrées après votre confirmation. Les calculs financiers sont
+          réalisés par le service à partir des opérations confirmées. Les analyses fournies par
+          l’assistant sont explicatives : elles ne remplacent pas vos vérifications.
+        </p>
+
+        <h2>4. Usage acceptable</h2>
+        <ul>
+          <li>Ne pas utiliser le service pour des activités illégales.</li>
+          <li>Ne pas tenter d’accéder aux données d’un autre commerce.</li>
+          <li>Ne pas perturber le fonctionnement du service ou de ses hébergeurs.</li>
+        </ul>
+
+        <h2>5. Disponibilité et évolution</h2>
+        <p>
+          Le service peut évoluer, être interrompu pour maintenance ou être temporairement
+          indisponible. Les fonctionnalités présentées comme disponibles le sont à la date de
+          cette page.
+        </p>
+
+        <h2>6. Portée du service</h2>
+        <p>
+          BizSense AI est un outil de suivi et d’aide à la compréhension de votre activité. Il ne
+          remplace pas un comptable, un conseil fiscal ou une obligation légale.
+        </p>
+
+        <h2>7. Données personnelles</h2>
+        <p>
+          Le traitement des données est décrit dans la politique de confidentialité accessible
+          depuis la page d’accueil. Vous pouvez demander l’accès, la correction ou la suppression
+          de vos données en nous contactant.
+        </p>
+
+        <h2>8. Contact</h2>
+        <div class="contact">
+          <strong>Une question sur ces conditions ?</strong>
+          <p>
+            Écrivez-nous sur
+            <a
+              href="https://wa.me/15551463984?text=Bonjour%20BizSense%2C%20j%E2%80%99ai%20une%20question%20sur%20les%20conditions%20d%E2%80%99utilisation."
+              target="_blank"
+              rel="noreferrer"
+              >WhatsApp</a
+            >. Nous répondons depuis le compte officiel BizSense AI.
+          </p>
+        </div>
+      </main>
+
+      <div class="footer">
+        <span>© 2026 BizSense AI</span>
+        <span>
+          <a href="/#connexion">Connexion</a>
+          ·
+          <a href="/#accueil">Accueil</a>
+        </span>
+      </div>
+    </div>
+  </body>
+</html>
