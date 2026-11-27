@@ -57,7 +57,7 @@ jobs:
       - name: Run tests
         run: python -m pytest -q
         env:
-          BIZENSE_TEST_POSTGRES_URL: postgresql+psycopg://bizsense:bizsense@localhost:5432/bizsense_test
+          BIZSENSE_TEST_POSTGRES_URL: postgresql+psycopg://bizsense:bizsense@localhost:5432/bizsense_test
 
   frontend:
     name: Frontend (tests + build)
