@@ -1,8 +1,13 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Icon, Logo } from '../components/Icon.jsx'
 import { Segmented } from '../components/ui.jsx'
 import { useStore } from '../lib/store.jsx'
-import { authApi } from '../lib/api.js'
+import { accessApi, authApi } from '../lib/api.js'
+import {
+  clearAccessFragment,
+  isDefinitiveAccessFailure,
+  readAccessToken,
+} from '../lib/accessLink.js'
 import { PRIVACY_URL, TERMS_URL } from '../lib/siteConfig.js'
 import {
   OTP_CODE_LENGTH,
@@ -223,10 +228,65 @@ export default function Auth() {
   const [newPassword, setNewPassword] = useState('')
   const [confirmPassword, setConfirmPassword] = useState('')
   const [now, setNow] = useState(() => Date.now())
+  const accessHandled = useRef(false)
+  const accessTokenRef = useRef('')
+  const [accessRetryable, setAccessRetryable] = useState(false)
 
   useEffect(() => {
     const timer = setInterval(() => setNow(Date.now()), 1000)
     return () => clearInterval(timer)
+  }, [])
+
+  // Lien reçu sur WhatsApp : on consomme le jeton puis on demande le code.
+  // Le lien seul ne connecte pas : la session vient uniquement de l'OTP.
+  // Le fragment est nettoyé uniquement après une réponse définitive (succès ou
+  // lien invalide/expiré/utilisé) pour éviter la perte définitive sur erreur
+  // réseau temporaire tout en préservant l'usage unique.
+  useEffect(() => {
+    if (accessHandled.current) return
+    const token = readAccessToken()
+    if (!token) return
+    accessHandled.current = true
+    accessTokenRef.current = token
+    setLoginMethod('phone')
+    setTab('login')
+    setBusy(true)
+    accessApi
+      .exchange(token)
+      .then((res) => {
+        clearAccessFragment(window, 'connexion')
+        accessTokenRef.current = ''
+        setPhoneCodeSent(true)
+        if (res?.phone_number) {
+          setForm((prev) => ({ ...prev, phone_number: res.phone_number }))
+        }
+        if (res?.code) setPhoneCode(res.code)
+        setInfo(
+          res?.message ||
+            'Un code de connexion vient d’être envoyé sur WhatsApp. Saisissez-le pour continuer.',
+        )
+      })
+      .catch((err) => {
+        const definitive = isDefinitiveAccessFailure(err?.status)
+        if (definitive) {
+          clearAccessFragment(window, 'connexion')
+          accessTokenRef.current = ''
+          setAccessRetryable(false)
+        } else {
+          // Erreur transitoire : le fragment est conservé pour permettre un nouvel
+          // essai (rechargement de la page). Aucun rejeu automatique : un lien
+          // consommé côté serveur reste consommé.
+          accessHandled.current = false
+          setAccessRetryable(true)
+        }
+        setError(
+          definitive
+            ? err?.message ||
+                'Lien d’accès invalide ou expiré. Demandez un nouveau code avec votre numéro.'
+            : 'La vérification du lien a été interrompue. Vérifiez votre connexion puis rechargez cette page pour réessayer.',
+        )
+      })
+      .finally(() => setBusy(false))
   }, [])
 
   const cooldownRemaining = pending?.cooldownUntil
@@ -237,6 +297,47 @@ export default function Auth() {
     setForm((prev) => ({ ...prev, [key]: value }))
     setError('')
     setInfo('')
+  }
+
+  function retryAccessLink() {
+    const token = accessTokenRef.current
+    if (!token) return
+    setError('')
+    setInfo('')
+    setAccessRetryable(false)
+    setBusy(true)
+    accessApi
+      .exchange(token)
+      .then((res) => {
+        clearAccessFragment(window, 'connexion')
+        accessTokenRef.current = ''
+        setPhoneCodeSent(true)
+        if (res?.phone_number) {
+          setForm((prev) => ({ ...prev, phone_number: res.phone_number }))
+        }
+        if (res?.code) setPhoneCode(res.code)
+        setInfo(
+          res?.message ||
+            'Un code de connexion vient d’être envoyé sur WhatsApp. Saisissez-le pour continuer.',
+        )
+      })
+      .catch((err) => {
+        const definitive = isDefinitiveAccessFailure(err?.status)
+        if (definitive) {
+          clearAccessFragment(window, 'connexion')
+          accessTokenRef.current = ''
+          setError(
+            err?.message ||
+              'Lien d’accès invalide ou expiré. Demandez un nouveau code avec votre numéro.',
+          )
+        } else {
+          setAccessRetryable(true)
+          setError(
+            'La vérification du lien a été interrompue. Vérifiez votre connexion puis réessayez.',
+          )
+        }
+      })
+      .finally(() => setBusy(false))
   }
 
   async function requestLoginCode() {
@@ -1052,6 +1153,17 @@ export default function Auth() {
               <p className="auth-error" id="auth-error" role="alert">
                 {error}
               </p>
+            )}
+
+            {accessRetryable && (
+              <button
+                type="button"
+                className="btn btn--ghost btn--block"
+                onClick={retryAccessLink}
+                disabled={busy}
+              >
+                Réessayer la vérification du lien
+              </button>
             )}
 
             {!phoneCodeSent ? (

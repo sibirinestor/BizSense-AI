@@ -35,6 +35,7 @@ from app.models.merchant import (
     WhatsAppIdentity,
     WhatsAppLinkCode,
 )
+from app.models.onboarding import WhatsAppOnboardingSession
 from app.services import phone_verification_service as pvs
 from app.services.conversation_service import get_or_create_merchant
 from app.services.whatsapp_link_service import (
@@ -76,7 +77,7 @@ def _production_settings(**overrides):
 
 
 def test_web_account_and_first_meta_message_do_not_collide(client, db_session, cloud):  # noqa: F811
-    settings, _provider, _tr = cloud
+    settings, provider, _tr = cloud
     web_user = User(
         email="web-owner@example.com",
         phone_number=PHONE,
@@ -114,34 +115,23 @@ def test_web_account_and_first_meta_message_do_not_collide(client, db_session, c
     ).scalars().all()
     assert [u.id for u in owners] == [web_user.id]
 
-    isolated = db_session.execute(
-        select(User).where(User.phone_number == PHONE_DIGITS)
-    ).scalars().first()
-    assert isolated is not None
-    assert isolated.id != web_user.id
-    assert isolated.hashed_password is None
-    assert isolated.phone_e164 is None
-    assert isolated.phone_verified_at is None
-    assert isolated.phone_verified_e164 is None
-
-    conflicts = db_session.execute(select(IdentityPhoneConflict)).scalars().all()
-    types = {c.conflict_type for c in conflicts}
-    assert "web_account_phone_match_unverified" in types
-    assert "whatsapp_phone_e164_withheld" in types
+    # Un numéro déjà rattaché à un compte Web n'entre pas dans l'inscription :
+    # aucun compte isolé, aucune identité WhatsApp, aucun conflit à arbitrer.
+    assert (
+        db_session.execute(
+            select(func.count(User.id)).where(User.phone_number == PHONE)
+        ).scalar_one()
+        == 1
+    )
+    assert db_session.execute(select(func.count(WhatsAppIdentity.id))).scalar_one() == 0
+    assert db_session.execute(select(func.count(IdentityPhoneConflict.id))).scalar_one() == 0
+    assert db_session.execute(select(func.count(WhatsAppOnboardingSession.id))).scalar_one() == 0
+    assert "déjà rattaché" in provider.sent[-1][1]
 
     # Aucun rattachement Web, aucune donnée financière déplacée.
-    identity = db_session.execute(
-        select(WhatsAppIdentity).where(WhatsAppIdentity.user_id == isolated.id)
-    ).scalars().first()
-    assert identity is not None
-    assert identity.user_id != web_user.id
     refreshed_business = db_session.get(Business, web_business_id)
     assert refreshed_business.owner_user_id == web_user.id
     assert db_session.get(Customer, customer_id) is not None
-    isolated_business = db_session.execute(
-        select(Business).where(Business.owner_user_id == isolated.id)
-    ).scalars().first()
-    assert isolated_business.id != web_business_id
     assert db_session.execute(select(func.count(Customer.id))).scalar_one() == 1
 
 

@@ -28,6 +28,9 @@ from app.models.merchant import User
 from app.services.audit_service import record_audit
 
 PURPOSE_VERIFY_PHONE = "verify_phone"
+# Connexion sans mot de passe (Web) : le code prouve la possession du numéro.
+PURPOSE_LOGIN_OTP = "login"
+PURPOSE_CHANGE_PHONE = "change_phone"
 CHANNEL_WHATSAPP = "whatsapp"
 
 # Méthodes issues du canal WhatsApp. Elles prouvent la possession du numéro par

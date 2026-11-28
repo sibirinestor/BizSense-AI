@@ -51,11 +51,15 @@ services:
         generateValue: true
       - key: AUTH_ALGORITHM
         value: HS256
-      # Uniquement le proxy local. Ne pas mettre * : une origine directe pourrait
-      # falsifier X-Forwarded-For. Sur Render, confirmer le proxy réellement
-      # utilisé et bloquer l’accès direct à l’origine si possible.
+      # `*` : Render n'expose le conteneur qu'à travers son proxy, qui ajoute
+      # l'adresse réelle dans X-Forwarded-For (l'application ne retient l'en-tête
+      # que si le pair est de confiance). Avec la valeur locale 127.0.0.1, tous
+      # les clients partageraient l'adresse du proxy et les limiteurs par IP
+      # (OTP, échange de lien d'accès) deviendraient des plafonds globaux.
+      # À resserrer sur les plages du proxy si le port devient joignable
+      # directement depuis Internet.
       - key: FORWARDED_ALLOW_IPS
-        value: "127.0.0.1"
+        value: "*"
       # Origine du site publié sur Cloudflare Pages. Ajouter d'autres origines
       # (préversions, futur domaine) séparées par des virgules.
       - key: CORS_ORIGINS

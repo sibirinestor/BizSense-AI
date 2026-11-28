@@ -34,6 +34,7 @@ from app.api.routes.auth import (  # noqa: E402
     registration_limiter,
     reset_request_ip_limiter,
 )
+from app.api.routes.onboarding import access_exchange_limiter  # noqa: E402
 from app.db.session import Base, SessionLocal, engine  # noqa: E402
 from app.main import app  # noqa: E402
 
@@ -46,6 +47,7 @@ def clean_database():
     login_rate_limiter.clear()
     registration_limiter.clear()
     reset_request_ip_limiter.clear()
+    access_exchange_limiter.clear()
     _resend_verification_last_sent.clear()
     _reset_request_last_sent.clear()
     yield
@@ -53,6 +55,7 @@ def clean_database():
     login_rate_limiter.clear()
     registration_limiter.clear()
     reset_request_ip_limiter.clear()
+    access_exchange_limiter.clear()
     _resend_verification_last_sent.clear()
     _reset_request_last_sent.clear()
 

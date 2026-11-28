@@ -65,8 +65,8 @@ def test_support_role_has_no_merchant_finance_permission(raw_client, db_session)
 
 
 def test_audit_logs_are_isolated_between_businesses(raw_client):
-    a = register_user(raw_client, email="audit-a@example.com", business_name="A")
-    b = register_user(raw_client, email="audit-b@example.com", business_name="B")
+    a = register_user(raw_client, email="audit-a@example.com", business_name="Commerce A")
+    b = register_user(raw_client, email="audit-b@example.com", business_name="Commerce B")
 
     logs_a = raw_client.get("/api/audit", headers=a["headers"])
     assert logs_a.status_code == 200

@@ -11,6 +11,7 @@ from app.models.enums import MessageType, PaymentMethod, TransactionStatus, Tran
 from app.models.finance import Transaction
 from app.models.merchant import FinancialAccount, WhatsAppIdentity, WhatsAppLinkCode
 from app.schemas.conversation import SimulatedInboundMessage
+from app.services.conversation_service import get_or_create_merchant
 from app.services.message_processor import process_inbound_message
 
 
@@ -220,6 +221,16 @@ def test_cancel_is_refused_for_sale_linked_transaction(client, auth_context, db_
 
 def test_whatsapp_cancel_last_operation_requires_explicit_confirmation(db_session):
     number = "+22897000333"
+    # Commerçant déjà inscrit : l'inscription WhatsApp-first ne crée plus de
+    # compte à la première conversation.
+    get_or_create_merchant(
+        db_session,
+        wa_id=number,
+        display_phone_number=number,
+        sender_name="Awa",
+        phone_number_id=None,
+    )
+    db_session.commit()
 
     def send(text: str):
         message = SimulatedInboundMessage(
@@ -292,8 +303,19 @@ def test_whatsapp_link_code_is_hashed_single_use_and_links_verified_number(
     assert db_session.get(WhatsAppLinkCode, stored.id).used_at is not None
 
     # Le code ne peut pas être réutilisé pour un autre numéro.
+    other_number = "+22897000222"
+    other_user, other_business, other_identity = get_or_create_merchant(
+        db_session,
+        wa_id=other_number,
+        display_phone_number=other_number,
+        sender_name="Kossi",
+        phone_number_id=None,
+    )
+    db_session.commit()
+    assert other_business.id != auth_context["business_id"]
+
     second = SimulatedInboundMessage(
-        from_number="+22897000222",
+        from_number=other_number,
         text=f"lier {code}",
         message_type=MessageType.TEXT,
     )
@@ -301,7 +323,9 @@ def test_whatsapp_link_code_is_hashed_single_use_and_links_verified_number(
         process_inbound_message(db_session, provider=_simulated_provider, payload=second)
     )
     assert "invalide" in second_result.outbound_messages[0].body_text.lower()
+    db_session.expire_all()
     second_identity = db_session.execute(
-        select(WhatsAppIdentity).where(WhatsAppIdentity.wa_id == "+22897000222")
+        select(WhatsAppIdentity).where(WhatsAppIdentity.wa_id == other_number)
     ).scalar_one()
-    assert second_identity.business_id != auth_context["business_id"]
+    assert second_identity.business_id == other_business.id
+    assert second_identity.user_id == other_user.id

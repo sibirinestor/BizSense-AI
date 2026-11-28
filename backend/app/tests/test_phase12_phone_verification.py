@@ -279,18 +279,37 @@ def test_simulated_message_never_proves_a_number(client, db_session):
 
 
 def test_real_meta_message_marks_whatsapp_possession(client, db_session, cloud):  # noqa: F811
+    """Une livraison Meta réelle prouve le numéro, mais seulement après l'inscription.
+
+    Le premier message d'un numéro inconnu n'écrit plus aucun compte : la
+    preuve est enregistrée au moment où le compte est réellement créé.
+    """
     settings, _provider, _tr = cloud
-    raw = _payload(
-        {
-            "id": "wamid.phase2",
-            "from": PHONE_DIGITS,
-            "timestamp": "1700000000",
-            "type": "text",
-            "text": {"body": "Bonjour"},
-        }
+
+    def send(message_id: str, body: str) -> None:
+        raw = _payload(
+            {
+                "id": message_id,
+                "from": PHONE_DIGITS,
+                "timestamp": "1700000000",
+                "type": "text",
+                "text": {"body": body},
+            }
+        )
+        resp = _post(client, raw, settings)
+        assert resp.status_code == 200, resp.text
+
+    send("wamid.phase2.intro", "Bonjour")
+    assert (
+        db_session.execute(select(User).where(User.phone_e164 == PHONE)).scalars().first()
+        is None
     )
-    resp = _post(client, raw, settings)
-    assert resp.status_code == 200, resp.text
+
+    send("wamid.phase2.name", "Boutique Métal")
+    send("wamid.phase2.sector", "7")
+    send("wamid.phase2.city", "Lomé")
+    send("wamid.phase2.consent", "j'accepte")
+    send("wamid.phase2.confirm", "CONFIRMER")
 
     user = db_session.execute(
         select(User).where(User.phone_e164 == PHONE)

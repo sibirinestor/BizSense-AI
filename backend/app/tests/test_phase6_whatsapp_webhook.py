@@ -12,7 +12,26 @@ from app.api.routes import whatsapp_webhook
 from app.main import app
 from app.models.conversation import Message
 from app.models.finance import Transaction
+from app.services.conversation_service import get_or_create_merchant
 from app.transcription.simulated import SimulatedTranscriptionProvider
+
+
+def _seed_registered_account(db_session, wa: str, phone_number_id: str = "123456"):
+    """Un numéro rattaché à un compte existant : le webhook traite le message.
+
+    Depuis l'inscription WhatsApp-first, un numéro inconnu entre dans
+    l'onboarding et n'écrit aucune conversation métier : ces tests portent sur
+    le traitement d'un commerçant déjà inscrit.
+    """
+    user, business, _identity = get_or_create_merchant(
+        db_session,
+        wa_id=wa,
+        display_phone_number=wa,
+        sender_name="Awa",
+        phone_number_id=phone_number_id,
+    )
+    db_session.commit()
+    return user, business
 
 
 def _sign(raw: bytes, secret: str) -> str:
@@ -127,6 +146,7 @@ def test_webhook_verification_returns_challenge(client, cloud):
 
 def test_webhook_rejects_bad_signature_and_processes_text(client, cloud, db_session):
     settings, provider, _ = cloud
+    _seed_registered_account(db_session, "22890001111")
     raw = _payload(
         {
             "id": "wamid.in.1",
@@ -150,8 +170,9 @@ def test_webhook_rejects_bad_signature_and_processes_text(client, cloud, db_sess
     assert db_session.query(Message).filter_by(external_message_id="wamid.in.1").count() == 1
 
 
-def test_duplicate_meta_event_does_not_send_twice(client, cloud):
+def test_duplicate_meta_event_does_not_send_twice(client, cloud, db_session):
     settings, provider, _ = cloud
+    _seed_registered_account(db_session, "22890002222")
     raw = _payload(
         {
             "id": "wamid.in.dup",
@@ -174,6 +195,7 @@ def test_duplicate_meta_event_does_not_send_twice(client, cloud):
 def test_webhook_audio_accepts_meta_codec_mime_parameter(client, cloud, db_session):
     settings, provider, _ = cloud
     wa = "22890005555"
+    _seed_registered_account(db_session, wa)
     audio = _payload(
         {
             "id": "wamid.audio.codec",
@@ -212,6 +234,7 @@ def test_webhook_ignores_another_phone_number_id(client, cloud, db_session):
 def test_webhook_audio_is_downloaded_transcribed_and_confirmed(client, cloud, db_session):
     settings, provider, _ = cloud
     wa = "22890003333"
+    _seed_registered_account(db_session, wa)
     first = _payload(
         {
             "id": "wamid.text.1",

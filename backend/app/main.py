@@ -25,6 +25,7 @@ from app.api.routes import (
     customers,
     financial_accounts,
     health,
+    onboarding,
     pending_confirmations,
     privacy,
     products,
@@ -213,6 +214,7 @@ async def _private_response_headers(request, call_next):
 app.include_router(health.router)
 app.include_router(privacy.router)
 app.include_router(auth.router)
+app.include_router(onboarding.router)
 app.include_router(admin_auth.router)
 app.include_router(admin_dashboard.router)
 app.include_router(admin_merchants.router)

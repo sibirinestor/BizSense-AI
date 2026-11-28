@@ -2,6 +2,7 @@ import { lazy, Suspense, useEffect, useState } from 'react'
 import { AppShell } from './components/AppShell.jsx'
 import { Skeleton, Toasts } from './components/ui.jsx'
 import { UIProvider } from './components/modals.jsx'
+import { clearAccessFragment } from './lib/accessLink.js'
 import { RouterProvider, useRouter, ROUTES } from './lib/router.jsx'
 import { StoreProvider, useStore } from './lib/store.jsx'
 import { isAdminPathname } from './admin/router/adminRoutes.js'
@@ -41,6 +42,9 @@ function readPublicView() {
   if (typeof window === 'undefined') return 'landing'
   const hash = window.location.hash.replace(/^#/, '')
   if (hash === 'connexion') return 'auth'
+  // Lien d'accès personnel envoyé par WhatsApp après une inscription : il ouvre
+  // l'écran de connexion, jamais une session.
+  if (hash.startsWith('acces=')) return 'auth'
   if (hash === 'accueil') return 'landing'
   const params = new URLSearchParams(window.location.search)
   if (params.has('verify_token') || params.has('reset_token')) return 'auth'
@@ -130,6 +134,13 @@ function BootSplash() {
 function AppGate() {
   const { isLive, auth } = useStore()
   const publicView = usePublicView()
+
+  // Un utilisateur déjà connecté qui ouvre un lien `#acces=` ne doit pas laisser
+  // le jeton dans la barre d'adresse. Aucun appel serveur : le lien n'est pas
+  // consommé et reste utilisable depuis un autre appareil.
+  useEffect(() => {
+    if (isLive && auth.status === 'authenticated') clearAccessFragment()
+  }, [isLive, auth.status])
 
   if (isLive && auth.status === 'loading') return <BootSplash />
   if (isLive && auth.status !== 'authenticated') {

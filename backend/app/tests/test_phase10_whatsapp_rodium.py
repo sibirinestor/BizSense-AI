@@ -25,9 +25,12 @@ from app.core.config import Settings
 from app.integrations.whatsapp_cloud import WhatsAppCloudError, WhatsAppCloudProvider
 from app.models.conversation import Message, WebhookEvent
 from app.models.enums import MessageStatus
+from app.models.finance import Transaction
 from app.models.merchant import User, WhatsAppIdentity
+from app.models.onboarding import OnboardingState, WhatsAppOnboardingSession
 from app.models.whatsapp_link import WhatsAppLinkCode
 from app.services import message_processor
+from app.services.conversation_service import get_or_create_merchant
 from app.services.financial_analysis_provider import (
     FinancialAnalysisRateLimited,
     FinancialAnalysisTimeout,
@@ -173,19 +176,31 @@ def test_simulator_cannot_capture_someone_elses_whatsapp(
     _post(client, _text("J'ai vendu 5000 cash", "wamid.v1"), settings)
     _post(client, _text("1", "wamid.v2"), settings)
     assert client.get("/api/transactions").json() == []
-    real = db_session.query(WhatsAppIdentity).filter_by(phone_number_id="123456").one()
-    assert real.user_id != auth_context["user"]["id"]
+    assert db_session.query(Transaction).count() == 0
+
+    # La simulation ne crée qu'une identité "simulated" pour son propre compte.
+    simulated = db_session.query(WhatsAppIdentity).filter_by(phone_number_id="simulated").one()
+    assert simulated.user_id == auth_context["user"]["id"]
+    # Aucune identité Meta réelle n'est capturée : le numéro entre en inscription.
+    assert db_session.query(WhatsAppIdentity).filter_by(phone_number_id="123456").count() == 0
+    assert db_session.query(WhatsAppOnboardingSession).one().state != OnboardingState.COMPLETED
 
 
 def test_declared_phone_number_does_not_capture_whatsapp(raw_client, cloud, db_session):  # noqa: F811
-    settings, _, _ = cloud
+    settings, provider, _ = cloud
     squatter = register_user(raw_client, email="squat@example.com", phone_number=WA)
     _post(raw_client, _text("J'ai vendu 5000 cash", "wamid.s1"), settings)
     _post(raw_client, _text("1", "wamid.s2"), settings)
     assert raw_client.get("/api/transactions", headers=squatter["headers"]).json() == []
-    identity = db_session.query(WhatsAppIdentity).one()
-    assert identity.user_id != squatter["user"]["id"]
-    assert db_session.get(User, identity.user_id).hashed_password is None
+    assert db_session.query(Transaction).count() == 0
+
+    # Un numéro déjà déclaré sur un compte Web n'est ni créé ni rattaché ici :
+    # le message renvoie vers la connexion sécurisée.
+    assert db_session.query(WhatsAppIdentity).count() == 0
+    assert db_session.query(WhatsAppOnboardingSession).count() == 0
+    assert "déjà rattaché" in provider.sent[-1][1]
+    db_session.expire_all()
+    assert db_session.get(User, squatter["user"]["id"]).phone_e164 == f"+{WA}"
 
 
 # --- Webhook ----------------------------------------------------------------
@@ -206,6 +221,15 @@ def test_failure_is_acknowledged_and_merchant_is_told(client, cloud, db_session,
 
 def test_delivery_statuses_update_message_without_going_back(client, cloud, db_session):  # noqa: F811
     settings, provider, _ = cloud
+    # Commerçant déjà inscrit : le message est traité dans sa conversation.
+    get_or_create_merchant(
+        db_session,
+        wa_id=WA,
+        display_phone_number=WA,
+        sender_name="Awa",
+        phone_number_id="123456",
+    )
+    db_session.commit()
     _post(client, _text("Bonjour", "wamid.b"), settings)
 
     def status(value: str, **extra) -> None:

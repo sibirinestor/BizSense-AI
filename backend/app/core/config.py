@@ -136,6 +136,11 @@ class Settings(BaseSettings):
     # Comma-separated list. Wildcards are refused by the CORS middleware configuration.
     cors_origins: str = "http://localhost:5173,http://127.0.0.1:5173,http://localhost:3000"
 
+    # Proxys autorisés à fournir X-Forwarded-For (IP ou CIDR, "*" = tous).
+    # Doit correspondre au proxy réel de l'hébergeur : sinon tous les clients
+    # partagent l'adresse du proxy et les limiteurs par IP deviennent globaux.
+    forwarded_allow_ips: str = "127.0.0.1"
+
     @property
     def cors_origin_list(self) -> list[str]:
         return [origin.strip() for origin in self.cors_origins.split(",") if origin.strip() and origin.strip() != "*"]

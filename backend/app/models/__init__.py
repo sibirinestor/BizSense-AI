@@ -15,6 +15,7 @@ from app.models.merchant import (
     WhatsAppIdentity,
     WhatsAppLinkCode,
 )
+from app.models.onboarding import WhatsAppAccessLink, WhatsAppOnboardingSession
 
 __all__ = [
     "AIFinancialAnalysis",
@@ -39,6 +40,8 @@ __all__ = [
     "Transaction",
     "User",
     "WebhookEvent",
+    "WhatsAppAccessLink",
     "WhatsAppIdentity",
     "WhatsAppLinkCode",
+    "WhatsAppOnboardingSession",
 ]

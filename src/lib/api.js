@@ -73,6 +73,17 @@ export const authApi = {
   me: () => api.get('/api/auth/me'),
 }
 
+/* ------------------------- Inscription WhatsApp-first ------------------------ */
+
+/**
+ * Échange le lien d'accès personnel reçu sur WhatsApp.
+ * Le lien ne connecte jamais directement : le serveur renvoie seulement le
+ * numéro à confirmer et envoie un code à saisir dans l'écran de connexion.
+ */
+export const accessApi = {
+  exchange: (token) => api.post('/api/onboarding/access/exchange', { token }),
+}
+
 /* --------------------------------- Catalogue -------------------------------- */
 
 export const catalogApi = {

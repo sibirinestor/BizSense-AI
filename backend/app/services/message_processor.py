@@ -35,6 +35,7 @@ from app.models.finance import PendingConfirmation, Transaction
 from app.models.merchant import Business, User
 from app.schemas.conversation import SimulatedInboundMessage
 from app.schemas.transaction import PendingConfirmationPayload, TransactionCancellation
+from app.services.audit_service import record_audit
 from app.services.confirmation_service import (
     apply_correction,
     build_preview_message,
@@ -329,6 +330,93 @@ class ProcessingResult:
     inbound_message: Message
     outbound_messages: list[Message]
     duplicate: bool = False
+
+
+@dataclass
+class PreAccountResult:
+    """Réponse à un numéro qui n'a pas encore de compte.
+
+    Aucun ``Business``, ``User`` ni ``Conversation`` n'existe : messages
+    volontairement non persistés pour ne rien attacher à un compte futur.
+    """
+
+    replies: list[str]
+    onboarding_session_id: str
+    account_created: bool = False
+    conversation: None = None
+
+
+async def _send_plain(provider: MessagingProvider, to: str, body: str) -> bool:
+    """Envoi hors conversation ; un échec ne doit jamais lever."""
+    try:
+        await provider.send_text(to=to, body=body)
+        return True
+    except Exception:  # noqa: BLE001 - un canal indisponible ne casse pas le flux
+        logger.exception("Failed to send pre-account WhatsApp message")
+        return False
+
+
+async def _run_pre_account_entry(
+    db: Session,
+    *,
+    provider: MessagingProvider,
+    wa_id: str,
+    phone_number_id: str | None,
+    text: str | None,
+    sender_name: str | None,
+    entry: str | None = None,
+) -> PreAccountResult | None:
+    """Porte d'entrée des numéros non authentifiés.
+
+    Un numéro déjà rattaché à un compte ne crée et ne réclame rien : il reçoit
+    les instructions de connexion. Un numéro inconnu passe par l'inscription
+    autonome, qui n'écrit un compte qu'après consentement et confirmation.
+
+    ``entry`` peut être pré-calculé par l'appelant (évite une double résolution
+    quand il faut transcrire un vocal avant d'interpréter la réponse).
+    """
+    from app.services.whatsapp_onboarding_service import (
+        ENTRY_EXISTING_ACCOUNT_LINK_REQUIRED,
+        ENTRY_KNOWN_ACCOUNT,
+        EXISTING_ACCOUNT_MESSAGE,
+        handle_whatsapp_onboarding,
+        resolve_whatsapp_entry,
+    )
+
+    if entry is None:
+        entry = resolve_whatsapp_entry(
+            db, wa_id=wa_id, phone_number_id=phone_number_id
+        )
+    if entry == ENTRY_KNOWN_ACCOUNT:
+        return None
+    if entry == ENTRY_EXISTING_ACCOUNT_LINK_REQUIRED:
+        await _send_plain(provider, wa_id, EXISTING_ACCOUNT_MESSAGE)
+        record_audit(
+            db,
+            action="onboarding.existing_account_blocked",
+            resource_type="whatsapp_identity",
+            status="blocked",
+            metadata={"reason": "phone_already_registered", "source": "whatsapp"},
+        )
+        db.commit()
+        return PreAccountResult(replies=[EXISTING_ACCOUNT_MESSAGE], onboarding_session_id="")
+
+    turn = handle_whatsapp_onboarding(
+        db,
+        wa_id=wa_id,
+        phone_number_id=phone_number_id,
+        text=text,
+        sender_name=sender_name,
+    )
+    if turn is None:
+        return None
+    for reply in turn.replies:
+        await _send_plain(provider, wa_id, reply)
+    return PreAccountResult(
+        replies=turn.replies,
+        onboarding_session_id=turn.session_id,
+        account_created=turn.account_created,
+    )
 
 
 def _normalize_text(text: str | None) -> str:
@@ -1318,7 +1406,7 @@ async def process_inbound_message(
     sale_extraction_provider: SaleExtractionProvider | None = None,
     financial_analysis_provider=None,
     audio_bytes_override: bytes | None = None,
-) -> ProcessingResult:
+) -> ProcessingResult | PreAccountResult:
     wa_id = payload.from_number.strip()
     link_code = extract_link_code(payload.text or "") if authenticated_user is None else None
     linked_now = None
@@ -1341,6 +1429,43 @@ async def process_inbound_message(
             link_error = exc.message
         except WhatsAppLinkError as exc:
             link_error = exc.message
+
+    if authenticated_user is None and linked_now is None:
+        from app.services.whatsapp_onboarding_service import (
+            ENTRY_KNOWN_ACCOUNT,
+            ENTRY_NEW_NUMBER,
+            resolve_whatsapp_entry,
+        )
+
+        entry = resolve_whatsapp_entry(
+            db, wa_id=wa_id, phone_number_id=payload.phone_number_id
+        )
+        if entry != ENTRY_KNOWN_ACCOUNT:
+            text_for_onboarding = payload.text
+            if entry == ENTRY_NEW_NUMBER and payload.message_type == MessageType.AUDIO:
+                # Transcrire avant la porte d'inscription : un numéro inconnu
+                # doit pouvoir répondre par note vocale (nom, secteur, ville,
+                # confirmation) sans créer de conversation métier.
+                transcribed_text, audio_error = await _transcribe_audio_message(
+                    payload,
+                    transcription_provider,
+                    audio_bytes_override=audio_bytes_override,
+                )
+                if audio_error:
+                    await _send_plain(provider, wa_id, audio_error)
+                    return PreAccountResult(replies=[audio_error], onboarding_session_id="")
+                text_for_onboarding = transcribed_text
+            pre_account = await _run_pre_account_entry(
+                db,
+                provider=provider,
+                wa_id=wa_id,
+                phone_number_id=payload.phone_number_id,
+                text=text_for_onboarding,
+                sender_name=payload.sender_name,
+                entry=entry,
+            )
+            if pre_account is not None:
+                return pre_account
 
     if authenticated_user is not None:
         from fastapi import HTTPException, status

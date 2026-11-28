@@ -88,6 +88,36 @@ FRONTEND_APP_URL=https://app.example.com
 pour éviter l'énumération des comptes. Un jeton de reset est lié à l'empreinte du mot de passe et
 ne peut être utilisé qu'une fois ; les JWT émis avant le reset sont révoqués.
 
+## Inscription autonome WhatsApp-first
+
+Un numéro inconnu n'obtient plus de compte automatiquement : il entre dans une inscription
+conversationnelle, sans qu'aucun `User`, `Business` ni aucune conversation métier ne soit créé.
+
+```text
+Bonjour → nom du commerce → secteur (1–8 ou texte libre) → ville
+        → « conditions » / « j'accepte » → « CONFIRMER » → compte créé
+```
+
+Règles appliquées :
+
+- secteur et ville obligatoires ; consentement explicite (`CONSENT_VERSION`) **puis** confirmation
+  finale avant toute écriture ;
+- un numéro déjà rattaché à un compte reçoit les instructions de connexion : aucune création et
+  aucun rattachement, même si le compte vient du Web ;
+- expiration après 24 h d'inactivité ou 7 jours, avec effacement des données saisies ;
+- « annuler » supprime les données collectées ;
+- le simulateur ne prouve jamais la possession d'un numéro (seule une livraison Meta réelle le fait).
+
+À la création, un lien d'accès personnel est envoyé : `{FRONTEND_APP_URL}/#acces=<jeton>`.
+Seule l'empreinte SHA-256 est stockée, le lien est à usage unique et valable 15 minutes, un nouveau
+lien révoque le précédent. **Le lien ne connecte jamais** : `POST /api/onboarding/access/exchange`
+le consomme puis envoie un code OTP WhatsApp, et la session vient de `POST /api/auth/otp/verify`.
+Le jeton voyage dans le fragment d'URL : il n'est jamais transmis au serveur ni dans `Referer`.
+WhatsApp reste utilisable sans compte Web ; un échec d'envoi du lien ne crée jamais de doublon.
+
+Tables : `whatsapp_onboarding_sessions` et `whatsapp_access_links` (migration
+`0018_whatsapp_onboarding`). Tests : `app/tests/test_phase14_whatsapp_signup.py`.
+
 ## Tests
 
 ```bash

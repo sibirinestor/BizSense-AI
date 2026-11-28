@@ -12,7 +12,9 @@ from app.api.deps import (
     get_db,
     get_phone_verification_provider,
 )
+from app.core.client_ip import resolve_client_ip
 from app.core.config import get_settings, phone_code_exposure_allowed
+from app.core.consent import CONSENT_VERSION
 from app.core.phone import canonicalize_phone_number
 from app.core.rate_limit import LoginRateLimiter
 from app.core.security import (
@@ -25,7 +27,7 @@ from app.core.security import (
 from app.messaging.base import MessagingProvider
 from app.messaging.simulated import SimulatedWhatsAppProvider
 from app.models.enums import UserRole
-from app.models.merchant import Business, User
+from app.models.merchant import User
 from app.schemas.auth import (
     AuthMeResponse,
     EmailChangeRequest,
@@ -47,7 +49,19 @@ from app.services.email_service import (
     send_password_reset_email,
     send_verification_email,
 )
+from app.services.merchant_signup_service import (
+    ACCOUNT_EXISTS_MESSAGE,
+    SignupError,
+    create_merchant_account,
+)
+from app.services.login_otp_service import (
+    DELIVERY_SENT,
+    DELIVERY_SIMULATED,
+    send_login_otp,
+)
 from app.services.phone_verification_service import (
+    PURPOSE_CHANGE_PHONE,
+    PURPOSE_LOGIN_OTP,
     PhoneVerificationError,
     build_verification_message,
     consume_code,
@@ -72,8 +86,6 @@ registration_limiter = LoginRateLimiter(max_attempts=5, window_seconds=3600)
 # Une demande de code par numéro, plafonnée par IP : le débit par compte est
 # déjà contrôlé en base (cooldown + plafond horaire).
 otp_request_limiter = LoginRateLimiter(max_attempts=10, window_seconds=3600)
-PURPOSE_LOGIN_OTP = "login"
-PURPOSE_CHANGE_PHONE = "change_phone"
 
 
 def _issue_verification_token(user: User) -> str:
@@ -152,13 +164,8 @@ def _try_send(*, sender, to: str, token: str) -> bool:
         return False
 
 
-CONSENT_VERSION = "2026-11"
 # Message unique pour tous les conflits d'identité : ne révèle jamais si c'est
 # l'e-mail ou le numéro qui est déjà utilisé (énumération de comptes).
-ACCOUNT_EXISTS_MESSAGE = (
-    "Un compte existe déjà avec ces informations. Connectez-vous ou utilisez "
-    "la récupération de compte."
-)
 REGISTRATION_ACCEPTED_MESSAGE = (
     "Si vos informations sont correctes, vérifiez votre e-mail ou votre numéro "
     "pour continuer. Aucun nouveau compte n’est créé avec des identifiants déjà utilisés."
@@ -213,61 +220,28 @@ def register(
             detail="Vous devez accepter les conditions d'utilisation et la politique de confidentialité.",
         )
 
-    if payload.email is not None:
-        existing_email = db.execute(
-            select(User).where(User.email == payload.email)
-        ).scalar_one_or_none()
-        if existing_email is not None:
+    try:
+        created = create_merchant_account(
+            db,
+            consent_accepted=payload.accept_terms,
+            phone_raw=payload.phone_number,
+            email=payload.email,
+            hashed_password=hash_password(payload.password) if payload.password else None,
+            display_name=payload.display_name,
+            business_name=payload.business_name,
+            sector=payload.business_sector,
+            city=payload.city,
+            audit_action="auth.register",
+            request=request,
+            metadata={"verification_required": True},
+        )
+    except SignupError as exc:
+        db.rollback()
+        if exc.code in {"email_already_registered", "phone_already_registered"}:
             return _registration_accepted_without_account_change()
+        raise HTTPException(status_code=exc.status_code, detail=exc.message) from exc
 
-    phone_e164 = None
-    if payload.phone_number:
-        phone_e164 = _canonical_phone_or_400(payload.phone_number)
-        if _phone_already_used(db, phone_e164):
-            return _registration_accepted_without_account_change()
-
-    user = User(
-        email=payload.email,
-        phone_number=payload.phone_number,
-        phone_e164=phone_e164,
-        hashed_password=hash_password(payload.password) if payload.password else None,
-        display_name=payload.display_name,
-        role=UserRole.MERCHANT_OWNER,
-        is_active=True,
-        is_verified=False,
-        consent_accepted_at=datetime.now(timezone.utc),
-        consent_version=CONSENT_VERSION,
-    )
-    db.add(user)
-    db.flush()
-
-    business_name = payload.business_name or (
-        f"Commerce de {payload.display_name}" if payload.display_name else "Mon commerce"
-    )
-    business = Business(
-        owner_user_id=user.id,
-        name=business_name,
-        city=payload.city,
-        sector=payload.business_sector,
-    )
-    db.add(business)
-    db.flush()
-
-    record_audit(
-        db,
-        action="auth.register",
-        resource_type="user",
-        resource_id=user.id,
-        business_id=business.id,
-        actor=user,
-        request=request,
-        metadata={
-            "verification_required": True,
-            "has_email": payload.email is not None,
-            "has_phone": phone_e164 is not None,
-            "consent_version": CONSENT_VERSION,
-        },
-    )
+    user, business = created.user, created.business
 
     access_token, expires_in = create_access_token(
         subject=user.id,
@@ -673,7 +647,12 @@ def _find_user_by_phone(db: Session, phone_e164: str) -> User | None:
 
 
 def _client_ip(request: Request) -> str:
-    return getattr(getattr(request, "client", None), "host", None) or "unknown"
+    """IP réelle du client, y compris derrière le proxy de production."""
+    return resolve_client_ip(
+        getattr(getattr(request, "client", None), "host", None),
+        request.headers.get("x-forwarded-for"),
+        get_settings().forwarded_allow_ips,
+    )
 
 
 @router.post("/otp/request")
@@ -704,33 +683,16 @@ async def request_login_otp(
     if role != UserRole.MERCHANT_OWNER.value:
         return response
 
-    try:
-        issued = issue_code(db, user=user, purpose=PURPOSE_LOGIN_OTP)
-        await provider.send_text(
-            phone_e164,
-            build_verification_message(
-                issued.code, int(settings.phone_verification_code_ttl_minutes)
-            ),
-        )
-        db.commit()
-    except PhoneVerificationError:
-        db.rollback()
-        return response
-    except Exception:  # noqa: BLE001 - aucun détail fournisseur ne doit fuiter
-        db.rollback()
-        logger.warning(
-            "Login OTP delivery failed (user=%s, provider=%s)",
-            user.id,
-            type(provider).__name__,
-        )
+    delivery = await send_login_otp(db, user=user, provider=provider)
+    if not delivery.delivered:
         return response
 
-    if isinstance(provider, SimulatedWhatsAppProvider):
-        response["status"] = "simulated"
-    else:
-        response["status"] = "sent"
-    if phone_code_exposure_allowed(settings):
-        response["code"] = issued.code
+    if delivery.status == DELIVERY_SIMULATED:
+        response["status"] = DELIVERY_SIMULATED
+    elif delivery.status == DELIVERY_SENT:
+        response["status"] = DELIVERY_SENT
+    if phone_code_exposure_allowed(settings) and delivery.code:
+        response["code"] = delivery.code
     return response
 
 
