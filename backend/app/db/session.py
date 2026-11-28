@@ -11,11 +11,22 @@ class Base(DeclarativeBase):
     pass
 
 
+# Connexion PostgreSQL : sans borne, une base dont l'hôte ne répond plus
+# (panne réseau, compute Neon suspendu) bloque la sonde de readiness jusqu'au
+# délai TCP du noyau, soit plus de deux minutes. 5 s suffisent pour un service
+# managé joignable, et rendent la sonde rapide en cas de panne.
+POSTGRES_CONNECT_TIMEOUT_SECONDS = 5
+
+
 def _build_engine():
     settings = get_settings()
     url = settings.sqlalchemy_database_url
     is_sqlite = url.startswith("sqlite")
-    connect_args = {"check_same_thread": False} if is_sqlite else {}
+    connect_args = (
+        {"check_same_thread": False}
+        if is_sqlite
+        else {"connect_timeout": POSTGRES_CONNECT_TIMEOUT_SECONDS}
+    )
     # PostgreSQL managé (Neon, PgBouncer) : les connexions inactives sont
     # fermées côté serveur. Sans `pool_pre_ping`, la première requête après une
     # période calme échoue ; sans `pool_recycle`, une connexion recyclée plus

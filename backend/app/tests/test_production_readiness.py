@@ -19,6 +19,7 @@ def test_readiness_never_exposes_secrets(raw_client):
     assert body["service"] == "bizsense-ai-backend"
     assert set(body["checks"]) == {
         "database",
+        "schema",
         "auth_secret",
         "whatsapp_cloud",
         "whatsapp_send",

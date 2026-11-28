@@ -23,8 +23,10 @@ services:
     branch: dev
     dockerfilePath: ./backend/Dockerfile
     dockerContext: ./backend
-    # /health/ready vérifie la connexion PostgreSQL ; il renvoie 200 même si un
-    # canal externe (WhatsApp/Rodium) n'est pas encore configuré.
+    # /health/ready vérifie la connexion PostgreSQL ET que le schéma est à la
+    # révision Alembic attendue : une migration manquante renvoie 503 et bloque
+    # la bascule. Un canal externe (WhatsApp/Rodium) non configuré, lui, laisse
+    # un 200.
     healthCheckPath: /health/ready
     # Migration unique avant de basculer le trafic : évite que plusieurs
     # instances lancent `alembic upgrade head` en parallèle.

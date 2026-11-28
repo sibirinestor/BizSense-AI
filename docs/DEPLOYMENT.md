@@ -140,8 +140,60 @@ curl -fsS https://api.example.com/health          # {"status":"ok",...}
 curl -fsS https://api.example.com/health/ready | jq .checks
 ```
 
-`/health/ready` renvoie 200 tant que la base répond. Les canaux externes (WhatsApp, IA,
-e-mail) sont signalés séparément dans `checks` / `missing`, sans exposer de secret.
+`/health/ready` ne renvoie 200 que si la base est **joignable** et **à la révision
+Alembic du code** (`checks.database` et `checks.schema`). Un schéma en retard, en avance
+ou indéterminable donne `503` avec `status: degraded` ; les logs serveur nomment les
+révisions courante et attendue, la réponse publique ne les expose pas. Les canaux
+externes (WhatsApp, IA, e-mail) sont signalés séparément dans `checks` / `missing`, sans
+exposer de secret.
+
+Une sonde en échec ne migre jamais : la correction reste `python -m scripts.migrate`,
+exécutée par un humain ou par `preDeployCommand`.
+
+#### Compatibilité de schéma et rollback
+
+Le contrôle distingue quatre écarts :
+
+| État de la base | Statut interne | Readiness |
+|---|---|---|
+| révision = tête du code | `ok` | 200 |
+| révision connue mais antérieure | `behind` | 503 |
+| identifiant `NNNN_…` postérieur à la tête | `ahead` | 503 |
+| identifiant inconnu du code | `unknown_revision` | 503 |
+| base injoignable | `unavailable` | 503 |
+
+`ahead` repose sur la convention de nommage `NNNN_slug` du projet : un identifiant
+Alembic est une chaîne opaque, rien ne prouve formellement qu'une révision inconnue soit
+plus récente. Le statut sert au diagnostic, jamais à autoriser le trafic : **une base plus
+récente ne rend pas un ancien backend « prêt »**. Les erreurs de chargement Alembic
+(`alembic.ini` absent, plusieurs têtes) donnent `unknown_revision`, jamais un 500.
+
+Conséquence directe sur un **rollback Render** : après une migration, redéployer l'image
+précédente place le backend face à une base en avance, donc en `503` permanent. Un
+rollback ne se fait pas en recliquant sur l'image précédente :
+
+1. restaurer la sauvegarde prise avant la migration (voir
+   [`BACKUP_AND_RESTORE.md`](BACKUP_AND_RESTORE.md)), ou
+2. exécuter `alembic downgrade <révision de l'image cible>` dans une fenêtre de
+   maintenance, puis redéployer l'image ;
+3. vérifier `/health/ready` avant de rouvrir le trafic.
+
+#### Migrations futures : expand / contract
+
+Pour que ce contrôle ne transforme pas chaque release en pari, découper toute migration
+destructrice en deux releases :
+
+1. **Expand** — uniquement additif et rétrocompatible : nouvelle table, colonne
+   `nullable` avec valeur par défaut, index créé en `CONCURRENTLY`. L'ancien code continue
+   de fonctionner ; c'est la seule forme acceptable pour une migration appliquée avant le
+déploiement.
+2. **Bascule** — le nouveau code écrit dans les deux emplacements (ou lit l'ancien et le
+   nouveau), puis les données sont recopiées et vérifiées.
+3. **Contract** — suppression de l'ancienne colonne ou table, `NOT NULL`, renommage :
+   uniquement dans une release *ultérieure*, quand plus aucun code déployé ne l'utilise.
+
+Ne jamais renommer, supprimer ou rendre `NOT NULL` un objet dans la même release que le
+code qui cesse de s'en servir : c'est précisément ce qui rend le rollback impossible.
 
 ### Logs
 
