@@ -1,0 +1,39 @@
+# En-têtes servis par Cloudflare Pages (fichier copié dans dist/ par Vite).
+# Les réponses des Functions (/api/*, /privacy) définissent leur cache dans
+# functions/_lib/apiProxy.js ; les règles ci-dessous couvrent le statique.
+
+/*
+  X-Content-Type-Options: nosniff
+  Referrer-Policy: strict-origin-when-cross-origin
+  X-Frame-Options: DENY
+  Permissions-Policy: geolocation=(), microphone=(), camera=(), payment=()
+  Strict-Transport-Security: max-age=31536000; includeSubDomains
+  # connect-src reste à 'self' : l'API est appelée via le proxy same-origin
+  # /api/*. Une API appelée sur une origine absolue doit être ajoutée ici.
+  Content-Security-Policy: default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com data:; img-src 'self' data: blob:; connect-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'
+
+# Back-office : jamais indexé, jamais mis en cache.
+/espace-pilotage/*
+  Cache-Control: no-store
+  X-Robots-Tag: noindex, nofollow
+
+# Ancienne base du back-office : plus servie, mais jamais indexée.
+/admin/*
+  X-Robots-Tag: noindex, nofollow
+
+# Routes API traversant une Function (ceinture et bretelles : aucun cache).
+/api/*
+  Cache-Control: no-store, no-cache, must-revalidate, private
+  X-Robots-Tag: noindex, nofollow
+
+/privacy
+  Cache-Control: no-store
+  X-Robots-Tag: noindex
+
+# Build Vite : noms de fichiers hachés, immuables.
+/assets/*
+  Cache-Control: public, max-age=31536000, immutable
+
+# Page statique de conditions : contenu éditorial, peut être revalidée.
+/conditions.html
+  Cache-Control: public, max-age=300

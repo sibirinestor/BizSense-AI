@@ -1,0 +1,637 @@
+"""Sale comprehension layer (provider-agnostic).
+
+The AI layer only *understands* a merchant message and returns a validated
+structure. It never computes definitive totals, never touches the database and
+never decides to record a sale: the business layer does all of that after an
+explicit confirmation.
+
+Two providers are available:
+- ``simulated``: deterministic French parser, no network call, used by the test
+  suite and as the default MVP provider.
+- ``openai``: chat-completions compatible provider configured through
+  environment variables. Its JSON output is validated with Pydantic before it
+  reaches the business services.
+"""
+
+from __future__ import annotations
+
+import json
+import logging
+import re
+import unicodedata
+from datetime import datetime
+from decimal import Decimal, InvalidOperation
+from typing import Protocol
+
+import httpx
+
+from app.schemas.sale_extraction import ExtractedSaleLine, SaleExtractionDraft
+
+logger = logging.getLogger(__name__)
+
+
+class SaleExtractionError(RuntimeError):
+    """Base class for controlled AI-layer failures."""
+
+
+class SaleExtractionUnavailable(SaleExtractionError):
+    """The provider is not configured or is temporarily unreachable."""
+
+
+class SaleExtractionInvalidResponse(SaleExtractionError):
+    """The provider answered with something that is not a valid sale draft."""
+
+
+class SaleExtractionProvider(Protocol):
+    name: str
+
+    async def extract_sale(self, text: str, *, now: datetime | None = None) -> SaleExtractionDraft: ...
+
+
+# ---------------------------------------------------------------------------
+# Deterministic French parsing helpers (also used by the simulated provider)
+# ---------------------------------------------------------------------------
+
+_APOSTROPHES = "'’`"
+_QTY_WORDS: dict[str, Decimal] = {
+    "un": Decimal("1"),
+    "une": Decimal("1"),
+    "deux": Decimal("2"),
+    "trois": Decimal("3"),
+    "quatre": Decimal("4"),
+    "cinq": Decimal("5"),
+    "six": Decimal("6"),
+    "sept": Decimal("7"),
+    "huit": Decimal("8"),
+    "neuf": Decimal("9"),
+    "dix": Decimal("10"),
+    "onze": Decimal("11"),
+    "douze": Decimal("12"),
+    "quinze": Decimal("15"),
+    "vingt": Decimal("20"),
+    "demi": Decimal("0.5"),
+}
+
+# Measure word -> (canonical unit, is_measure)
+_MEASURES: dict[str, str] = {
+    "sac": "sac",
+    "sacs": "sac",
+    "bidon": "bidon",
+    "bidons": "bidon",
+    "kilo": "kg",
+    "kilos": "kg",
+    "kg": "kg",
+    "sachet": "sachet",
+    "sachets": "sachet",
+    "carton": "carton",
+    "cartons": "carton",
+    "bouteille": "bouteille",
+    "bouteilles": "bouteille",
+    "paquet": "paquet",
+    "paquets": "paquet",
+    "litre": "litre",
+    "litres": "litre",
+    "piece": "pièce",
+    "pieces": "pièce",
+    "boite": "boîte",
+    "boites": "boîte",
+    "tasse": "tasse",
+    "tasses": "tasse",
+    "savon": "savon",
+    "savons": "savon",
+    "pain": "pain",
+    "pains": "pain",
+    "casier": "casier",
+    "casiers": "casier",
+    "caisse": "caisse",
+    "caisses": "caisse",
+}
+
+_AMOUNT_RE = re.compile(
+    r"(?<!\d)(\d{1,3}(?:[ \u00a0.,]\d{3})+|\d+)(?:\s*(?:fcfa|f\s*cfa|cfa|francs?|xof|f))?(?!\d)",
+    re.IGNORECASE,
+)
+_PREFIX_RE = re.compile(
+    r"^(?:j[\'’]?ai\s+vendu|jai\s+vendu|j\s+ai\s+vendu|j[\'’]?ai\s+fait\s+une\s+vente\s+de|"
+    r"une\s+vente\s+de|vente\s+de|vendu|vends)\s+",
+    re.IGNORECASE,
+)
+_PARTITIVE_RE = re.compile(r"^(?:du|de\s+la|de\s+l[\'’]?|des|le|la|les)\s+(.+)$", re.IGNORECASE)
+_QTY_AT_START_RE = re.compile(
+    r"^(\d+(?:[.,]\d+)?|" + "|".join(_QTY_WORDS) + r")\b\s+(.+)$", re.IGNORECASE
+)
+_PRICE_SUFFIX_RE = re.compile(
+    r"\s+(?:a|à)\s+(\d[\d \u00a0.,]*)(?:\s*(?:fcfa|f\s*cfa|cfa|francs?|xof|f))?.*$",
+    re.IGNORECASE,
+)
+_SALE_HINT_RE = re.compile(
+    r"\b(?:vendu|vends|vente|encaisse|encaissement)\b", re.IGNORECASE
+)
+_CUSTOMER_PATTERNS = (
+    re.compile(r"\bclient\s+([a-z][a-z'\-]+(?:\s+[a-z][a-z'\-]+){0,2})", re.IGNORECASE),
+    re.compile(
+        r"\b(?:a\s+credit|credit|dette)\s+(?:pour|a|au|chez)\s+([a-z][a-z'\-]+(?:\s+[a-z][a-z'\-]+){0,2})",
+        re.IGNORECASE,
+    ),
+    re.compile(r"\bpour\s+([a-z][a-z'\-]+(?:\s+[a-z][a-z'\-]+){0,2})\s*$", re.IGNORECASE),
+)
+_NAME_STOPWORDS = {
+    "a",
+    "au",
+    "aux",
+    "avec",
+    "cash",
+    "cette",
+    "ce",
+    "credit",
+    "dette",
+    "du",
+    "de",
+    "des",
+    "en",
+    "espece",
+    "especes",
+    "est",
+    "et",
+    "la",
+    "le",
+    "les",
+    "liquide",
+    "me",
+    "moi",
+    "momo",
+    "money",
+    "mobile",
+    "nous",
+    "paie",
+    "paye",
+    "pour",
+    "qui",
+    "reste",
+    "sur",
+    "un",
+    "une",
+    "vente",
+    "verse",
+}
+_PAYMENT_CASH = ("cash", "espece", "especes", "liquide", "caisse", "comptant")
+_PAYMENT_MOBILE = ("momo", "mobile money", "flooz", "tmoney", "t-money", "wave", "orange money", "mix by yas")
+_CREDIT_WORDS = ("a credit", "au credit", "credit", "dette", "me doit")
+
+
+def normalize_text(value: str | None) -> str:
+    text = (value or "").strip().lower()
+    for ch in _APOSTROPHES:
+        text = text.replace(ch, "'")
+    text = unicodedata.normalize("NFKD", text)
+    text = "".join(ch for ch in text if not unicodedata.combining(ch))
+    text = re.sub(r"\s+", " ", text)
+    return text
+
+
+def _normalize_name_token(token: str) -> str:
+    token = token.strip(" .,!?:;()[]")
+    if len(token) > 3 and token.endswith("s"):
+        return token[:-1]
+    return token
+
+
+def _parse_amount(raw: str) -> int | None:
+    cleaned = re.sub(r"[.,\s\u00a0]", "", raw or "")
+    if not cleaned.isdigit():
+        return None
+    value = int(cleaned)
+    return value if value > 0 else None
+
+
+def _parse_quantity(token: str) -> Decimal | None:
+    lowered = token.strip().lower()
+    if lowered in _QTY_WORDS:
+        return _QTY_WORDS[lowered]
+    try:
+        value = Decimal(lowered.replace(",", "."))
+    except (InvalidOperation, ValueError):
+        return None
+    return value if value > 0 else None
+
+
+def _split_clauses(text: str) -> list[str]:
+    # Keep decimal commas ("1,5 kg") inside their clause.
+    protected = re.sub(r"(?<=\d),(?=\d)", "\x01", text)
+    parts = re.split(r"[.;\n]|\s*,\s*|\s+et\s+|\s+puis\s+|\s+ensuite\s+", protected, flags=re.IGNORECASE)
+    return [p.replace("\x01", ",").strip(" .,!?:;") for p in parts if p.strip(" .,!?:;")]
+
+
+def _clean_product_text(value: str) -> str:
+    cleaned = re.sub(r"\b(?:fcfa|f\s*cfa|cfa|francs?|xof)\b", " ", value, flags=re.IGNORECASE)
+    cleaned = re.sub(r"\s+", " ", cleaned).strip(" .,!?:;-")
+    return cleaned
+
+
+def parse_product_phrase(raw_clause: str) -> ExtractedSaleLine | None:
+    """Parse one clause such as ``deux sacs de riz à 18 000 FCFA``.
+
+    Returns ``None`` when the clause is not a product line (payment, greeting,
+    customer clause...). Quantity and price are optional: the conversation layer
+    will ask for whatever is missing.
+    """
+
+    clause = normalize_text(raw_clause)
+    if not clause:
+        return None
+    clause = _PREFIX_RE.sub("", clause).strip()
+    if not clause:
+        return None
+
+    quantity: Decimal | None = None
+    remainder = clause
+    m_qty = _QTY_AT_START_RE.match(clause)
+    if m_qty:
+        quantity = _parse_quantity(m_qty.group(1))
+        remainder = m_qty.group(2).strip()
+    else:
+        m_partitive = _PARTITIVE_RE.match(clause)
+        if m_partitive:
+            remainder = m_partitive.group(1).strip()
+        else:
+            return None
+
+    if not remainder:
+        return None
+
+    unit = "pièce"
+    first, _, rest = remainder.partition(" ")
+    measure = _MEASURES.get(first.strip(".,"))
+    if measure and rest:
+        unit = measure
+        remainder = rest.strip()
+        remainder = re.sub(r"^(?:de\s+|d')", "", remainder).strip()
+
+    if not remainder:
+        return None
+
+    # "à crédit" is a payment fact, not part of the product name.
+    remainder = re.sub(r"\s+(?:a|au)\s+credit\b.*$", "", remainder).strip()
+
+    documented_price: int | None = None
+    m_price = _PRICE_SUFFIX_RE.search(remainder)
+    if m_price:
+        documented_price = _parse_amount(m_price.group(1))
+        remainder = remainder[: m_price.start()].strip()
+
+    product_text = _clean_product_text(remainder)
+    if not product_text or len(product_text) < 2:
+        return None
+    # Never turn a payment/customer clause into a product line.
+    if re.search(
+        r"\b(?:client|paye|paie|verse|espece|especes|liquide|cash|comptant|momo|money|credit)\b",
+        product_text,
+    ):
+        return None
+
+    return ExtractedSaleLine(
+        product_text=product_text[:200],
+        quantity=quantity,
+        unit=unit[:32],
+        unit_price=documented_price,
+        raw_excerpt=raw_clause.strip()[:500],
+    )
+
+
+def _clean_person_name(raw: str) -> str | None:
+    words = [w for w in raw.split() if _normalize_name_token(w) not in _NAME_STOPWORDS]
+    if not words:
+        return None
+    return " ".join(w.capitalize() for w in words)
+
+
+def _detect_payment_method(text: str) -> str:
+    if any(token in text for token in _PAYMENT_MOBILE):
+        return "mobile_money"
+    if any(token in text for token in _PAYMENT_CASH):
+        return "cash"
+    return "unknown"
+
+
+class SimulatedSaleExtractionProvider:
+    """Deterministic French sale parser. No API call, no cost, fully testable."""
+
+    name = "simulated"
+
+    async def extract_sale(self, text: str, *, now: datetime | None = None) -> SaleExtractionDraft:
+        original = (text or "").strip()
+        normalized = normalize_text(original)
+        if not normalized:
+            return SaleExtractionDraft(is_sale=False)
+
+        lines: list[ExtractedSaleLine] = []
+        amount_paid: int | None = None
+        paid_in_full = False
+        payment_method = "unknown"
+
+        for clause in _split_clauses(original):
+            clause_norm = normalize_text(clause)
+            if not clause_norm:
+                continue
+
+            is_payment_clause = bool(
+                re.search(r"\b(paye|paie|verse|versement|remis|regle|donne)\b", clause_norm)
+            )
+            if is_payment_clause:
+                amounts = list(_AMOUNT_RE.finditer(clause_norm))
+                if amounts:
+                    amount_paid = _parse_amount(amounts[0].group(1))
+                detected = _detect_payment_method(clause_norm)
+                if detected != "unknown":
+                    payment_method = detected
+                continue
+
+            line = parse_product_phrase(clause)
+            if line is not None:
+                lines.append(line)
+                if "comptant" in clause_norm or "tout paye" in clause_norm:
+                    paid_in_full = True
+                continue
+
+            if "comptant" in clause_norm:
+                paid_in_full = True
+            detected = _detect_payment_method(clause_norm)
+            if detected != "unknown":
+                payment_method = detected
+
+        if payment_method == "unknown":
+            payment_method = _detect_payment_method(normalized)
+
+        customer_name: str | None = None
+        for pattern in _CUSTOMER_PATTERNS:
+            m = pattern.search(normalized)
+            if m:
+                candidate = _clean_person_name(m.group(1))
+                if candidate and not any(
+                    line.product_text and candidate.lower() in line.product_text
+                    for line in lines
+                ):
+                    customer_name = candidate
+                    break
+        if customer_name is None and any(w in normalized for w in _CREDIT_WORDS):
+            m = re.search(r"\b([a-z][a-z'\-]+(?:\s+[a-z][a-z'\-]+){0,2})\s+me\s+doit\b", normalized)
+            if m:
+                customer_name = _clean_person_name(m.group(1))
+
+        # An explicit paid amount always wins over the "comptant" shortcut.
+        if amount_paid is not None:
+            paid_in_full = False
+
+        return SaleExtractionDraft(
+            is_sale=bool(lines),
+            lines=lines,
+            amount_paid=amount_paid,
+            paid_in_full=paid_in_full,
+            payment_method=payment_method if payment_method in {"cash", "mobile_money"} else "unknown",
+            customer_name=customer_name,
+            confidence=0.9 if lines else 0.0,
+        )
+
+
+_SYSTEM_PROMPT = """Tu es l'assistant commercial de BizSense AI, un outil de gestion pour de petits commerces à Lomé (Togo).
+Tu dois UNIQUEMENT comprendre un message décrivant une vente de produits et renvoyer un JSON strict.
+Règles:
+- Ne calcule aucun total définitif, ne décide d'aucune écriture comptable.
+- N'invente jamais un produit ni un prix: recopie ce que le commerçant a dit.
+- "product_text" est le nom du produit tel que compris, sans quantité ni prix.
+- "unit_price" est le prix unitaire en FCFA entier uniquement s'il est explicitement donné, sinon null.
+- "quantity" est un nombre (peut être décimal) uniquement si explicitement donné, sinon null.
+- "payment_method": cash, mobile_money ou unknown.
+- « 2 sacs à 18000 » : 18000 est le prix UNITAIRE, jamais le montant encaissé.
+- « 2 sacs pour 36000 » : 36000 est le total de la ligne ; unit_price = total divisé par la quantité si le résultat est entier, sinon null.
+- "amount_paid": montant encaissé, seulement s'il est annoncé comme payé/versé/donné (« il a payé 5000 »), sinon null.
+- "paid_in_full": true si le commerçant dit comptant, tout payé, ou simplement « payé » (« payé en espèces ») sans montant partiel ni crédit ; sinon false.
+- "customer_name": nom du client seulement s'il est explicitement mentionné, sinon null.
+- "is_sale": true seulement si le message décrit une vente de produits identifiables.
+Réponds uniquement avec un objet JSON conforme au schéma, sans texte autour.
+Schéma:
+{"is_sale": bool, "lines": [{"product_text": str, "quantity": number|null, "unit": str|null, "unit_price": int|null, "raw_excerpt": str|null}], "amount_paid": int|null, "paid_in_full": bool, "payment_method": "cash"|"mobile_money"|"unknown", "discount_total": int, "customer_name": str|null, "notes": str|null, "confidence": number}"""
+
+
+class OpenAISaleExtractionProvider:
+    """Chat-completions compatible provider, configured only from backend env vars."""
+
+    name = "openai_compatible"
+
+    def __init__(
+        self,
+        *,
+        api_key: str,
+        api_url: str,
+        model: str,
+        timeout_seconds: float = 20.0,
+        max_output_tokens: int | None = None,
+        reasoning_effort: str = "",
+        transport: httpx.AsyncBaseTransport | None = None,
+    ) -> None:
+        self.api_key = api_key
+        self.api_url = api_url
+        self.model = model
+        self.timeout_seconds = timeout_seconds
+        self.max_output_tokens = max_output_tokens
+        self.reasoning_effort = reasoning_effort
+        self._transport = transport
+
+    async def extract_sale(self, text: str, *, now: datetime | None = None) -> SaleExtractionDraft:
+        if not self.api_key or not self.api_url:
+            raise SaleExtractionUnavailable("sale extraction provider is not configured")
+
+        payload = {
+            "model": self.model,
+            "temperature": 0,
+            "response_format": {"type": "json_object"},
+            "messages": [
+                {"role": "system", "content": _SYSTEM_PROMPT},
+                {"role": "user", "content": (text or "").strip()},
+            ],
+        }
+        if self.max_output_tokens:
+            payload["max_tokens"] = self.max_output_tokens
+        if self.reasoning_effort:
+            payload["reasoning_effort"] = self.reasoning_effort
+        try:
+            async with httpx.AsyncClient(
+                timeout=self.timeout_seconds, transport=self._transport
+            ) as client:
+                response = await client.post(
+                    self.api_url,
+                    headers={
+                        "Authorization": f"Bearer {self.api_key}",
+                        "Content-Type": "application/json",
+                    },
+                    json=payload,
+                )
+        except httpx.HTTPError as exc:
+            raise SaleExtractionUnavailable("sale extraction provider unreachable") from exc
+
+        if response.status_code >= 400:
+            raise SaleExtractionUnavailable(
+                f"sale extraction provider error ({response.status_code})"
+            )
+
+        try:
+            data = response.json()
+            content = data["choices"][0]["message"]["content"]
+            if isinstance(content, list):  # some compatible providers return blocks
+                content = "".join(
+                    part.get("text", "") for part in content if isinstance(part, dict)
+                )
+            parsed = json.loads(content)
+            return SaleExtractionDraft.model_validate(parsed)
+        except (KeyError, IndexError, TypeError, json.JSONDecodeError, ValueError) as exc:
+            raise SaleExtractionInvalidResponse("invalid sale extraction response") from exc
+
+
+class FallbackSaleExtractionProvider:
+    """Provider IA avec repli sur l'analyseur déterministe gratuit."""
+
+    def __init__(
+        self, primary: SaleExtractionProvider, fallback: SaleExtractionProvider
+    ) -> None:
+        self.primary = primary
+        self.fallback = fallback
+        self.name = primary.name
+
+    async def extract_sale(self, text: str, *, now: datetime | None = None) -> SaleExtractionDraft:
+        try:
+            return await self.primary.extract_sale(text, now=now)
+        except SaleExtractionError as exc:
+            logger.warning("Sale extraction falls back to rules (%s)", type(exc).__name__)
+            return await self.fallback.extract_sale(text, now=now)
+
+
+def build_sale_extraction_provider(
+    *,
+    provider: str,
+    api_key: str,
+    api_url: str,
+    model: str,
+    timeout_seconds: float,
+    max_output_tokens: int | None = None,
+    reasoning_effort: str = "",
+) -> SaleExtractionProvider | None:
+    name = (provider or "").strip().lower()
+    if name in {"", "none", "disabled"}:
+        return None
+    if name == "simulated":
+        return SimulatedSaleExtractionProvider()
+    if name in {"openai", "openai_compatible", "llm"}:
+        return OpenAISaleExtractionProvider(
+            api_key=api_key,
+            api_url=api_url,
+            model=model,
+            timeout_seconds=timeout_seconds,
+        )
+    if name == "rodium":
+        rules = SimulatedSaleExtractionProvider()
+        if not api_key:
+            return rules
+        return FallbackSaleExtractionProvider(
+            OpenAISaleExtractionProvider(
+                api_key=api_key,
+                api_url=api_url,
+                model=model,
+                timeout_seconds=timeout_seconds,
+                max_output_tokens=max_output_tokens,
+                reasoning_effort=reasoning_effort,
+            ),
+            rules,
+        )
+    return None
+
+
+def parse_amount_value(text: str) -> int | None:
+    normalized = normalize_text(text)
+    match = _AMOUNT_RE.search(normalized)
+    if not match:
+        return None
+    return _parse_amount(match.group(1))
+
+
+def parse_quantity_value(text: str) -> Decimal | None:
+    normalized = normalize_text(text).strip(" .,!?:;")
+    if not normalized:
+        return None
+    direct = _parse_quantity(normalized)
+    if direct is not None:
+        return direct
+    match = _QTY_AT_START_RE.match(normalized) or re.match(
+        r"^(\d+(?:[.,]\d+)?|" + "|".join(_QTY_WORDS) + r")\b", normalized
+    )
+    if not match:
+        return None
+    return _parse_quantity(match.group(1))
+
+
+_TEMPORAL_WORDS = {
+    "aujourd",
+    "aujourd'hui",
+    "aujourdhui",
+    "hier",
+    "demain",
+    "matin",
+    "soir",
+    "nuit",
+    "semaine",
+    "mois",
+}
+_NUM_THEN_WORD_RE = re.compile(
+    r"(?<!\d)\d{1,3}(?:[ \u00a0]\d{3})*(?:[.,]\d+)?(?!\d)\s+([a-z][a-z'\-]*)"
+)
+_NON_PRODUCT_WORDS = _TEMPORAL_WORDS | {
+    "a",
+    "au",
+    "aux",
+    "avec",
+    "cash",
+    "cfa",
+    "client",
+    "cliente",
+    "credit",
+    "dans",
+    "de",
+    "des",
+    "dette",
+    "du",
+    "en",
+    "espece",
+    "especes",
+    "et",
+    "f",
+    "fcfa",
+    "franc",
+    "francs",
+    "liquide",
+    "par",
+    "paye",
+    "pour",
+    "sur",
+    "verse",
+    "xof",
+}
+_PARTITIVE_HINT_RE = re.compile(r"\b(?:du|de\s+la|de\s+l'|des)\s+[a-z]")
+
+
+def looks_like_sale_description(text: str | None) -> bool:
+    """Cheap gate before calling any provider (avoids LLM cost on greetings).
+
+    A standalone amount ("j'ai vendu 25 000 aujourd'hui") is not a product sale:
+    it must keep flowing through the existing simple transaction pipeline.
+    """
+
+    normalized = normalize_text(text)
+    if not normalized or not _SALE_HINT_RE.search(normalized):
+        return False
+    if re.search(r"\b(?:" + "|".join(_QTY_WORDS) + r")\b", normalized):
+        return True
+    if _PARTITIVE_HINT_RE.search(normalized):
+        return True
+    for match in _NUM_THEN_WORD_RE.finditer(normalized):
+        if match.group(1) not in _NON_PRODUCT_WORDS:
+            return True
+    return False

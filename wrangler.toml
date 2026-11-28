@@ -1,0 +1,15 @@
+name = "bizsense-ai"
+pages_build_output_dir = "dist"
+compatibility_date = "2026-11-27"
+
+[vars]
+VITE_API_BASE_URL = ""
+VITE_ADMIN_BASE_PATH = "/espace-pilotage"
+
+[env.production]
+name = "bizsense-ai"
+pages_build_output_dir = "dist"
+
+[env.production.vars]
+VITE_API_BASE_URL = ""
+VITE_ADMIN_BASE_PATH = "/espace-pilotage"

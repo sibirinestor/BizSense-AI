@@ -1,0 +1,26 @@
+FROM python:3.11-slim
+
+WORKDIR /app
+
+ENV PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONUNBUFFERED=1 \
+    PIP_DISABLE_PIP_VERSION_CHECK=1
+
+COPY requirements.txt .
+RUN pip install --no-cache-dir -r requirements.txt
+
+COPY . .
+
+# Le service n'a besoin d'aucun privilège root : un utilisateur dédié limite
+# l'impact d'une faille applicative (lecture/écriture hors du dossier app).
+RUN useradd --create-home --uid 10001 appuser \
+    && mkdir -p /app/data \
+    && chown -R appuser:appuser /app
+USER appuser
+
+EXPOSE 8000
+
+# FORWARDED_ALLOW_IPS doit rester restreint lorsque le conteneur est joignable
+# directement. Derrière un proxy géré (Render), le définir explicitement à la
+# valeur fournie par l'hébergeur ("*" uniquement si le port est privé).
+CMD ["sh", "-c", "uvicorn app.main:app --host 0.0.0.0 --port ${PORT:-8000} --proxy-headers --forwarded-allow-ips=${FORWARDED_ALLOW_IPS:-127.0.0.1}"]

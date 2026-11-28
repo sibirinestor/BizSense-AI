@@ -1,0 +1,628 @@
+from __future__ import annotations
+
+import json
+import re
+from dataclasses import dataclass, field
+from datetime import datetime, timedelta, timezone
+
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from app.core.config import get_settings
+from app.models.enums import (
+    ConversationState,
+    PaymentMethod,
+    PendingConfirmationStatus,
+    TransactionStatus,
+    TransactionType,
+)
+from app.models.finance import Customer, CustomerReceivable, PendingConfirmation, Transaction
+from app.models.merchant import FinancialAccount
+from app.schemas.transaction import PendingConfirmationPayload, TransactionOperationDraft
+from app.services.financial_rules import evaluate_operation, validate_operations
+
+
+def utcnow() -> datetime:
+    return datetime.now(timezone.utc)
+
+
+def _as_utc(dt: datetime | None) -> datetime | None:
+    if dt is None:
+        return None
+    if dt.tzinfo is None:
+        return dt.replace(tzinfo=timezone.utc)
+    return dt.astimezone(timezone.utc)
+
+
+def _normalize_name(name: str | None) -> str:
+    return re.sub(r"\s+", " ", (name or "").strip().lower())
+
+
+ACCOUNT_TYPE_BY_PAYMENT_METHOD = {
+    PaymentMethod.CASH: "cash",
+    PaymentMethod.MOBILE_MONEY: "mobile_money",
+}
+
+
+def _get_or_create_account_by_type(db: Session, *, business_id: str, account_type: str, for_update: bool = False) -> FinancialAccount:
+    name = "Caisse cash" if account_type == "cash" else "Mobile Money"
+    stmt = select(FinancialAccount).where(
+        FinancialAccount.business_id == business_id,
+        FinancialAccount.account_type == account_type,
+    ).order_by(FinancialAccount.created_at.asc())
+    bind = db.get_bind()
+    if for_update and bind is not None and bind.dialect.name == "postgresql":
+        stmt = stmt.with_for_update()
+    account = db.execute(stmt).scalars().first()
+    if account:
+        return account
+    account = FinancialAccount(
+        business_id=business_id,
+        name=name,
+        account_type=account_type,
+        provider=None,
+        currency="XOF",
+        opening_balance=0,
+        current_balance=0,
+    )
+    db.add(account)
+    db.flush()
+    return account
+
+
+def get_or_create_default_account(
+    db: Session, *, business_id: str, payment_method: PaymentMethod, for_update: bool = False
+) -> FinancialAccount | None:
+    account_type = ACCOUNT_TYPE_BY_PAYMENT_METHOD.get(payment_method)
+    if account_type is None:
+        return None
+    return _get_or_create_account_by_type(
+        db, business_id=business_id, account_type=account_type, for_update=for_update
+    )
+
+
+def get_or_create_customer(db: Session, *, business_id: str, customer_name: str) -> Customer:
+    normalized = _normalize_name(customer_name)
+    customer = db.execute(
+        select(Customer).where(Customer.business_id == business_id, Customer.normalized_name == normalized)
+    ).scalars().first()
+    if customer:
+        return customer
+    customer = Customer(business_id=business_id, name=customer_name.strip(), normalized_name=normalized)
+    db.add(customer)
+    db.flush()
+    return customer
+
+
+def get_open_receivable(db: Session, *, business_id: str, customer_id: str) -> CustomerReceivable | None:
+    return db.execute(
+        select(CustomerReceivable).where(
+            CustomerReceivable.business_id == business_id,
+            CustomerReceivable.customer_id == customer_id,
+            CustomerReceivable.status.in_(["open", "partially_paid"]),
+        ).order_by(CustomerReceivable.created_at.asc())
+    ).scalars().first()
+
+
+def create_receivable(
+    db: Session,
+    *,
+    business_id: str,
+    customer_id: str,
+    amount: int,
+    sale_id: str | None = None,
+    due_date: datetime | None = None,
+) -> CustomerReceivable:
+    receivable = CustomerReceivable(
+        business_id=business_id,
+        customer_id=customer_id,
+        sale_id=sale_id,
+        original_amount=amount,
+        outstanding_amount=amount,
+        currency="XOF",
+        due_date=due_date,
+        status="open",
+    )
+    db.add(receivable)
+    db.flush()
+    return receivable
+
+
+def load_payload(pending: PendingConfirmation) -> PendingConfirmationPayload:
+    return PendingConfirmationPayload.model_validate(json.loads(pending.payload))
+
+
+def save_payload(pending: PendingConfirmation, payload: PendingConfirmationPayload) -> None:
+    pending.payload = json.dumps(payload.model_dump(mode="json"), ensure_ascii=False)
+
+
+def expire_if_needed(db: Session, pending: PendingConfirmation, now: datetime | None = None) -> PendingConfirmation:
+    now_dt = _as_utc(now) or utcnow()
+    expires_at = _as_utc(pending.expires_at)
+    if pending.status == PendingConfirmationStatus.PENDING and expires_at and expires_at <= now_dt:
+        pending.status = PendingConfirmationStatus.EXPIRED
+        pending.resolved_at = now_dt
+        db.flush()
+    return pending
+
+
+def get_active_pending_confirmation(db: Session, conversation_id: str, now: datetime | None = None) -> PendingConfirmation | None:
+    pending = db.execute(
+        select(PendingConfirmation).where(
+            PendingConfirmation.conversation_id == conversation_id,
+            PendingConfirmation.status == PendingConfirmationStatus.PENDING,
+        ).order_by(PendingConfirmation.created_at.desc())
+    ).scalars().first()
+    if pending is None:
+        return None
+    pending = expire_if_needed(db, pending, now=now)
+    if pending.status != PendingConfirmationStatus.PENDING:
+        return None
+    return pending
+
+
+def _fmt_amount(amount: int) -> str:
+    return f"{amount:,}".replace(",", " ") + " FCFA"
+
+
+def _payment_label(pm: PaymentMethod) -> str:
+    return {
+        PaymentMethod.CASH: "cash",
+        PaymentMethod.MOBILE_MONEY: "mobile money",
+        PaymentMethod.UNKNOWN: "non précisé",
+    }.get(pm, "non précisé")
+
+
+def _type_label(tx_type: TransactionType) -> str:
+    labels = {
+        TransactionType.CASH_SALE: "Vente cash",
+        TransactionType.MOBILE_MONEY_SALE: "Vente mobile money",
+        TransactionType.CREDIT_SALE: "Vente à crédit",
+        TransactionType.EXPENSE: "Dépense",
+        TransactionType.STOCK_PURCHASE: "Achat de stock",
+        TransactionType.SUPPLIER_PAYMENT: "Paiement fournisseur",
+        TransactionType.CUSTOMER_REPAYMENT: "Remboursement client",
+        TransactionType.PERSONAL_WITHDRAWAL: "Retrait personnel",
+        TransactionType.INTERNAL_TRANSFER: "Transfert interne",
+    }
+    return labels.get(tx_type, tx_type.value)
+
+
+# LOT8 : les codes de validation internes ne doivent jamais atteindre le commerçant.
+_VALIDATION_ERROR_HINTS = {
+    "amount_must_be_positive": "le montant doit être supérieur à zéro",
+    "unsupported_currency": "seuls les montants en FCFA sont acceptés",
+    "needs_clarification": "il reste une information à préciser",
+    "payment_method_required": "indique si le paiement est en cash ou en mobile money",
+    "customer_required_for_credit_sale": "indique le nom du client pour la vente à crédit",
+    "customer_required_for_repayment": "indique le nom du client qui rembourse",
+    "internal_transfer_direction_unknown": "précise le compte source et le compte destination",
+}
+
+
+def _validation_error_message(errors: list[str]) -> str:
+    """Traduit les codes de validation internes en une phrase compréhensible."""
+    hints: list[str] = []
+    for error in errors:
+        hint = _VALIDATION_ERROR_HINTS.get(str(error).rsplit(":", 1)[-1])
+        if hint and hint not in hints:
+            hints.append(hint)
+    if not hints:
+        hints = ["certaines informations sont incomplètes"]
+    return "Je ne peux pas enregistrer cette opération : " + " ; ".join(hints) + "."
+
+
+def build_preview_message(payload: PendingConfirmationPayload, intro: str | None = None) -> str:
+    lines: list[str] = []
+    if intro:
+        lines.append(intro)
+        lines.append("")
+    lines.append("Aperçu des opérations à confirmer :")
+    for op in payload.operations:
+        lines.append("")
+        lines.append(f"{op.operation_index}. {_type_label(op.transaction_type)} - {_fmt_amount(op.amount)}")
+        if op.category:
+            lines.append(f"   Catégorie : {op.category}")
+        if op.transaction_type not in {TransactionType.CREDIT_SALE, TransactionType.INTERNAL_TRANSFER}:
+            lines.append(f"   Paiement : {_payment_label(op.payment_method)}")
+        if op.customer_name:
+            lines.append(f"   Client : {op.customer_name}")
+        if op.supplier_name:
+            lines.append(f"   Fournisseur : {op.supplier_name}")
+        if op.transaction_type == TransactionType.INTERNAL_TRANSFER:
+            src = op.source_account or "compte source"
+            dst = op.destination_account or "compte destination"
+            lines.append(f"   Transfert : {src} -> {dst}")
+        if op.description:
+            lines.append(f"   Description : {op.description}")
+    lines.append("")
+    lines.append("Réponds avec :")
+    lines.append("1. Confirmer")
+    lines.append("2. Modifier")
+    lines.append("3. Annuler")
+    return "\n".join(lines)
+
+
+def create_pending_confirmation(
+    db: Session,
+    *,
+    business_id: str,
+    conversation_id: str,
+    payload: PendingConfirmationPayload,
+    now: datetime | None = None,
+) -> PendingConfirmation:
+    settings = get_settings()
+    now_dt = now or utcnow()
+    expires_at = now_dt + timedelta(minutes=settings.confirmation_expiry_minutes)
+    pending = PendingConfirmation(
+        business_id=business_id,
+        conversation_id=conversation_id,
+        kind="transaction_preview",
+        status=PendingConfirmationStatus.PENDING,
+        payload=json.dumps(payload.model_dump(mode="json"), ensure_ascii=False),
+        confirmation_prompt=build_preview_message(payload),
+        expires_at=expires_at,
+    )
+    db.add(pending)
+    db.flush()
+    return pending
+
+
+@dataclass
+class ConfirmationResult:
+    ok: bool
+    message: str
+    pending: PendingConfirmation | None = None
+    transactions: list[Transaction] = field(default_factory=list)
+    new_state: ConversationState = ConversationState.IDLE
+
+
+class RepaymentIntegrityError(ValueError):
+    """Raised when a repayment cannot be reconciled with the customer's open debt."""
+
+    def __init__(self, merchant_message: str) -> None:
+        super().__init__(merchant_message)
+        self.merchant_message = merchant_message
+
+
+@dataclass
+class AppliedOperation:
+    account: FinancialAccount | None = None
+    counter_account: FinancialAccount | None = None
+    receivable: CustomerReceivable | None = None
+    customer: Customer | None = None
+
+
+def _account_deltas(op: TransactionOperationDraft) -> list[tuple[str, int]]:
+    """Account movements derived only from the deterministic financial rules."""
+    impact = evaluate_operation(op)
+    deltas: list[tuple[str, int]] = []
+    if impact.cash_delta:
+        deltas.append(("cash", impact.cash_delta))
+    if impact.mobile_money_delta:
+        deltas.append(("mobile_money", impact.mobile_money_delta))
+    return deltas
+
+
+def _apply_operation_to_accounts(
+    db: Session, *, business_id: str, op: TransactionOperationDraft
+) -> AppliedOperation:
+    applied = AppliedOperation()
+    deltas = _account_deltas(op)
+    if deltas:
+        # Link the transaction to the debited account when there is one (e.g. internal transfer),
+        # otherwise to the single account that received money.
+        primary_type = next((account_type for account_type, delta in deltas if delta < 0), deltas[0][0])
+        for account_type, delta in deltas:
+            account = _get_or_create_account_by_type(db, business_id=business_id, account_type=account_type, for_update=True)
+            account.current_balance += delta
+            if account_type == primary_type:
+                applied.account = account
+            else:
+                applied.counter_account = account
+
+    if op.transaction_type == TransactionType.CREDIT_SALE:
+        if not op.customer_name:
+            raise ValueError("customer_required_for_credit_sale")
+        applied.customer = get_or_create_customer(db, business_id=business_id, customer_name=op.customer_name)
+        applied.receivable = create_receivable(
+            db, business_id=business_id, customer_id=applied.customer.id, amount=op.amount
+        )
+    elif op.transaction_type == TransactionType.CUSTOMER_REPAYMENT:
+        if not op.customer_name:
+            raise ValueError("customer_required_for_repayment")
+        applied.customer = get_or_create_customer(db, business_id=business_id, customer_name=op.customer_name)
+        applied.receivable = get_open_receivable(
+            db, business_id=business_id, customer_id=applied.customer.id
+        )
+        if applied.receivable is None:
+            # Never invent a debt: without a recorded credit sale, a repayment cannot be reconciled.
+            raise RepaymentIntegrityError(
+                f"Aucune créance ouverte pour {op.customer_name}. "
+                "Enregistre d'abord la vente à crédit, ou corrige le type de cette opération."
+            )
+        if op.amount > applied.receivable.outstanding_amount:
+            raise RepaymentIntegrityError(
+                f"Le remboursement de {_fmt_amount(op.amount)} dépasse la créance ouverte de "
+                f"{op.customer_name} ({_fmt_amount(applied.receivable.outstanding_amount)} restant). "
+                "Corrige le montant (ex: « opération 1 montant 5000 ») avant de confirmer."
+            )
+        applied.receivable.outstanding_amount -= op.amount
+        applied.receivable.status = (
+            "settled" if applied.receivable.outstanding_amount == 0 else "partially_paid"
+        )
+    return applied
+
+
+def confirm_pending(db: Session, *, pending: PendingConfirmation, now: datetime | None = None) -> ConfirmationResult:
+    now_dt = now or utcnow()
+    pending = expire_if_needed(db, pending, now=now_dt)
+    if pending.status == PendingConfirmationStatus.CONFIRMED:
+        payload = load_payload(pending)
+        idempotency_keys = [
+            f"pending:{pending.id}:op:{op.operation_index}" for op in payload.operations
+        ]
+        existing = (
+            db.execute(
+                select(Transaction).where(
+                    Transaction.business_id == pending.business_id,
+                    Transaction.idempotency_key.in_(idempotency_keys),
+                )
+            ).scalars().all()
+            if idempotency_keys
+            else []
+        )
+        return ConfirmationResult(
+            ok=False,
+            message="Cette opération a déjà été confirmée. Rien n'a été enregistré de nouveau.",
+            pending=pending,
+            transactions=list(existing),
+            new_state=ConversationState.IDLE,
+        )
+    if pending.status != PendingConfirmationStatus.PENDING:
+        return ConfirmationResult(
+            ok=False,
+            message="Cette confirmation n'est plus active. Envoie une nouvelle opération si nécessaire.",
+            pending=pending,
+            new_state=ConversationState.IDLE,
+        )
+
+    payload = load_payload(pending)
+    validation = validate_operations(payload.operations)
+    if not validation.ok:
+        return ConfirmationResult(
+            ok=False,
+            message=_validation_error_message(validation.errors),
+            pending=pending,
+            new_state=ConversationState.AWAITING_TRANSACTION_CORRECTION,
+        )
+
+    try:
+        with db.begin_nested():
+            created_transactions: list[Transaction] = []
+            for op in payload.operations:
+                idempotency_key = f"pending:{pending.id}:op:{op.operation_index}"
+                existing_tx = db.execute(
+                    select(Transaction).where(
+                        Transaction.business_id == pending.business_id,
+                        Transaction.idempotency_key == idempotency_key,
+                    )
+                ).scalars().first()
+                if existing_tx:
+                    created_transactions.append(existing_tx)
+                    continue
+
+                applied = _apply_operation_to_accounts(
+                    db, business_id=pending.business_id, op=op
+                )
+                tx = Transaction(
+                    business_id=pending.business_id,
+                    account_id=applied.account.id if applied.account else None,
+                    counter_account_id=applied.counter_account.id if applied.counter_account else None,
+                    customer_id=applied.customer.id if applied.customer else None,
+                    related_receivable_id=applied.receivable.id if applied.receivable else None,
+                    sale_id=(
+                        applied.receivable.sale_id
+                        if applied.receivable is not None
+                        and op.transaction_type == TransactionType.CUSTOMER_REPAYMENT
+                        else None
+                    ),
+                    type=op.transaction_type,
+                    status=TransactionStatus.CONFIRMED,
+                    amount=op.amount,
+                    currency=op.currency,
+                    payment_method=op.payment_method,
+                    category=op.category,
+                    description=op.description,
+                    occurred_at=op.occurred_at,
+                    source_message_id=payload.source_message_id,
+                    idempotency_key=idempotency_key,
+                )
+                db.add(tx)
+                db.flush()
+                created_transactions.append(tx)
+
+            pending.status = PendingConfirmationStatus.CONFIRMED
+            pending.resolved_at = now_dt
+
+        db.flush()
+        return ConfirmationResult(
+            ok=True,
+            message="C'est enregistré ✅" if len(created_transactions) == 1 else f"C'est enregistré ✅ ({len(created_transactions)} opérations).",
+            pending=pending,
+            transactions=created_transactions,
+            new_state=ConversationState.IDLE,
+        )
+    except RepaymentIntegrityError as exc:
+        # The savepoint was rolled back: no transaction, no balance movement, no receivable change.
+        return ConfirmationResult(
+            ok=False,
+            message=exc.merchant_message,
+            pending=pending,
+            new_state=ConversationState.AWAITING_TRANSACTION_CORRECTION,
+        )
+    except Exception:
+        db.rollback()
+        raise
+
+
+def cancel_pending(db: Session, *, pending: PendingConfirmation, now: datetime | None = None) -> ConfirmationResult:
+    now_dt = now or utcnow()
+    pending = expire_if_needed(db, pending, now=now_dt)
+    if pending.status == PendingConfirmationStatus.CONFIRMED:
+        return ConfirmationResult(
+            ok=False,
+            message="Cette opération est déjà confirmée et ne peut plus être annulée par ce message.",
+            pending=pending,
+            new_state=ConversationState.IDLE,
+        )
+    if pending.status != PendingConfirmationStatus.PENDING:
+        return ConfirmationResult(ok=True, message="Aucune opération en attente à annuler.", pending=pending, new_state=ConversationState.IDLE)
+    pending.status = PendingConfirmationStatus.CANCELLED
+    pending.resolved_at = now_dt
+    db.flush()
+    return ConfirmationResult(
+        ok=True,
+        message="D'accord, j'annule cette opération. Rien n'a été enregistré.",
+        pending=pending,
+        new_state=ConversationState.IDLE,
+    )
+
+
+def _parse_payment_method(text: str) -> PaymentMethod | None:
+    t = text.lower()
+    if any(k in t for k in ["mobile money", "momo", "flooz", "tmoney", "wave", "orange money"]):
+        return PaymentMethod.MOBILE_MONEY
+    if any(k in t for k in ["cash", "espece", "espèces", "liquide"]):
+        return PaymentMethod.CASH
+    return None
+
+
+def _parse_amount(text: str) -> int | None:
+    m = re.search(r"(\d{1,3}(?:[ \u00A0.,]\d{3})+|\d+)", text)
+    if not m:
+        return None
+    raw = re.sub(r"[.,\s\u00A0]", "", m.group(1))
+    if not raw.isdigit():
+        return None
+    val = int(raw)
+    return val if val > 0 else None
+
+
+def _parse_tx_type(text: str) -> TransactionType | None:
+    t = text.lower()
+    if "credit" in t or "dette" in t:
+        return TransactionType.CREDIT_SALE
+    if "remboursement" in t:
+        return TransactionType.CUSTOMER_REPAYMENT
+    if "fournisseur" in t:
+        return TransactionType.SUPPLIER_PAYMENT
+    if "stock" in t or "marchandise" in t:
+        return TransactionType.STOCK_PURCHASE
+    if "retrait" in t or "personnel" in t:
+        return TransactionType.PERSONAL_WITHDRAWAL
+    if "transfert" in t:
+        return TransactionType.INTERNAL_TRANSFER
+    if "vente" in t:
+        pm = _parse_payment_method(t)
+        if pm == PaymentMethod.MOBILE_MONEY:
+            return TransactionType.MOBILE_MONEY_SALE
+        return TransactionType.CASH_SALE
+    if "depense" in t or "dépense" in t:
+        return TransactionType.EXPENSE
+    return None
+
+
+def apply_correction(db: Session, *, pending: PendingConfirmation, text: str, now: datetime | None = None) -> ConfirmationResult:
+    now_dt = now or utcnow()
+    pending = expire_if_needed(db, pending, now=now_dt)
+    if pending.status != PendingConfirmationStatus.PENDING:
+        return ConfirmationResult(
+            ok=False,
+            message="Aucune opération en attente à modifier. Envoie une nouvelle opération.",
+            pending=pending,
+            new_state=ConversationState.IDLE,
+        )
+
+    payload = load_payload(pending)
+    if not payload.operations:
+        return ConfirmationResult(ok=False, message="Aucune opération à modifier.", pending=pending, new_state=ConversationState.IDLE)
+
+    normalized = text.strip().lower()
+    # Target operation: "operation 2 ..." / "op 2 ..."
+    op_index = 1
+    m_op = re.search(r"(?:operation|op|opération)\s*(\d+)", normalized)
+    if m_op:
+        op_index = int(m_op.group(1))
+    op_index = max(1, min(op_index, len(payload.operations)))
+    op = payload.operations[op_index - 1]
+
+    changed = False
+
+    amount_match = re.search(r"montant\s*[:=]?\s*(\d{1,3}(?:[ \u00A0.,]\d{3})+|\d+)", normalized)
+    if amount_match:
+        amount = _parse_amount(amount_match.group(1))
+        if amount:
+            op.amount = amount
+            changed = True
+    elif re.fullmatch(r"\d{1,3}(?:[ \u00A0.,]\d{3})+|\d+", normalized):
+        amount = _parse_amount(normalized)
+        if amount:
+            op.amount = amount
+            changed = True
+
+    cat_match = re.search(r"(?:cat[eé]gorie|categorie)\s*[:=]?\s*([a-zà-ÿ0-9 _\-]{2,60})", normalized)
+    if cat_match:
+        op.category = cat_match.group(1).strip(" .,:;")
+        changed = True
+
+    pm = _parse_payment_method(normalized)
+    if "paiement" in normalized or "moyen" in normalized or pm is not None:
+        if pm is not None:
+            op.payment_method = pm
+            if op.transaction_type == TransactionType.CASH_SALE and pm == PaymentMethod.MOBILE_MONEY:
+                op.transaction_type = TransactionType.MOBILE_MONEY_SALE
+            elif op.transaction_type == TransactionType.MOBILE_MONEY_SALE and pm == PaymentMethod.CASH:
+                op.transaction_type = TransactionType.CASH_SALE
+            changed = True
+
+    tx_type = _parse_tx_type(normalized)
+    if "type" in normalized and tx_type is not None:
+        op.transaction_type = tx_type
+        if tx_type in {TransactionType.CASH_SALE}:
+            op.payment_method = PaymentMethod.CASH if op.payment_method == PaymentMethod.UNKNOWN else op.payment_method
+        elif tx_type in {TransactionType.MOBILE_MONEY_SALE}:
+            op.payment_method = PaymentMethod.MOBILE_MONEY if op.payment_method == PaymentMethod.UNKNOWN else op.payment_method
+        changed = True
+
+    if "client" in normalized:
+        client_match = re.search(r"client\s*[:=]?\s*([a-zà-ÿ][a-zà-ÿ\-']+(?:\s+[a-zà-ÿ][a-zà-ÿ\-']+){0,2})", normalized)
+        if client_match:
+            op.customer_name = " ".join(w.capitalize() for w in client_match.group(1).split())
+            op.counterparty_name = op.customer_name
+            changed = True
+
+    if not changed:
+        return ConfirmationResult(
+            ok=False,
+            message=(
+                "Je n'ai pas compris la correction. Tu peux répondre par exemple: "
+                "\"montant 3000\", \"catégorie transport\", \"type dépense\", \"moyen cash\" ou \"opération 2 montant 5000\"."
+            ),
+            pending=pending,
+            new_state=ConversationState.AWAITING_TRANSACTION_CORRECTION,
+        )
+
+    op.needs_clarification = False
+    op.clarification_question = None
+    payload.created_from = "correction"
+    save_payload(pending, payload)
+    pending.confirmation_prompt = build_preview_message(payload, intro="J'ai mis à jour l'aperçu.")
+    pending.expires_at = now_dt + timedelta(minutes=get_settings().confirmation_expiry_minutes)
+    db.flush()
+    return ConfirmationResult(
+        ok=True,
+        message=pending.confirmation_prompt,
+        pending=pending,
+        new_state=ConversationState.AWAITING_TRANSACTION_CONFIRMATION,
+    )

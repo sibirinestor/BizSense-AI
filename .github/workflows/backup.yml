@@ -1,0 +1,78 @@
+name: Sauvegarde base de données
+
+# Sauvegarde quotidienne gratuite (0 FCFA) tant que le pilote utilise une offre
+# gratuite : le dump est produit ici puis conservé comme artefact GitHub
+# (rétention 30 jours). Ce n'est PAS une sauvegarde d'entreprise : lisez
+# docs/BACKUP_AND_RESTORE.md avant de vous y fier.
+#
+# Secret requis : DATABASE_URL (URL PostgreSQL externe, lue uniquement par ce job).
+# Sans ce secret, le job se termine proprement en indiquant qu'il est inactif.
+
+on:
+  schedule:
+    - cron: "0 3 * * *" # 03:00 UTC
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  backup:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Vérifier la configuration
+        id: config
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+        run: |
+          if [ -z "$DATABASE_URL" ]; then
+            echo "::warning::Secret DATABASE_URL absent : sauvegarde non exécutée."
+            echo "enabled=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "enabled=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - uses: actions/setup-python@v5
+        if: steps.config.outputs.enabled == 'true'
+        with:
+          python-version: "3.11"
+
+      - name: Installer le client PostgreSQL 16
+        if: steps.config.outputs.enabled == 'true'
+        run: |
+          sudo sh -c 'echo "deb https://apt.postgresql.org/pub/repos/apt $(lsb_release -cs)-pgdg main" > /etc/apt/sources.list.d/pgdg.list'
+          curl -fsSL https://www.postgresql.org/media/keys/ACCC4CF8.asc | sudo gpg --dearmor -o /etc/apt/trusted.gpg.d/postgresql.gpg
+          sudo apt-get update -qq && sudo apt-get install -y -qq postgresql-client-16
+
+      - name: Produire la sauvegarde
+        if: steps.config.outputs.enabled == 'true'
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+        run: |
+          python -m pip install --quiet sqlalchemy "psycopg[binary]"
+          python backend/scripts/backup_database.py \
+            --output-dir backups \
+            --label bizsense-pilot
+
+      - name: Vérifier l'intégrité de la sauvegarde
+        if: steps.config.outputs.enabled == 'true'
+        run: |
+          set -euo pipefail
+          cd backups
+          file=$(ls -1 *.dump | head -1)
+          sha256sum -c "${file}.sha256"
+          # Lecture du catalogue TOC : prouve que l'archive est restaurable, sans
+          # base cible. Un dump tronqué échoue ici plutôt qu'au jour du sinistre.
+          pg_restore --list "$file" > /dev/null
+          echo "Sauvegarde lisible et checksum valide : $file"
+
+      - uses: actions/upload-artifact@v4
+        if: steps.config.outputs.enabled == 'true'
+        with:
+          name: bizsense-backup-${{ github.run_id }}
+          path: backups/*.dump*
+          retention-days: 30
+          if-no-files-found: error

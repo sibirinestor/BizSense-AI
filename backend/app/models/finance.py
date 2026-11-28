@@ -1,0 +1,136 @@
+from datetime import datetime, timezone
+from uuid import uuid4
+
+from sqlalchemy import CheckConstraint, DateTime, ForeignKey, Integer, String, Text, UniqueConstraint
+from sqlalchemy import Enum as SAEnum
+from sqlalchemy.orm import Mapped, mapped_column, relationship
+
+from app.db.session import Base
+from app.models.enums import PaymentMethod, PendingConfirmationStatus, TransactionStatus, TransactionType
+
+
+def utcnow() -> datetime:
+    return datetime.now(timezone.utc)
+
+
+def uuid_str() -> str:
+    return str(uuid4())
+
+
+class Customer(Base):
+    __tablename__ = "customers"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=uuid_str)
+    business_id: Mapped[str] = mapped_column(ForeignKey("businesses.id", ondelete="CASCADE"), index=True)
+    name: Mapped[str] = mapped_column(String(160), nullable=False)
+    normalized_name: Mapped[str] = mapped_column(String(160), index=True, nullable=False)
+    phone_number: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utcnow, onupdate=utcnow, nullable=False
+    )
+
+
+class CustomerReceivable(Base):
+    __tablename__ = "customer_receivables"
+    __table_args__ = (
+        CheckConstraint("original_amount > 0", name="ck_receivable_original_positive"),
+        CheckConstraint("outstanding_amount >= 0", name="ck_receivable_outstanding_non_negative"),
+    )
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=uuid_str)
+    business_id: Mapped[str] = mapped_column(ForeignKey("businesses.id", ondelete="CASCADE"), index=True)
+    customer_id: Mapped[str] = mapped_column(ForeignKey("customers.id", ondelete="CASCADE"), index=True)
+    sale_id: Mapped[str | None] = mapped_column(
+        ForeignKey("sales.id", ondelete="SET NULL"), nullable=True, index=True
+    )
+    original_amount: Mapped[int] = mapped_column(Integer, nullable=False)
+    outstanding_amount: Mapped[int] = mapped_column(Integer, nullable=False)
+    currency: Mapped[str] = mapped_column(String(8), default="XOF", nullable=False)
+    due_date: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    status: Mapped[str] = mapped_column(String(32), default="open", nullable=False)  # open, partially_paid, settled
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utcnow, onupdate=utcnow, nullable=False
+    )
+
+    customer: Mapped["Customer"] = relationship()
+
+    @property
+    def customer_name(self) -> str:
+        return self.customer.name if self.customer is not None else ""
+
+    @property
+    def is_overdue(self) -> bool:
+        if self.due_date is None or self.outstanding_amount <= 0:
+            return False
+        due = self.due_date
+        if due.tzinfo is None:
+            due = due.replace(tzinfo=timezone.utc)
+        return due < utcnow()
+
+
+class Transaction(Base):
+    __tablename__ = "transactions"
+    __table_args__ = (
+        UniqueConstraint("business_id", "idempotency_key", name="uq_transaction_business_idempotency"),
+        CheckConstraint("amount > 0", name="ck_transaction_amount_positive"),
+    )
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=uuid_str)
+    business_id: Mapped[str] = mapped_column(ForeignKey("businesses.id", ondelete="CASCADE"), index=True)
+    account_id: Mapped[str | None] = mapped_column(ForeignKey("financial_accounts.id"), nullable=True, index=True)
+    # Counterpart account for internal transfers (destination when account_id is the debited account).
+    counter_account_id: Mapped[str | None] = mapped_column(
+        ForeignKey("financial_accounts.id"), nullable=True, index=True
+    )
+    customer_id: Mapped[str | None] = mapped_column(ForeignKey("customers.id"), nullable=True, index=True)
+    related_receivable_id: Mapped[str | None] = mapped_column(
+        ForeignKey("customer_receivables.id"), nullable=True, index=True
+    )
+    sale_id: Mapped[str | None] = mapped_column(ForeignKey("sales.id", ondelete="SET NULL"), nullable=True, index=True)
+    type: Mapped[TransactionType] = mapped_column(
+        SAEnum(TransactionType, name="transaction_type", native_enum=False), nullable=False
+    )
+    status: Mapped[TransactionStatus] = mapped_column(
+        SAEnum(TransactionStatus, name="transaction_status", native_enum=False),
+        default=TransactionStatus.CONFIRMED,
+        nullable=False,
+    )
+    amount: Mapped[int] = mapped_column(Integer, nullable=False)
+    currency: Mapped[str] = mapped_column(String(8), default="XOF", nullable=False)
+    payment_method: Mapped[PaymentMethod] = mapped_column(
+        SAEnum(PaymentMethod, name="payment_method", native_enum=False),
+        default=PaymentMethod.UNKNOWN,
+        nullable=False,
+    )
+    category: Mapped[str | None] = mapped_column(String(120), nullable=True)
+    description: Mapped[str | None] = mapped_column(Text, nullable=True)
+    occurred_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
+    source_message_id: Mapped[str | None] = mapped_column(ForeignKey("messages.id"), nullable=True, index=True)
+    idempotency_key: Mapped[str | None] = mapped_column(String(255), nullable=True, index=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utcnow, onupdate=utcnow, nullable=False
+    )
+
+
+class PendingConfirmation(Base):
+    __tablename__ = "pending_confirmations"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=uuid_str)
+    business_id: Mapped[str] = mapped_column(ForeignKey("businesses.id", ondelete="CASCADE"), index=True)
+    conversation_id: Mapped[str] = mapped_column(
+        ForeignKey("conversations.id", ondelete="CASCADE"), index=True
+    )
+    kind: Mapped[str] = mapped_column(String(64), default="transaction_preview", nullable=False)
+    status: Mapped[PendingConfirmationStatus] = mapped_column(
+        SAEnum(PendingConfirmationStatus, name="pending_confirmation_status", native_enum=False),
+        default=PendingConfirmationStatus.PENDING,
+        nullable=False,
+    )
+    payload: Mapped[str] = mapped_column(Text, nullable=False)  # JSON string
+    confirmation_prompt: Mapped[str | None] = mapped_column(Text, nullable=True)
+    expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    resolved_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)

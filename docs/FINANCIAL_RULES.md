@@ -1,0 +1,131 @@
+# BizSense AI — Règles financières
+
+Ce document est la référence métier du backend. Les calculs sont déterministes et
+réalisés côté serveur : l’IA ne crée ni ne modifie un montant financier.
+
+## Argent attendu
+
+Pour chaque compte de trésorerie (caisse espèces, Mobile Money) :
+
+```text
+argent attendu =
+    solde de départ
+  + ventes encaissées (cash + Mobile Money)
+  + remboursements reçus
+  - dépenses (y compris achats de stock et paiements fournisseurs)
+  - frais Mobile Money
+  - retraits personnels
+```
+
+Le solde de départ est le solde du compte au début de la période. Les ventes à
+crédit n’ajoutent pas de liquidités : elles créent une créance suivie séparément.
+Les transferts internes sont neutres pour le total des liquidités.
+
+```text
+solde réel déclaré - argent attendu = écart
+```
+
+Un écart positif signifie que le solde réel est supérieur à l’attendu ; un écart
+négatif signifie qu’il manque de l’argent par rapport aux opérations enregistrées.
+L’écart n’est jamais corrigé automatiquement.
+
+Implémentation : `backend/app/services/expected_balance_service.py` et
+`backend/app/services/financial_integrity.py`.
+
+### Date d’effet du solde initial
+
+Chaque compte de trésorerie dispose d’une date d’effet
+(`opening_balance_effective_at`) :
+
+- la date d’effet peut être fournie explicitement lors de la création d’un
+  compte ;
+- lorsqu’elle est omise (ou pour les comptes créés avant ce champ), elle reste
+  `NULL` : le solde initial est valable sur tout l’historique, sans backfill ni
+  réinterprétation ;
+- avec une date d’effet explicite, le solde initial n’est compté qu’à partir de
+  cette date (incluse) ;
+- les opérations antérieures à cette date sont alors ignorées pour ce compte,
+  car elles sont déjà reflétées dans le solde initial déclaré à cette date.
+
+Migration : `0016_opening_balance_effective_at` (colonne nullable, aucun backfill).
+
+## Frais Mobile Money
+
+Les frais d’opérateur sont des dépenses, mais ils sont suivis dans une catégorie
+distincte (`frais mobile money`, `frais momo`, etc.) afin d’être affichés
+séparément dans le bilan. Ils restent déduits de l’argent attendu.
+
+Implémentation : `backend/app/services/activity_aggregator.py`.
+
+## Statut de complétude
+
+Le statut est calculé par `backend/app/services/completeness_rules.py` et exposé
+en français dans le résumé hebdomadaire (`COMPLET`, `PARTIEL`, `INSUFFISANT`).
+
+- **INSUFFISANT** : aucune opération confirmée, tous les soldes attendus sont
+  nuls, ou aucun solde réel n’a été déclaré.
+- **PARTIEL** : au moins un jour sans opération confirmée, des opérations sans
+  compte associé, ou un compte sans solde réel déclaré.
+- **COMPLET** : opérations confirmées, tous les jours couverts, toutes les
+  opérations rattachées à un compte et chaque compte dispose d’un solde réel
+  déclaré sur la période.
+
+Le rapport de rapprochement (`GET /api/reconciliations/report`) expose les mêmes
+règles via `completeness_status` (`complete`, `partial`, `insufficient`).
+
+## Bilan hebdomadaire
+
+`GET /api/reports/weekly-summary` renvoie :
+
+- le solde de départ de la semaine ;
+- les ventes encaissées, les ventes à crédit et les remboursements reçus ;
+- les dépenses, les frais Mobile Money et les retraits personnels ;
+- l’argent attendu, le solde réel déclaré et l’écart total ;
+- le détail par compte ;
+- les créances clients restantes ;
+- le statut de complétude, les causes possibles et les questions de contrôle.
+
+Les causes et questions sont déterministes : elles ne sont pas des conclusions
+comptables et ne remplacent pas une vérification du commerçant. Les causes sont
+toujours formulées comme des hypothèses (« peut », « pourrait »). Un écart nul
+signifie seulement que les soldes déclarés correspondent aux mouvements
+enregistrés : cela ne garantit pas que toutes les opérations ont été saisies.
+
+## Correction et annulation
+
+Une opération confirmée n’est jamais supprimée.
+
+- **Correction** : montant, catégorie ou description ; le solde est ajusté de
+  l’écart et l’avant/après est audité.
+- **Annulation** : le statut passe à `cancelled`, les effets sur les comptes sont
+  inversés et le motif est audité.
+- Les opérations liées à une vente, une créance ou un remboursement doivent être
+  traitées dans leur flux métier afin de préserver la cohérence de la dette.
+
+Depuis WhatsApp, « annuler la dernière opération » crée un aperçu de confirmation.
+Rien n’est annulé avant une réponse `1`.
+
+Implémentation : `backend/app/services/transaction_service.py`.
+
+## Liaison WhatsApp ↔ compte Web
+
+Aucun numéro n’est associé automatiquement à un compte existant sur simple
+message.
+
+1. Le commerçant connecté génère un code depuis `POST /api/whatsapp/link-code`.
+2. Le code est valable 10 minutes, à usage unique, et seule son empreinte SHA-256
+   est stockée.
+3. Le commerçant envoie `lier CODE` depuis le numéro WhatsApp à associer.
+4. Le backend vérifie le code, le consomme et rattache l’identité WhatsApp au
+   commerce, avec une entrée d’audit.
+
+Un code inconnu, expiré ou déjà utilisé est refusé sans révéler lequel des trois
+cas s’applique.
+
+Implémentation : `backend/app/services/whatsapp_link_service.py`.
+
+## Hors périmètre du calcul
+
+Le chiffre d’affaires (ventes, y compris à crédit) n’est ni la trésorerie
+encaissée ni le bénéfice. Le résultat comptable, la TVA, les amortissements et la
+paie ne sont pas calculés par le MVP.

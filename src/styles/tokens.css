@@ -1,0 +1,73 @@
+/* ------------------------------------------------------------------
+   BizSense AI — jetons visuels
+   Extraits des références : vert profond, lavande très clair, citron,
+   crème, cartes blanches sans bordure, rayons généreux, typo géométrique.
+   ------------------------------------------------------------------ */
+
+:root {
+  /* Surfaces */
+  --bg: #f4f2fb;
+  --bg-deep: #efecf9;
+  --surface: #ffffff;
+  --surface-soft: #f7f5fc;
+  --surface-sunk: #f2effa;
+  --line: #eae7f3;
+  --line-soft: #f0edf7;
+  --line-strong: #ddd8ec;
+
+  /* Vert de marque */
+  --green-900: #0a352c;
+  --green-800: #0d4a3e;
+  --green-750: #0f5145;
+  --green-700: #14594b;
+  --green-600: #1c6b59;
+  --green-200: #cfe0d3;
+  --green-100: #e6efe2;
+  --green-050: #eef4e9;
+  --green-025: #f2f7ee;
+
+  /* Accents */
+  --lime: #d9f65e;
+  --lime-soft: #e9fba5;
+  --cream: #fbf1dc;
+  --cream-deep: #f6e5c4;
+  --sand: #f5efdd;
+
+  /* Texte */
+  --ink: #102b26;
+  --ink-2: #334c46;
+  --muted: #71827e;
+  --muted-2: #93a19d;
+  --on-dark: #ffffff;
+  --on-dark-muted: #a9c6bd;
+
+  /* États */
+  --danger: #a5472a;
+  --danger-ink: #8c4526;
+  --danger-bg: #fbe7c8;
+  --warn-ink: #8a5a2b;
+  --ok-ink: #17573f;
+  --ok-bg: #e8f1dd;
+
+  /* Rayons */
+  --r-card: 18px;
+  --r-lg: 14px;
+  --r-md: 12px;
+  --r-sm: 10px;
+  --r-pill: 999px;
+
+  /* Ombres discrètes */
+  --shadow-card: 0 1px 2px rgba(16, 43, 38, 0.035);
+  --shadow-pop: 0 18px 40px -24px rgba(16, 43, 38, 0.35), 0 2px 8px rgba(16, 43, 38, 0.06);
+
+  /* Rythme */
+  --gap: 20px;
+  --gap-lg: 24px;
+  --pad-card: 24px;
+  --sidebar-w: 232px;
+  --topbar-h: 72px;
+  --content-max: 1200px;
+
+  /* Typo */
+  --font: 'Plus Jakarta Sans', 'Segoe UI', system-ui, -apple-system, 'Helvetica Neue', Arial, sans-serif;
+}
