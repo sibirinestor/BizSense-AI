@@ -2,6 +2,8 @@ from __future__ import annotations
 
 import httpx
 
+from app.services.ai_gateway import gateway as _ai_gateway
+from app.services.ai_gateway.errors import AIGatewayError
 from app.transcription.base import AudioTranscriptionProvider, TranscriptionError, TranscriptionResult
 
 
@@ -71,14 +73,26 @@ class OpenAITranscriptionProvider(AudioTranscriptionProvider):
         files = {"file": (fname, audio_bytes, normalized_mime or "application/octet-stream")}
         headers = {"Authorization": f"Bearer {self.api_key}"}
         try:
-            async with httpx.AsyncClient(
-                timeout=self.timeout_seconds, transport=self._transport
-            ) as client:
-                resp = await client.post(self.api_url, data=data, files=files, headers=headers)
+            resp = await _ai_gateway.execute_http_call(
+                method="POST",
+                url=self.api_url,
+                headers=headers,
+                data=data,
+                files=files,
+                timeout_seconds=self.timeout_seconds,
+                transport=self._transport,
+                provider=self.name,
+                model=self.model,
+                feature="transcribe_audio",
+                call_type="stt",
+            )
         except httpx.TimeoutException as e:
             raise TranscriptionError("Transcription service timed out") from e
         except httpx.HTTPError as e:
             raise TranscriptionError("Transcription service unavailable") from e
+        except AIGatewayError as e:
+            # C1 : modèle non autorisé ou quota atteint -> aucun appel réseau.
+            raise TranscriptionError("Transcription service not authorized") from e
 
         if resp.status_code >= 400:
             # Do not include response body (may contain sensitive details)

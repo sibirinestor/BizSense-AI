@@ -20,6 +20,14 @@ from app.schemas.financial_analysis import (
     SnapshotTransaction,
     SnapshotTransactionTypeAggregate,
 )
+@pytest.fixture(autouse=True)
+def _allow_analysis_model(monkeypatch):
+    """C1 est testée dans test_ai_gateway ; ici on isole le contrat Rodium."""
+    monkeypatch.setattr(
+        "app.services.ai_gateway.gateway.model_is_allowed", lambda provider, model: True
+    )
+
+
 from app.services.financial_analysis_provider import (
     FinancialAnalysisAuthenticationError,
     FinancialAnalysisConfigurationError,

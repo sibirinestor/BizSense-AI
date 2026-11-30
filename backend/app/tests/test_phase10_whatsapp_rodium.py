@@ -8,6 +8,7 @@ from __future__ import annotations
 import asyncio
 import json
 from datetime import datetime, timedelta, timezone
+from types import SimpleNamespace
 
 import httpx
 import pytest
@@ -20,7 +21,7 @@ from app.ai.message_rewriter import (
 )
 from app.ai.sale_extraction import OpenAISaleExtractionProvider, build_sale_extraction_provider
 from app.api import deps
-from app.api.routes import whatsapp_status
+from app.api.routes import privacy, whatsapp_status
 from app.core.config import Settings
 from app.integrations.whatsapp_cloud import WhatsAppCloudError, WhatsAppCloudProvider
 from app.models.conversation import Message, WebhookEvent
@@ -32,6 +33,7 @@ from app.models.whatsapp_link import WhatsAppLinkCode
 from app.services import message_processor
 from app.services.conversation_service import get_or_create_merchant
 from app.services.financial_analysis_provider import (
+    FinancialAnalysisPaymentRequired,
     FinancialAnalysisRateLimited,
     FinancialAnalysisTimeout,
 )
@@ -157,6 +159,34 @@ def test_privacy_policy_is_public(raw_client):
     assert response.status_code == 200
     assert "Politique de confidentialité" in response.text
     assert "text/html" in response.headers["content-type"]
+
+
+@pytest.mark.parametrize(
+    ("support_phone", "expected"),
+    [
+        ("22890001234", "Assistance humaine : +228 90 00 12 34"),
+        ("22873394050", None),
+    ],
+)
+def test_privacy_policy_keeps_support_distinct_from_bot(
+    raw_client, monkeypatch, support_phone, expected
+):
+    monkeypatch.setattr(
+        privacy,
+        "get_settings",
+        lambda: SimpleNamespace(
+            privacy_contact_email="",
+            support_phone=support_phone,
+            whatsapp_business_phone_number="22873394050",
+            whatsapp_display_phone_number="",
+        ),
+    )
+    text = raw_client.get("/privacy").text
+    assert "Assistant WhatsApp automatisé BizSense AI : +228 73 39 40 50" in text
+    if expected is None:
+        assert "Assistance humaine" not in text
+    else:
+        assert expected in text
 
 
 # --- Usurpation de numéro ---------------------------------------------------
@@ -302,7 +332,18 @@ def _completion(content: str) -> httpx.Response:
     return httpx.Response(200, json={"choices": [{"message": {"content": content}}]})
 
 
-def test_rewriter_calls_rodium_and_returns_grounded_text():
+def test_rewriter_calls_rodium_and_returns_grounded_text(monkeypatch):
+    from types import SimpleNamespace
+    from app.services.ai_gateway import registry as _registry
+
+    monkeypatch.setattr(
+        _registry,
+        "get_settings",
+        lambda: SimpleNamespace(
+            ai_gateway_allowed_models="rodium:google/gemini-3.8-flash",
+            ai_quota_timezone="UTC",
+        ),
+    )
     seen: dict = {}
 
     def handler(request: httpx.Request) -> httpx.Response:
@@ -398,7 +439,7 @@ def test_rodium_powers_transcription_sales_and_rewriting(monkeypatch):
     )
     monkeypatch.setattr(deps, "get_settings", lambda: settings)
     stt = deps.get_transcription_provider()
-    assert (stt.name, stt.model) == ("rodium", "google/gemini-3.8-flash")
+    assert (stt.name, stt.model) == ("rodium", "google/gemini-3.5-transcribe")
     assert stt.api_url == "https://api.rodiumai.io/v1/audio/transcriptions"
     sale = deps.get_sale_extraction_provider()
     assert sale.primary.api_url == "https://api.rodiumai.io/v1/chat/completions"
@@ -435,9 +476,16 @@ class _FakeAnalysis:
         return self.outcome
 
 
-def test_analysis_falls_back_only_when_the_call_was_not_billed():
+def test_analysis_never_falls_back_after_quota_payment_timeout_or_auth_error():
     limited, backup = _FakeAnalysis(FinancialAnalysisRateLimited("429")), _FakeAnalysis("ok")
-    assert asyncio.run(_FallbackFinancialAnalysisProvider([limited, backup]).analyze(None)) == "ok"
+    with pytest.raises(FinancialAnalysisRateLimited):
+        asyncio.run(_FallbackFinancialAnalysisProvider([limited, backup]).analyze(None))
+    assert backup.calls == 0
+
+    paid, backup = _FakeAnalysis(FinancialAnalysisPaymentRequired("402")), _FakeAnalysis("ok")
+    with pytest.raises(FinancialAnalysisPaymentRequired):
+        asyncio.run(_FallbackFinancialAnalysisProvider([paid, backup]).analyze(None))
+    assert backup.calls == 0
 
     slow, backup = _FakeAnalysis(FinancialAnalysisTimeout("slow")), _FakeAnalysis("ok")
     with pytest.raises(FinancialAnalysisTimeout):

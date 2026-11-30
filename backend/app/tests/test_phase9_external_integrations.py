@@ -13,6 +13,14 @@ from app.transcription.base import TranscriptionError
 from app.transcription.openai_whisper import OpenAITranscriptionProvider
 
 
+@pytest.fixture(autouse=True)
+def _allow_transcription_models(monkeypatch):
+    """C1 est testée dans test_ai_gateway ; ici on isole le transport HTTP."""
+    monkeypatch.setattr(
+        "app.services.ai_gateway.gateway.model_is_allowed", lambda provider, model: True
+    )
+
+
 def _provider(handler, *, api_key: str = "test-transcription-key") -> OpenAITranscriptionProvider:
     return OpenAITranscriptionProvider(
         api_key=api_key,
@@ -170,6 +178,7 @@ def _production_settings(**overrides) -> Settings:
         "smtp_host": "smtp.example.com",
         "smtp_from": "BizSense <no-reply@example.com>",
         "privacy_contact_email": "privacy@example.com",
+        "proxy_shared_secret": "proxy-shared-secret-production-123456",
         "whatsapp_provider": "cloud",
         "whatsapp_verify_token": "verify-token-production-1234",
         "whatsapp_app_secret": "0123456789abcdef",
