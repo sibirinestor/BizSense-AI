@@ -39,6 +39,10 @@ backups/
 *.dump
 *.sql.gz
 
+# Artefacts de capture et verrous bureautiques
+e2e/artifacts/
+docs/.~lock.*
+
 # OS / editor
 .idea/
 .DS_Store
