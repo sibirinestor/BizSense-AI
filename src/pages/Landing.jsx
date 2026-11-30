@@ -494,9 +494,6 @@ export default function Landing() {
             </figure>
           </div>
 
-          <p className="lp-hero__caption">
-            Photo d’illustration · Aperçu du produit avec des données de démonstration
-          </p>
         </section>
 
         {/* Bénéfices concrets */}
@@ -586,11 +583,6 @@ export default function Landing() {
               ))}
             </ol>
 
-            <p className="lp-how__note">
-              <Icon name="whatsapp" size={15} />
-              Aucune nouvelle application à installer : vous utilisez le WhatsApp que vous
-              connaissez déjà.
-            </p>
           </div>
         </section>
 
@@ -677,10 +669,6 @@ export default function Landing() {
               </div>
             </div>
 
-            <p className="lp-caption lp-caption--light">
-              Exemples de conversation · montants illustratifs. Chaque opération est confirmée
-              avant d’être enregistrée.
-            </p>
           </div>
         </section>
 
@@ -771,10 +759,6 @@ export default function Landing() {
               </article>
             </div>
 
-            <p className="lp-caption">
-              Aperçus du produit avec des données de démonstration. La liaison entre WhatsApp et
-              le compte Web se fait depuis votre espace, avec un code à usage unique.
-            </p>
           </div>
         </section>
 
@@ -882,11 +866,6 @@ export default function Landing() {
               ))}
             </div>
 
-            <p className="lp-limits">
-              Limites du MVP : pas de bénéfice net certifié, pas de prévision, pas d’import
-              automatique des relevés Flooz et T-Money. Les écarts proposent des causes possibles,
-              jamais une conclusion.
-            </p>
           </div>
         </section>
 
