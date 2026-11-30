@@ -26,16 +26,14 @@ from app.schemas.reconciliation import AccountReconciliation, ReconciliationRepo
 from app.services.completeness_rules import assess_completeness
 from app.services.expected_balance_service import compute_expected_balances
 from app.services.financial_account_service import get_account_balances
+from app.services.financial_calendar import (
+    business_now,
+    business_timezone,
+    end_of_day,
+    start_of_day,
+)
 
 PERIOD_DAYS = 7
-
-
-def _start_of_day(value: date) -> datetime:
-    return datetime.combine(value, time.min, tzinfo=timezone.utc)
-
-
-def _end_of_day(value: date) -> datetime:
-    return datetime.combine(value, time.max, tzinfo=timezone.utc)
 
 
 def build_reconciliation_report(
@@ -49,8 +47,8 @@ def build_reconciliation_report(
     if business is None:
         raise ValueError("Business not found")
 
-    as_of = as_of or datetime.now(timezone.utc)
-    period_end = as_of.date()
+    as_of = as_of or business_now(business)
+    period_end = as_of.astimezone(business_timezone(business)).date()
     period_start = period_end - timedelta(days=PERIOD_DAYS - 1)
 
     accounts = list(
@@ -84,9 +82,9 @@ def build_reconciliation_report(
     for declaration in declarations:
         latest_by_account.setdefault(declaration.account_id, declaration)
 
-    period_start_at = _start_of_day(period_start)
+    period_start_at = start_of_day(period_start, business)
     period_dates = [period_start + timedelta(days=i) for i in range(PERIOD_DAYS)]
-    period_end_at = _end_of_day(period_end)
+    period_end_at = end_of_day(period_end, business)
 
     transactions = list(
         db.execute(

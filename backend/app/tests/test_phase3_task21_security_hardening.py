@@ -71,6 +71,7 @@ def test_production_rejects_missing_or_weak_auth_secret(monkeypatch):
     monkeypatch.setenv("SMTP_HOST", "smtp.example.com")
     monkeypatch.setenv("SMTP_FROM", "BizSense <no-reply@example.com>")
     monkeypatch.setenv("PRIVACY_CONTACT_EMAIL", "privacy@example.com")
+    monkeypatch.setenv("PROXY_SHARED_SECRET", "proxy-shared-secret-production-123456")
     # Un fournisseur WhatsApp réel est obligatoire en production.
     monkeypatch.setenv("WHATSAPP_PROVIDER", "cloud")
     monkeypatch.setenv("WHATSAPP_VERIFY_TOKEN", "verify-token-production-1234")

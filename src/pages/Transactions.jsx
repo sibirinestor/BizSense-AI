@@ -7,6 +7,7 @@ import { useRouter } from '../lib/router.jsx'
 import { useMediaQuery } from '../lib/useMediaQuery.js'
 import { useStore, weekStats } from '../lib/store.jsx'
 import { STATUS_LABELS } from '../lib/adapters.js'
+import { MOBILE_MONEY_SHORT } from '../lib/mobileMoney.js'
 import {
   METHOD_LABELS,
   TYPE_LABELS,
@@ -43,6 +44,7 @@ const TYPE_BADGE = {
   expense: 'badge--neutral',
   repayment: 'badge--outline',
   credit: 'badge--neutral',
+  withdrawal: 'badge--neutral',
   transfer: 'badge--neutral',
   adjustment: 'badge--neutral',
 }
@@ -129,7 +131,7 @@ export default function Transactions() {
       t.description,
       TYPE_LABELS[t.type] || t.type,
       METHOD_LABELS[t.method] || 'Non précisé',
-      t.type === 'expense' ? -t.amount : t.amount,
+      t.type === 'expense' || t.type === 'withdrawal' ? -t.amount : t.amount,
       STATUS_LABELS[t.status] || t.status,
     ])
     const csv = [header, ...lines]
@@ -230,9 +232,9 @@ export default function Transactions() {
             >
               <option value="all">Tous les moyens</option>
               <option value="cash">Espèces</option>
-              <option value="momo">Mobile Money</option>
-              {!isLive && <option value="tmoney">TMoney</option>}
-              {!isLive && <option value="flooz">Flooz</option>}
+              <option value="momo">{MOBILE_MONEY_SHORT}</option>
+              {!isLive && <option value="tmoney">T-Money / Mixx by Yas</option>}
+              {!isLive && <option value="flooz">Flooz (Moov Money)</option>}
             </select>
             <button
               type="button"
@@ -336,7 +338,9 @@ export default function Transactions() {
                         </td>
                         <td className="muted">{METHOD_LABELS[tx.method] || 'Non précisé'}</td>
                         <td className="cell-num">
-                          {tx.type === 'expense' ? formatSigned(-tx.amount) : formatSigned(tx.amount)}
+                          {tx.type === 'expense' || tx.type === 'withdrawal'
+                            ? formatSigned(-tx.amount)
+                            : formatSigned(tx.amount)}
                         </td>
                         <td>
                           <span className="row" style={{ gap: 7, fontSize: 12 }}>
@@ -420,7 +424,9 @@ function MobileList({ rows, isLive, onCorrect }) {
               </div>
               <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: 4 }}>
                 <span className="tx-row__amount num">
-                  {tx.type === 'expense' ? formatSigned(-tx.amount) : formatSigned(tx.amount)}
+                  {tx.type === 'expense' || tx.type === 'withdrawal'
+                    ? formatSigned(-tx.amount)
+                    : formatSigned(tx.amount)}
                 </span>
                 {canCorrect(tx, isLive) && (
                   <button type="button" className="btn--link" onClick={() => onCorrect(tx.id)}>

@@ -3,16 +3,22 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.api.deps import get_current_verified_user, get_db, require_permission
+from app.api.pagination import page_limit, page_offset
 from app.core.rbac import Permission
-from app.models.finance import Transaction
+from app.models.finance import Transaction, TransactionCorrection
 from app.models.merchant import User
 from app.schemas.transaction import (
     TransactionCancellation,
     TransactionCorrection,
+    TransactionCorrectionRead,
     TransactionCreate,
     TransactionRead,
 )
-from app.services.authorization_service import get_user_business_ids, require_business_access, require_resource_business_access
+from app.services.authorization_service import (
+    require_resource_business_access,
+    resolve_business_id,
+    scope_to_authorized_businesses,
+)
 from app.services.transaction_service import (
     TransactionServiceError,
     cancel_transaction,
@@ -21,16 +27,6 @@ from app.services.transaction_service import (
 )
 
 router = APIRouter(prefix="/api/transactions", tags=["transactions"])
-
-
-def _resolve_business_id(db: Session, current_user: User, business_id: str | None) -> str:
-    if business_id:
-        require_business_access(db, current_user, business_id)
-        return business_id
-    business_ids = get_user_business_ids(db, current_user)
-    if not business_ids:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Business not found")
-    return business_ids[0]
 
 
 @router.post("", response_model=TransactionRead, status_code=status.HTTP_201_CREATED)
@@ -45,7 +41,7 @@ def create_transaction_endpoint(
     db: Session = Depends(get_db),
     current_user: User = Depends(require_permission(Permission.FINANCE_WRITE)),
 ) -> TransactionRead:
-    resolved_business_id = _resolve_business_id(db, current_user, business_id)
+    resolved_business_id = resolve_business_id(db, current_user, business_id)
     try:
         tx, created = create_manual_transaction(
             db,
@@ -71,19 +67,21 @@ def create_transaction_endpoint(
 @router.get("", response_model=list[TransactionRead])
 def list_transactions(
     business_id: str | None = None,
+    limit: int = Depends(page_limit),
+    offset: int = Depends(page_offset),
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_verified_user),
 ) -> list[TransactionRead]:
-    stmt = select(Transaction).order_by(Transaction.created_at.desc())
-    if business_id:
-        require_business_access(db, current_user, business_id)
-        stmt = stmt.where(Transaction.business_id == business_id)
-    else:
-        business_ids = get_user_business_ids(db, current_user)
-        if not business_ids:
-            return []
-        stmt = stmt.where(Transaction.business_id.in_(business_ids))
-    txs = db.execute(stmt).scalars().all()
+    stmt = scope_to_authorized_businesses(
+        select(Transaction).order_by(Transaction.created_at.desc()),
+        model=Transaction,
+        db=db,
+        user=current_user,
+        business_id=business_id,
+    )
+    if stmt is None:
+        return []
+    txs = db.execute(stmt.offset(offset).limit(limit)).scalars().all()
     return [TransactionRead.model_validate(tx) for tx in txs]
 
 
@@ -127,7 +125,7 @@ def cancel_transaction_endpoint(
         raise HTTPException(status_code=404, detail="Transaction not found")
     require_resource_business_access(db, current_user, tx.business_id)
     try:
-        cancel_transaction(
+        reversal = cancel_transaction(
             db, transaction=tx, payload=payload, actor=current_user, request=request
         )
     except TransactionServiceError as exc:
@@ -137,8 +135,26 @@ def cancel_transaction_endpoint(
         db.rollback()
         raise
     db.commit()
-    db.refresh(tx)
-    return TransactionRead.model_validate(tx)
+    db.refresh(reversal)
+    return TransactionRead.model_validate(reversal)
+
+
+@router.get("/{transaction_id}/corrections", response_model=list[TransactionCorrectionRead])
+def list_transaction_corrections(
+    transaction_id: str,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_verified_user),
+) -> list[TransactionCorrectionRead]:
+    tx = db.get(Transaction, transaction_id)
+    if tx is None:
+        raise HTTPException(status_code=404, detail="Transaction not found")
+    require_resource_business_access(db, current_user, tx.business_id)
+    rows = db.execute(
+        select(TransactionCorrection)
+        .where(TransactionCorrection.transaction_id == transaction_id)
+        .order_by(TransactionCorrection.corrected_at.asc())
+    ).scalars().all()
+    return [TransactionCorrectionRead.model_validate(row) for row in rows]
 
 
 @router.get("/{transaction_id}", response_model=TransactionRead)

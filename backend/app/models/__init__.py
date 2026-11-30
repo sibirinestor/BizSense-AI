@@ -1,12 +1,19 @@
 from app.models.accounting import AccountBalanceDeclaration, DailyAccountClose
 from app.models.admin import PlatformSetting, RolePermissionOverride
 from app.models.ai_analysis import AIFinancialAnalysis
+from app.models.ai_usage import AIQuota, AIPrice, AIUsageRecord
 from app.models.audit import AuditLog
 from app.models.catalog import Category, Product
 from app.models.identity_verification import PhoneVerificationCode
 from app.models.sales import Sale, SaleLine
 from app.models.conversation import Conversation, Message, WebhookEvent
-from app.models.finance import Customer, CustomerReceivable, PendingConfirmation, Transaction
+from app.models.finance import (
+    Customer,
+    CustomerReceivable,
+    PendingConfirmation,
+    Transaction,
+    TransactionCorrection,
+)
 from app.models.merchant import (
     Business,
     FinancialAccount,
@@ -16,9 +23,16 @@ from app.models.merchant import (
     WhatsAppLinkCode,
 )
 from app.models.onboarding import WhatsAppAccessLink, WhatsAppOnboardingSession
+from app.models.rate_limit import RateLimitCounter
+from app.models.support import SupportTicket, SupportTicketComment
+from app.models.stock import StockMovement
+from app.models.suppliers import Supplier, SupplierDebt, SupplierDebtPayment
 
 __all__ = [
     "AIFinancialAnalysis",
+    "AIQuota",
+    "AIPrice",
+    "AIUsageRecord",
     "AccountBalanceDeclaration",
     "AuditLog",
     "Business",
@@ -38,10 +52,17 @@ __all__ = [
     "Sale",
     "SaleLine",
     "Transaction",
+    "TransactionCorrection",
     "User",
     "WebhookEvent",
     "WhatsAppAccessLink",
     "WhatsAppIdentity",
     "WhatsAppLinkCode",
     "WhatsAppOnboardingSession",
+    "StockMovement",
+    "Supplier",
+    "SupplierDebt",
+    "SupplierDebtPayment",
+    "SupportTicketComment",
+    "RateLimitCounter",
 ]

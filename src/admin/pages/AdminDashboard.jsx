@@ -67,12 +67,15 @@ export default function AdminDashboard() {
 
   const typeRows = useMemo(() => {
     if (!series?.transactions_by_type?.length) return []
-    const seen = new Map()
-    for (const row of series.transactions_by_type) seen.set(row.type, row.count)
-    return [...seen.entries()]
-      .sort((a, b) => b[1] - a[1])
+    // Le backend normalise déjà les lignes en { name, value, label }.
+    return [...series.transactions_by_type]
+      .sort((a, b) => (b.value || 0) - (a.value || 0))
       .slice(0, 5)
-      .map(([type, value]) => ({ name: type, value, label: TRANSACTION_TYPE_LABELS[type] || type }))
+      .map((row) => ({
+        name: row.name,
+        value: row.value,
+        label: row.label || TRANSACTION_TYPE_LABELS[row.name] || row.name,
+      }))
   }, [series?.transactions_by_type])
 
   const channelRows = useMemo(() => {

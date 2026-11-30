@@ -8,7 +8,10 @@ from app.api.deps import get_current_verified_user, get_db
 from app.models.finance import PendingConfirmation
 from app.models.merchant import User
 from app.schemas.transaction import PendingConfirmationRead
-from app.services.authorization_service import get_user_business_ids, require_business_access, require_resource_business_access
+from app.services.authorization_service import (
+    require_resource_business_access,
+    scope_to_authorized_businesses,
+)
 
 router = APIRouter(prefix="/api/pending-confirmations", tags=["pending-confirmations"])
 
@@ -37,15 +40,15 @@ def list_pending_confirmations(
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_verified_user),
 ) -> list[PendingConfirmationRead]:
-    stmt = select(PendingConfirmation).order_by(PendingConfirmation.created_at.desc())
-    if business_id:
-        require_business_access(db, current_user, business_id)
-        stmt = stmt.where(PendingConfirmation.business_id == business_id)
-    else:
-        business_ids = get_user_business_ids(db, current_user)
-        if not business_ids:
-            return []
-        stmt = stmt.where(PendingConfirmation.business_id.in_(business_ids))
+    stmt = scope_to_authorized_businesses(
+        select(PendingConfirmation).order_by(PendingConfirmation.created_at.desc()),
+        model=PendingConfirmation,
+        db=db,
+        user=current_user,
+        business_id=business_id,
+    )
+    if stmt is None:
+        return []
     if conversation_id:
         stmt = stmt.where(PendingConfirmation.conversation_id == conversation_id)
     if status:

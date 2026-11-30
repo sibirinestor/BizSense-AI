@@ -13,6 +13,7 @@ import {
   statsForRange,
   weekBounds,
 } from '../metrics.js'
+import { adaptTransaction } from '../adapters.js'
 
 const TX = [
   { id: '1', date: '2026-11-23', type: 'sale', amount: 12000, category: 'Ventes' },
@@ -41,6 +42,105 @@ test('monthBounds couvre le mois calendaire', () => {
     start: '2026-11-01',
     end: '2026-11-30',
   })
+})
+
+test('les opérations non confirmées sont exclues des indicateurs', () => {
+  const rows = [
+    { date: '2026-11-23', type: 'sale', amount: 10000, status: 'recorded' },
+    { date: '2026-11-23', type: 'sale', amount: 5000, status: 'pending' },
+    { date: '2026-11-23', type: 'sale', amount: 7000, status: 'cancelled' },
+    { date: '2026-11-23', type: 'sale', amount: 3000, status: 'corrected' },
+    { date: '2026-11-23', type: 'sale', amount: 2000 },
+  ]
+  const stats = statsForRange(rows, '2026-11-23', '2026-11-29')
+  assert.equal(stats.cashSales, 15000)
+  assert.equal(stats.count, 3)
+  assert.equal(stats.salesCount, 3)
+})
+
+test('les types financiers backend restent distingués après adaptation', () => {
+  const backend = [
+    {
+      id: 'a',
+      type: 'expense',
+      amount: 1000,
+      currency: 'XOF',
+      occurred_at: '2026-11-23T10:00:00Z',
+      status: 'confirmed',
+    },
+    {
+      id: 'b',
+      type: 'personal_withdrawal',
+      amount: 2000,
+      currency: 'XOF',
+      occurred_at: '2026-11-23T11:00:00Z',
+      status: 'confirmed',
+    },
+    {
+      id: 'c',
+      type: 'stock_purchase',
+      amount: 3000,
+      currency: 'XOF',
+      occurred_at: '2026-11-23T12:00:00Z',
+      status: 'confirmed',
+    },
+    {
+      id: 'd',
+      type: 'supplier_payment',
+      amount: 4000,
+      currency: 'XOF',
+      occurred_at: '2026-11-23T13:00:00Z',
+      status: 'confirmed',
+    },
+    {
+      id: 'e',
+      type: 'credit_sale',
+      amount: 5000,
+      currency: 'XOF',
+      occurred_at: '2026-11-23T14:00:00Z',
+      status: 'confirmed',
+    },
+  ]
+  const adapted = backend.map(adaptTransaction)
+  assert.deepEqual(
+    adapted.map((tx) => tx.financialType),
+    ['expense', 'personal_withdrawal', 'stock_purchase', 'supplier_payment', 'credit_sale'],
+  )
+
+  const stats = statsForRange(adapted, '2026-11-23', '2026-11-29')
+  assert.equal(stats.expenses, 1000)
+  assert.equal(stats.personalWithdrawals, 2000)
+  assert.equal(stats.stockPurchases, 3000)
+  assert.equal(stats.supplierPayments, 4000)
+  assert.equal(stats.totalOutflows, 10000)
+  assert.equal(stats.creditSales, 5000)
+  assert.equal(stats.moneyIn, 0)
+})
+
+test('apport propriétaire et reversal restent cohérents dans les indicateurs', () => {
+  const base = {
+    currency: 'XOF',
+    occurred_at: '2026-11-23T10:00:00Z',
+    status: 'confirmed',
+  }
+  const rows = [
+    adaptTransaction({ ...base, id: 'c', type: 'owner_contribution', amount: 10000 }),
+    adaptTransaction({ ...base, id: 's', type: 'cash_sale', amount: 3000 }),
+    adaptTransaction({
+      ...base,
+      id: 'r',
+      type: 'cash_sale',
+      amount: 3000,
+      reversal_of_id: 's',
+    }),
+  ]
+  const stats = statsForRange(rows, '2026-11-23', '2026-11-29')
+  assert.equal(stats.ownerContributions, 10000)
+  assert.equal(stats.sales, 0)
+  assert.equal(stats.cashSales, 0)
+  // Un apport n'est pas un encaissement commercial : moneyIn reste nul.
+  assert.equal(stats.moneyIn, 0)
+  assert.equal(rows[2].reversalOfId, 's')
 })
 
 test('les ventes à crédit comptent comme ventes mais pas comme encaissements', () => {

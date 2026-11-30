@@ -45,6 +45,7 @@ class ActivityTotals:
     stock_purchase_total: int = 0
     supplier_payment_total: int = 0
     personal_withdrawal_total: int = 0
+    owner_contribution_total: int = 0
     internal_transfer_total: int = 0
     inflow_total: int = 0
     outflow_total: int = 0
@@ -74,7 +75,10 @@ def aggregate_activity(transactions: list[Transaction]) -> ActivityTotals:
     totals = ActivityTotals()
     for tx in transactions:
         tx_type = TransactionType(tx.type)
-        amount = int(tx.amount)
+        # Un reversal conserve le type de l'opération d'origine mais inverse
+        # ses effets ; il ne crée pas une nouvelle activité commerciale.
+        sign = -1 if tx.reversal_of_id else 1
+        amount = sign * int(tx.amount)
         totals.transaction_count += 1
         if tx_type == TransactionType.CASH_SALE:
             totals.cash_sales_total += amount
@@ -102,6 +106,9 @@ def aggregate_activity(transactions: list[Transaction]) -> ActivityTotals:
         elif tx_type == TransactionType.PERSONAL_WITHDRAWAL:
             totals.personal_withdrawal_total += amount
             totals.outflow_total += amount
+        elif tx_type == TransactionType.OWNER_CONTRIBUTION:
+            totals.owner_contribution_total += amount
+            totals.inflow_total += amount
         elif tx_type == TransactionType.INTERNAL_TRANSFER:
             totals.internal_transfer_total += amount
             totals.inflow_total += amount

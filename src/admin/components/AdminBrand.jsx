@@ -1,18 +1,14 @@
 export function AdminBrand({ tone = 'dark', compact = false }) {
+  const asset = tone === 'light'
+    ? 'bizsense-logo-horizontal-blanc.svg'
+    : 'bizsense-logo-horizontal.svg'
+
   return (
     <span
       className={`admin-brand admin-brand--${tone}${compact ? ' admin-brand--compact' : ''}`}
       aria-label="BizSense AI, administration"
     >
-      <span className="admin-brand__mark" aria-hidden="true">
-        b.
-      </span>
-      <span className="admin-brand__word" aria-hidden="true">
-        bizsense
-      </span>
-      <span className="admin-brand__ai" aria-hidden="true">
-        AI
-      </span>
+      <img className="admin-brand__logo" src={`/brand/${asset}`} alt="BizSense AI" />
       <span className="admin-brand__divider" aria-hidden="true" />
       <span className="admin-brand__scope" aria-hidden="true">
         Admin

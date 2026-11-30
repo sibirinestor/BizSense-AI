@@ -24,6 +24,7 @@ class OperationImpact:
     professional_expense_delta: int = 0
     stock_purchase_delta: int = 0
     personal_withdrawal_delta: int = 0
+    owner_contribution_delta: int = 0
     consolidated_treasury_delta: int = 0
     creates_sale: bool = False
     creates_encaissement: bool = False
@@ -129,6 +130,18 @@ def evaluate_operation(op: TransactionOperationDraft) -> OperationImpact:
         impact.affects_consolidated_treasury = True
         # Not a professional expense.
 
+    elif op.transaction_type == TransactionType.OWNER_CONTRIBUTION:
+        # Apport du propriétaire : entrée de trésorerie, mais jamais une vente
+        # ni un revenu commercial.
+        cash_delta, momo_delta = _payment_delta(amount, pm)
+        impact.cash_delta = cash_delta
+        impact.mobile_money_delta = momo_delta
+        impact.owner_contribution_delta = amount
+        impact.consolidated_treasury_delta = cash_delta + momo_delta
+        impact.creates_sale = False
+        impact.creates_encaissement = False
+        impact.affects_consolidated_treasury = True
+
     elif op.transaction_type == TransactionType.INTERNAL_TRANSFER:
         # Directional transfer must be represented in description/source/destination.
         # Default to cash -> mobile money only when explicitly indicated by extraction.
@@ -178,6 +191,7 @@ def validate_operations(operations: list[TransactionOperationDraft]) -> Financia
             TransactionType.SUPPLIER_PAYMENT,
             TransactionType.CUSTOMER_REPAYMENT,
             TransactionType.PERSONAL_WITHDRAWAL,
+            TransactionType.OWNER_CONTRIBUTION,
         }:
             if op.payment_method == PaymentMethod.UNKNOWN:
                 # Credit sale is excluded; others need payment method for treasury impact.

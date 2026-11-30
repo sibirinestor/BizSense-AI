@@ -29,28 +29,20 @@
   padding: 0 4px;
 }
 
-.brand__mark {
-  font-size: 26px;
-  font-weight: 800;
-  letter-spacing: -0.055em;
-  color: var(--green-800);
-  line-height: 1;
+.brand--logo {
+  align-items: center;
+  gap: 0;
 }
 
-.brand__word {
-  font-size: 21px;
-  font-weight: 800;
-  letter-spacing: -0.035em;
-  color: var(--green-800);
-  line-height: 1;
+.brand--logo img {
+  display: block;
+  width: auto;
+  height: 42px;
+  max-width: 100%;
 }
 
-.brand__ai {
-  font-size: 9px;
-  font-weight: 700;
-  letter-spacing: 0.06em;
-  color: var(--green-800);
-  margin-top: 1px;
+.brand--logo.brand--compact img {
+  height: 32px;
 }
 
 .brand__tag {
@@ -504,11 +496,8 @@
     z-index: 30;
   }
 
-  .mobile-top .brand__mark {
-    font-size: 22px;
-  }
-  .mobile-top .brand__word {
-    font-size: 19px;
+  .mobile-top .brand--logo img {
+    height: 30px;
   }
 
   .mobile-top__right {

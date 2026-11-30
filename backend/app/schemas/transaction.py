@@ -89,6 +89,7 @@ MANUAL_TRANSACTION_TYPES = frozenset(
         TransactionType.SUPPLIER_PAYMENT,
         TransactionType.PERSONAL_WITHDRAWAL,
         TransactionType.INTERNAL_TRANSFER,
+        TransactionType.OWNER_CONTRIBUTION,
     }
 )
 
@@ -162,8 +163,8 @@ class TransactionCorrection(StrictSchema):
 class TransactionCancellation(StrictSchema):
     """Annulation traçable d'une opération confirmée isolée.
 
-    La raison est obligatoire. L'écriture d'origine est conservée avec le statut
-    ``cancelled`` et ses effets sur les comptes sont exactement inversés.
+    La raison est obligatoire. L'écriture d'origine reste confirmée et une
+    écriture de reversal liée inverse exactement ses effets sur les comptes.
     """
 
     reason: str = Field(..., min_length=3, max_length=500)
@@ -177,6 +178,7 @@ class TransactionRead(StrictSchema):
     customer_id: str | None = None
     related_receivable_id: str | None = None
     sale_id: str | None = None
+    reversal_of_id: str | None = None
     type: TransactionType
     status: TransactionStatus
     amount: int
@@ -189,6 +191,18 @@ class TransactionRead(StrictSchema):
     idempotency_key: str | None = None
     created_at: datetime
     updated_at: datetime
+
+    model_config = ConfigDict(from_attributes=True, extra="forbid")
+
+
+class TransactionCorrectionRead(StrictSchema):
+    id: str
+    transaction_id: str
+    reason: str
+    before_json: str
+    after_json: str
+    corrected_at: datetime
+    actor_user_id: str | None = None
 
     model_config = ConfigDict(from_attributes=True, extra="forbid")
 

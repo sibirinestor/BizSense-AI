@@ -9,13 +9,19 @@ from app.ai.sale_extraction import (
     SimulatedSaleExtractionProvider,
     build_sale_extraction_provider,
 )
-from app.core.config import get_settings
+from app.core.config import PRODUCTION_ENVS, get_settings
 from app.core.rbac import Permission, has_permission
 from app.core.security import (
     AuthError,
     decode_access_token,
     decode_admin_access_token,
     password_fingerprint,
+)
+from app.core.session_cookies import (
+    ADMIN_SESSION_COOKIE,
+    SESSION_COOKIE,
+    SAFE_METHODS,
+    csrf_is_valid,
 )
 from app.db.session import SessionLocal
 from app.integrations.whatsapp_cloud import WhatsAppCloudProvider
@@ -25,6 +31,10 @@ from app.models.enums import UserRole
 from app.models.merchant import User
 from app.services.admin_permission_service import has_admin_permission
 from app.services.audit_service import record_audit
+from app.services.ai_gateway.contracts import FEATURE_TRANSCRIBE_AUDIO
+from app.services.ai_gateway.gateway import feature_timeout
+from app.services.financial_analysis_provider import FinancialAnalysisProvider
+from app.services.financial_analysis_provider_factory import build_financial_analysis_provider
 from app.services.phone_verification_service import has_proven_phone
 from app.transcription.base import AudioTranscriptionProvider
 from app.transcription.openai_whisper import OpenAITranscriptionProvider
@@ -45,8 +55,33 @@ def get_db() -> Generator[Session, None, None]:
         db.close()
 
 
+def _build_cloud_messaging_provider(settings) -> MessagingProvider:
+    if not settings.whatsapp_access_token or not settings.whatsapp_phone_number_id:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="WhatsApp delivery is not configured.",
+        )
+    return WhatsAppCloudProvider(
+        access_token=settings.whatsapp_access_token,
+        phone_number_id=settings.whatsapp_phone_number_id,
+        api_version=settings.whatsapp_api_version,
+        base_url=settings.whatsapp_graph_base_url,
+        timeout_seconds=float(settings.whatsapp_timeout_seconds),
+        max_attempts=int(getattr(settings, "whatsapp_max_attempts", 3)),
+        retry_backoff_seconds=float(
+            getattr(settings, "whatsapp_retry_backoff_seconds", 0.5)
+        ),
+        retry_max_backoff_seconds=float(
+            getattr(settings, "whatsapp_retry_max_backoff_seconds", 4.0)
+        ),
+    )
+
+
 def get_messaging_provider() -> MessagingProvider:
-    # Phase 1: simulated provider by default. Phase 5 will select by config.
+    """Canal conversationnel : Cloud API dès que la configuration est active."""
+    settings = get_settings()
+    if (settings.whatsapp_provider or "").strip().lower() in {"cloud", "meta"}:
+        return _build_cloud_messaging_provider(settings)
     return _simulated_provider
 
 
@@ -57,32 +92,46 @@ def get_phone_verification_provider() -> MessagingProvider:
     """
     settings = get_settings()
     if (settings.whatsapp_provider or "").strip().lower() in {"cloud", "meta"}:
-        if not settings.whatsapp_access_token or not settings.whatsapp_phone_number_id:
-            raise HTTPException(
-                status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-                detail="WhatsApp delivery is not configured.",
-            )
-        return WhatsAppCloudProvider(
-            access_token=settings.whatsapp_access_token,
-            phone_number_id=settings.whatsapp_phone_number_id,
-            api_version=settings.whatsapp_api_version,
-            base_url=settings.whatsapp_graph_base_url,
-            timeout_seconds=float(settings.whatsapp_timeout_seconds),
-        )
+        return _build_cloud_messaging_provider(settings)
     return _simulated_provider
 
 
+def get_financial_analysis_provider() -> FinancialAnalysisProvider | None:
+    """Provider d'analyse injecté dans le pipeline conversationnel."""
+    settings = get_settings()
+    if (settings.financial_analysis_provider or "none").strip().lower() in {"", "none"}:
+        return None
+    return build_financial_analysis_provider(settings)
+
+
+def _cookie_authenticated_request(request: Request, *, admin: bool) -> bool:
+    """Vérifie la protection CSRF uniquement pour une session par cookie."""
+    if request.method in SAFE_METHODS:
+        return True
+    if not csrf_is_valid(request, admin=admin):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="CSRF token missing or invalid",
+        )
+    return True
+
+
 def get_current_user(
+    request: Request,
     credentials: HTTPAuthorizationCredentials | None = Depends(_bearer_scheme),
     db: Session = Depends(get_db),
 ) -> User:
-    if credentials is None or not credentials.credentials:
+    cookie_token = request.cookies.get(SESSION_COOKIE)
+    token = credentials.credentials if credentials and credentials.credentials else cookie_token
+    used_cookie = not (credentials and credentials.credentials) and bool(cookie_token)
+    if not token:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Not authenticated",
             headers={"WWW-Authenticate": "Bearer"},
         )
-    token = credentials.credentials
+    if used_cookie:
+        _cookie_authenticated_request(request, admin=False)
     try:
         payload = decode_access_token(token)
     except AuthError as exc:
@@ -143,18 +192,24 @@ def get_current_verified_user(current_user: User = Depends(get_current_active_us
 
 
 def get_current_admin_user(
+    request: Request,
     credentials: HTTPAuthorizationCredentials | None = Depends(_bearer_scheme),
     db: Session = Depends(get_db),
 ) -> User:
-    """Authentifie exclusivement un token `admin_access` de la plateforme."""
-    if credentials is None or not credentials.credentials:
+    """Authentifie un token `admin_access` ou le cookie de session admin."""
+    cookie_token = request.cookies.get(ADMIN_SESSION_COOKIE)
+    token = credentials.credentials if credentials and credentials.credentials else cookie_token
+    used_cookie = not (credentials and credentials.credentials) and bool(cookie_token)
+    if not token:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Not authenticated",
             headers={"WWW-Authenticate": "Bearer"},
         )
+    if used_cookie:
+        _cookie_authenticated_request(request, admin=True)
     try:
-        payload = decode_admin_access_token(credentials.credentials)
+        payload = decode_admin_access_token(token)
     except AuthError as exc:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
@@ -178,6 +233,18 @@ def get_current_admin_user(
         )
     if not user.is_active:
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Inactive user")
+    settings = get_settings()
+    if (
+        (settings.app_env or "").strip().lower() in PRODUCTION_ENVS
+        and bool(getattr(settings, "admin_mfa_required_in_production", True))
+        and not getattr(user, "mfa_enabled", False)
+    ):
+        # Une session antérieure à l'application de la politique ne doit pas
+        # contourner l'obligation MFA : elle est refusée jusqu'à l'enrôlement.
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Administrative MFA enrollment required",
+        )
     if payload["ver"] != user.admin_token_version:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
@@ -275,6 +342,12 @@ def get_transcription_provider() -> AudioTranscriptionProvider | None:
         return None
     if provider == "simulated":
         return _simulated_transcription_provider
+    configured_timeout = getattr(settings, "transcription_timeout_seconds", None)
+    transcription_timeout = float(
+        configured_timeout
+        if configured_timeout is not None
+        else feature_timeout(FEATURE_TRANSCRIBE_AUDIO)
+    )
     if provider == "rodium":
         rodium_key = (settings.rodium_api_key or "").strip()
         if not rodium_key:
@@ -282,7 +355,9 @@ def get_transcription_provider() -> AudioTranscriptionProvider | None:
         return OpenAITranscriptionProvider(
             api_key=rodium_key,
             api_url=f"{settings.rodium_api_url.rstrip('/')}/audio/transcriptions",
-            model=settings.rodium_fast_model,
+            model=(getattr(settings, "rodium_stt_model", "") or "").strip()
+            or settings.rodium_fast_model,
+            timeout_seconds=transcription_timeout,
             name="rodium",
         )
     if provider == "openai":
@@ -297,5 +372,6 @@ def get_transcription_provider() -> AudioTranscriptionProvider | None:
             api_key=api_key,
             api_url=settings.transcription_api_url,
             model=settings.transcription_model,
+            timeout_seconds=transcription_timeout,
         )
     return None

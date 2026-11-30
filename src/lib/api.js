@@ -1,4 +1,9 @@
-import { createApiClient, createTokenStore, resolveBaseUrl } from './apiClient.js'
+import {
+  createApiClient,
+  createTokenStore,
+  hasSessionCookie,
+  resolveBaseUrl,
+} from './apiClient.js'
 
 const API_BASE = resolveBaseUrl(
   typeof import.meta !== 'undefined' && import.meta.env
@@ -6,7 +11,11 @@ const API_BASE = resolveBaseUrl(
     : undefined,
   typeof window !== 'undefined' ? window.location.hostname : undefined,
 )
-const tokenStore = createTokenStore()
+const browserCookieAuth = typeof document !== 'undefined'
+// En navigateur, la session vit exclusivement dans un cookie HttpOnly. Le
+// stockage de jeton n'est conservé que pour les contextes non navigables
+// (outils/API), afin de ne jamais réintroduire de jeton lisible par JavaScript.
+const tokenStore = createTokenStore(browserCookieAuth ? null : undefined)
 
 let unauthorizedHandler = null
 
@@ -26,9 +35,14 @@ export function clearToken() {
   tokenStore.clear()
 }
 
+export function hasSession() {
+  return browserCookieAuth ? hasSessionCookie() : Boolean(readToken())
+}
+
 export const api = createApiClient({
   baseUrl: API_BASE,
   getToken: readToken,
+  cookieAuth: browserCookieAuth,
   onUnauthorized: () => {
     if (unauthorizedHandler) unauthorizedHandler()
   },
@@ -143,6 +157,13 @@ export const receivablesApi = {
 
 export const customersApi = {
   list: (businessId) => api.get(`/api/customers${scope(businessId)}`),
+  // Recherche serveur : les listes sont paginées, chercher un client dans la
+  // seule première page recréerait un doublon au-delà de 200 clients.
+  search: (businessId, name) => {
+    const params = new URLSearchParams({ search: name || '', limit: '20' })
+    if (businessId) params.set('business_id', businessId)
+    return api.get(`/api/customers?${params.toString()}`)
+  },
   create: (businessId, payload) => api.post(`/api/customers${scope(businessId)}`, payload),
 }
 

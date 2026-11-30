@@ -6,28 +6,60 @@
 
 const DAY_MS = 86400000
 
+// Statuts du ledger : `confirmed` (-> `recorded`) et `corrected` restent dans
+// les indicateurs ; `pending_confirmation` et `cancelled` en sont exclus.
+// Les données de démonstration n'ont pas de statut : elles restent comptées.
+const LEDGER_STATUSES = new Set(['recorded', 'corrected'])
+
+function inLedger(tx) {
+  return tx.status === undefined || LEDGER_STATUSES.has(tx.status)
+}
+
+// Correspondance des types backend vers les catégories utilisées par les vues.
+// Les retraits personnels et les achats de stock ne sont pas des dépenses courantes.
+const FINANCIAL_CATEGORY = {
+  cash_sale: 'sale',
+  mobile_money_sale: 'sale',
+  credit_sale: 'credit',
+  customer_repayment: 'repayment',
+  expense: 'expense',
+  stock_purchase: 'stock_purchase',
+  supplier_payment: 'supplier_payment',
+  personal_withdrawal: 'personal_withdrawal',
+  withdrawal: 'personal_withdrawal',
+  internal_transfer: 'transfer',
+  owner_contribution: 'owner_contribution',
+}
+
+function categoryOf(tx) {
+  const raw = tx.financialType || tx.type
+  return FINANCIAL_CATEGORY[raw] || raw
+}
+
+// Les dates financières sont exprimées dans le fuseau métier Africa/Lome
+// (UTC+0 toute l'année). On utilise donc explicitement UTC plutôt que le fuseau
+// du navigateur, afin que tous les écrans partagent les mêmes bornes.
 export function isoDate(date) {
-  const d = new Date(date.getFullYear(), date.getMonth(), date.getDate())
-  const month = String(d.getMonth() + 1).padStart(2, '0')
-  const day = String(d.getDate()).padStart(2, '0')
-  return `${d.getFullYear()}-${month}-${day}`
+  const month = String(date.getUTCMonth() + 1).padStart(2, '0')
+  const day = String(date.getUTCDate()).padStart(2, '0')
+  return `${date.getUTCFullYear()}-${month}-${day}`
 }
 
 export function parseIso(iso) {
   const [y, m, d] = String(iso).split('-').map(Number)
-  return new Date(y, (m || 1) - 1, d || 1)
+  return new Date(Date.UTC(y, (m || 1) - 1, d || 1))
 }
 
 export function addDays(iso, days) {
   const d = parseIso(iso)
-  d.setDate(d.getDate() + days)
+  d.setUTCDate(d.getUTCDate() + days)
   return isoDate(d)
 }
 
 /** Semaine lundi → dimanche contenant `date`. */
 export function weekBounds(date = new Date()) {
-  const d = new Date(date.getFullYear(), date.getMonth(), date.getDate())
-  const offset = (d.getDay() + 6) % 7
+  const d = new Date(Date.UTC(date.getFullYear(), date.getMonth(), date.getDate()))
+  const offset = (d.getUTCDay() + 6) % 7
   const start = new Date(d.getTime() - offset * DAY_MS)
   const end = new Date(start.getTime() + 6 * DAY_MS)
   return { start: isoDate(start), end: isoDate(end) }
@@ -41,8 +73,8 @@ export function shiftWeek(bounds, weeks) {
 }
 
 export function monthBounds(date = new Date()) {
-  const start = new Date(date.getFullYear(), date.getMonth(), 1)
-  const end = new Date(date.getFullYear(), date.getMonth() + 1, 0)
+  const start = new Date(Date.UTC(date.getFullYear(), date.getMonth(), 1))
+  const end = new Date(Date.UTC(date.getFullYear(), date.getMonth() + 1, 0))
   return { start: isoDate(start), end: isoDate(end) }
 }
 
@@ -51,22 +83,37 @@ export function inRange(tx, start, end) {
 }
 
 export function statsForRange(transactions, start, end) {
-  const rows = transactions.filter((tx) => inRange(tx, start, end))
-  const sum = (type) =>
-    rows.filter((tx) => tx.type === type).reduce((total, tx) => total + (Number(tx.amount) || 0), 0)
+  const rows = transactions.filter((tx) => inLedger(tx) && inRange(tx, start, end))
+  const amountOf = (tx) => (tx.reversalOfId ? -1 : 1) * (Number(tx.amount) || 0)
+  const sum = (category) =>
+    rows
+      .filter((tx) => categoryOf(tx) === category)
+      .reduce((total, tx) => total + amountOf(tx), 0)
 
   const cashSales = sum('sale')
   const expenses = sum('expense')
+  const stockPurchases = sum('stock_purchase')
+  const supplierPayments = sum('supplier_payment')
+  const personalWithdrawals = sum('personal_withdrawal')
+  const ownerContributions = sum('owner_contribution')
+  const transfers = sum('transfer')
   const repayments = sum('repayment')
   const creditSales = sum('credit')
   // Les ventes à crédit restent des ventes (chiffre d'affaires), mais elles
   // n'augmentent pas les encaissements tant qu'elles ne sont pas remboursées.
   const sales = cashSales + creditSales
+  const totalOutflows = expenses + stockPurchases + supplierPayments + personalWithdrawals
 
   return {
     sales,
     cashSales,
     expenses,
+    stockPurchases,
+    supplierPayments,
+    personalWithdrawals,
+    ownerContributions,
+    transfers,
+    totalOutflows,
     repayments,
     creditSales,
     // Résultat de trésorerie : seules les ventes encaissées comptent.
@@ -74,9 +121,9 @@ export function statsForRange(transactions, start, end) {
     moneyIn: cashSales + repayments,
     moneyOut: expenses,
     count: rows.length,
-    salesCount: rows.filter((tx) => tx.type === 'sale' || tx.type === 'credit').length,
-    expensesCount: rows.filter((tx) => tx.type === 'expense').length,
-    repaymentCount: rows.filter((tx) => tx.type === 'repayment').length,
+    salesCount: rows.filter((tx) => categoryOf(tx) === 'sale' || categoryOf(tx) === 'credit').length,
+    expensesCount: rows.filter((tx) => categoryOf(tx) === 'expense').length,
+    repaymentCount: rows.filter((tx) => categoryOf(tx) === 'repayment').length,
     archived: false,
   }
 }
@@ -90,10 +137,10 @@ export function dailySeriesForRange(transactions, start, end) {
   const days = []
   const letters = ['D', 'L', 'M', 'M', 'J', 'V', 'S']
   for (let iso = start; iso <= end; iso = addDays(iso, 1)) {
-    const rows = transactions.filter((tx) => tx.date === iso)
+    const rows = transactions.filter((tx) => inLedger(tx) && tx.date === iso)
     days.push({
       iso,
-      letter: letters[parseIso(iso).getDay()],
+      letter: letters[parseIso(iso).getUTCDay()],
       sales: rows
         .filter((tx) => tx.type === 'sale' || tx.type === 'credit')
         .reduce((s, tx) => s + tx.amount, 0),
@@ -106,7 +153,12 @@ export function dailySeriesForRange(transactions, start, end) {
 export function bestSalesDay(transactions, start, end) {
   const byDay = new Map()
   transactions
-    .filter((tx) => (tx.type === 'sale' || tx.type === 'credit') && inRange(tx, start, end))
+    .filter(
+      (tx) =>
+        inLedger(tx) &&
+        (tx.type === 'sale' || tx.type === 'credit') &&
+        inRange(tx, start, end),
+    )
     .forEach((tx) => byDay.set(tx.date, (byDay.get(tx.date) || 0) + tx.amount))
   let best = null
   byDay.forEach((amount, iso) => {
@@ -118,7 +170,7 @@ export function bestSalesDay(transactions, start, end) {
 export function largestExpenseCategory(transactions, start, end) {
   const byCategory = new Map()
   transactions
-    .filter((tx) => tx.type === 'expense' && inRange(tx, start, end))
+    .filter((tx) => inLedger(tx) && tx.type === 'expense' && inRange(tx, start, end))
     .forEach((tx) => {
       const key = tx.category || 'Sans catégorie'
       byCategory.set(key, (byCategory.get(key) || 0) + tx.amount)

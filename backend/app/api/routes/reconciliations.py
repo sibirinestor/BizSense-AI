@@ -13,7 +13,7 @@ from app.schemas.reconciliation import (
     DailyCloseRead,
     ReconciliationReport,
 )
-from app.services.authorization_service import get_user_business_ids, require_business_access
+from app.services.authorization_service import get_user_business_ids, resolve_business_id
 from app.services.reconciliation_report_service import build_reconciliation_report
 from app.services.reconciliation_service import (
     ReconciliationServiceError,
@@ -24,16 +24,6 @@ from app.services.reconciliation_service import (
 )
 
 router = APIRouter(prefix="/api/reconciliations", tags=["reconciliations"])
-
-
-def _resolve_business_id(db: Session, current_user: User, business_id: str | None) -> str:
-    if business_id:
-        require_business_access(db, current_user, business_id)
-        return business_id
-    business_ids = get_user_business_ids(db, current_user)
-    if not business_ids:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Business not found")
-    return business_ids[0]
 
 
 def _account_for_business(db: Session, *, business_id: str, account_id: str) -> FinancialAccount:
@@ -74,7 +64,7 @@ def list_closes_endpoint(
     db: Session = Depends(get_db),
     current_user: User = Depends(require_permission(Permission.RECONCILIATION_READ)),
 ) -> list[DailyCloseRead]:
-    resolved = _resolve_business_id(db, current_user, business_id)
+    resolved = resolve_business_id(db, current_user, business_id)
     if account_id:
         _account_for_business(db, business_id=resolved, account_id=account_id)
     rows = list_closes(
@@ -90,7 +80,7 @@ def reconciliation_report_endpoint(
     current_user: User = Depends(require_permission(Permission.RECONCILIATION_READ)),
 ) -> ReconciliationReport:
     """Bilan de rapprochement : argent attendu vs argent réel déclaré, écarts, statut."""
-    resolved = _resolve_business_id(db, current_user, business_id)
+    resolved = resolve_business_id(db, current_user, business_id)
     return build_reconciliation_report(db, resolved)
 
 
@@ -102,7 +92,7 @@ def preview_close_endpoint(
     db: Session = Depends(get_db),
     current_user: User = Depends(require_permission(Permission.RECONCILIATION_READ)),
 ) -> DailyClosePreview:
-    resolved = _resolve_business_id(db, current_user, business_id)
+    resolved = resolve_business_id(db, current_user, business_id)
     account = _account_for_business(db, business_id=resolved, account_id=account_id)
     try:
         theoretical, existing = preview_close(db, account=account, close_date=close_date)
@@ -130,7 +120,7 @@ def close_account_endpoint(
     db: Session = Depends(get_db),
     current_user: User = Depends(require_permission(Permission.RECONCILIATION_WRITE)),
 ) -> DailyCloseRead:
-    resolved = _resolve_business_id(db, current_user, business_id)
+    resolved = resolve_business_id(db, current_user, business_id)
     account = _account_for_business(db, business_id=resolved, account_id=payload.account_id)
     try:
         close, created = close_account(

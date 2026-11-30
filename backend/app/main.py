@@ -1,12 +1,14 @@
 import asyncio
+import hmac
 import logging
-from urllib.parse import urlsplit
+from urllib.parse import parse_qs
 
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from starlette.responses import JSONResponse
 
 from app.api.routes import (
+    admin_ai_usage,
     admin_auth,
     admin_businesses,
     admin_dashboard,
@@ -15,6 +17,7 @@ from app.api.routes import (
     admin_merchants,
     admin_roles,
     admin_settings,
+    admin_support,
     admin_transactions,
     admin_whatsapp,
     ai_analyses,
@@ -39,32 +42,50 @@ from app.api.routes import (
     whatsapp_webhook,
 )
 from app.api.routes.whatsapp_webhook import recover_pending_events
-from app.core.config import KNOWN_ENVS, PRODUCTION_ENVS, get_settings
+from app.core.config import KNOWN_ENVS, PRODUCTION_ENVS, STAGING_ENVS, get_settings
+from app.core.logging_setup import setup_logging
+from app.core.observability import install_observability
 from app.db.session import init_db
 
-logging.basicConfig(level=logging.INFO)
+settings = get_settings()
+setup_logging(environment=settings.app_env)
 logger = logging.getLogger(__name__)
 
-settings = get_settings()
-
-# Origine du site publié (Cloudflare Pages). Elle doit rester autorisée même
-# si CORS_ORIGINS a été configuré avant le déploiement du frontend.
-PRODUCTION_WEB_ORIGINS = (
-    "https://bizsense-ai.pages.dev",
-    "https://bizsense-web.onrender.com",
-)
-
-
 def _cors_allowed_origins(cfg) -> list[str]:
-    origins = list(cfg.cors_origin_list)
-    candidates = (getattr(cfg, "frontend_app_url", "") or "", *PRODUCTION_WEB_ORIGINS)
-    for candidate in candidates:
-        parts = urlsplit(candidate)
-        if parts.scheme in {"http", "https"} and parts.netloc:
-            origin = f"{parts.scheme}://{parts.netloc}"
-            if origin not in origins:
-                origins.append(origin)
-    return origins
+    """CORS strictement piloté par CORS_ORIGINS, jamais par une liste figée."""
+    return list(cfg.cors_origin_list)
+
+
+def _missing_whatsapp_cloud_settings(s) -> list[str]:
+    """Noms des réglages Cloud absents, jamais leurs valeurs."""
+    checks = (
+        ("META_WHATSAPP_ACCESS_TOKEN / WHATSAPP_ACCESS_TOKEN", getattr(s, "whatsapp_access_token", "")),
+        ("META_WHATSAPP_PHONE_NUMBER_ID / WHATSAPP_PHONE_NUMBER_ID", getattr(s, "whatsapp_phone_number_id", "")),
+        ("META_WHATSAPP_APP_SECRET / WHATSAPP_APP_SECRET", getattr(s, "whatsapp_app_secret", "")),
+        ("META_WHATSAPP_VERIFY_TOKEN / WHATSAPP_VERIFY_TOKEN", getattr(s, "whatsapp_verify_token", "")),
+    )
+    return [name for name, value in checks if not (value or "").strip()]
+
+
+def _log_whatsapp_configuration() -> None:
+    """Trace la présence des réglages WhatsApp sans jamais révéler un secret."""
+    s = get_settings()
+    provider = (getattr(s, "whatsapp_provider", "") or "").strip().lower()
+
+    def presence(value) -> str:
+        return "set" if (value or "").strip() else "missing"
+
+    logger.info(
+        "WhatsApp configuration: provider=%s access_token=%s phone_number_id=%s "
+        "app_secret=%s verify_token=%s business_account_id=%s api_version=%s",
+        provider or "missing",
+        presence(getattr(s, "whatsapp_access_token", "")),
+        presence(getattr(s, "whatsapp_phone_number_id", "")),
+        presence(getattr(s, "whatsapp_app_secret", "")),
+        presence(getattr(s, "whatsapp_verify_token", "")),
+        presence(getattr(s, "whatsapp_business_account_id", "")),
+        (getattr(s, "whatsapp_api_version", "") or "missing"),
+    )
 
 
 def validate_runtime_security(cfg=None) -> None:
@@ -79,6 +100,13 @@ def validate_runtime_security(cfg=None) -> None:
     if whatsapp_provider not in {"simulated", "cloud", "meta"}:
         raise RuntimeError("WHATSAPP_PROVIDER must be one of: simulated, cloud, meta.")
     if env not in PRODUCTION_ENVS:
+        if env in STAGING_ENVS and whatsapp_provider in {"cloud", "meta"}:
+            missing = _missing_whatsapp_cloud_settings(s)
+            if missing:
+                raise RuntimeError(
+                    "WhatsApp Cloud API is selected in staging but these settings "
+                    "are missing: " + ", ".join(missing) + "."
+                )
         return
 
     secret = (s.auth_secret_key or "").strip()
@@ -94,12 +122,30 @@ def validate_runtime_security(cfg=None) -> None:
     origins = [o.strip() for o in (getattr(s, "cors_origins", "") or "").split(",") if o.strip()]
     if any(o == "*" for o in origins) or not origins:
         raise RuntimeError("CORS_ORIGINS must be explicit and non-empty when APP_ENV is production.")
+    if not bool(getattr(s, "admin_mfa_required_in_production", True)):
+        raise RuntimeError(
+            "ADMIN_MFA_REQUIRED_IN_PRODUCTION must be true when APP_ENV is production."
+        )
+    proxy_secret = (getattr(s, "proxy_shared_secret", "") or "").strip()
+    if len(proxy_secret) < 32:
+        raise RuntimeError(
+            "PROXY_SHARED_SECRET must be at least 32 characters in production: "
+            "the API must only be reachable through the Cloudflare Pages proxy."
+        )
+    database_url = (getattr(s, "sqlalchemy_database_url", "") or "").strip()
+    if database_url.startswith("postgresql"):
+        query = parse_qs(database_url.split("?", 1)[1]) if "?" in database_url else {}
+        sslmode = (query.get("sslmode") or [""])[0].strip().lower()
+        if sslmode not in {"require", "verify-ca", "verify-full"} and "ssl" not in query:
+            raise RuntimeError(
+                "DATABASE_URL must require TLS (sslmode=require, verify-ca or "
+                "verify-full) when APP_ENV is production."
+            )
     email_provider = (getattr(s, "email_provider", "") or "console").lower()
     if email_provider != "smtp":
-        logger.warning(
-            "EMAIL_PROVIDER=%s in production; console mode cannot deliver "
-            "verification or password-reset emails.",
-            email_provider,
+        raise RuntimeError(
+            "EMAIL_PROVIDER must be smtp in production; console mode would log "
+            "verification and password-reset links."
         )
     smtp_from = (getattr(s, "smtp_from", "") or "").strip()
     smtp_host = (getattr(s, "smtp_host", "") or "").strip()
@@ -167,13 +213,37 @@ def validate_runtime_security(cfg=None) -> None:
 
 app = FastAPI(title=settings.app_name, debug=settings.debug)
 
-app.add_middleware(
-    CORSMiddleware,
-    allow_origins=_cors_allowed_origins(settings),
-    allow_credentials=True,
-    allow_methods=["GET", "POST", "PATCH", "DELETE", "OPTIONS"],
-    allow_headers=["Authorization", "Content-Type", "Idempotency-Key"],
-)
+
+@app.middleware("http")
+async def _maintenance_gate(request, call_next):
+    """Applique réellement ``maintenance.enabled`` du Super Admin.
+
+    La supervision, la santé, la page publique et le webhook Meta restent
+    joignables : couper ces chemins empêcherait de diagnostiquer la panne ou
+    de recevoir les messages. Le reste de l'API renvoie 503 sans divulguer de
+    détail interne.
+    """
+    try:
+        from app.services.platform_settings_service import maintenance_enabled
+
+        enabled = maintenance_enabled()
+    except Exception:  # pragma: no cover - la maintenance ne doit pas casser l'app
+        enabled = False
+    if not enabled or request.method == "OPTIONS":
+        return await call_next(request)
+    path = (request.url.path or "/").rstrip("/") or "/"
+    if (
+        path in {"/health", "/health/ready", "/privacy"}
+        or path.startswith("/api/admin")
+        or path in {"/webhooks/whatsapp", "/api/webhooks/whatsapp"}
+    ):
+        return await call_next(request)
+    return JSONResponse(
+        status_code=503,
+        content={"detail": "Service temporarily unavailable (maintenance)"},
+        headers={"Retry-After": "300"},
+    )
+
 
 @app.middleware("http")
 async def _limit_request_body(request, call_next):
@@ -190,6 +260,62 @@ async def _limit_request_body(request, call_next):
         body = await request.body()
         if len(body) > max_bytes:
             return JSONResponse(status_code=413, content={"detail": "Request body too large"})
+    return await call_next(request)
+
+
+def _is_proxy_exempt_path(path: str, method: str) -> bool:
+    """Chemins publics qui ne passent pas par le secret du proxy.
+
+    Le webhook Meta est authentifié par HMAC, jamais par le secret Cloudflare :
+    il doit rester joignable sur ses deux chemins, y compris pendant la
+    migration. Un contrôle pur facilite les tests de non-régression.
+    """
+    normalized = (path or "/").rstrip("/") or "/"
+    if method == "OPTIONS":
+        return True
+    if normalized in {"/health", "/health/ready", "/privacy"}:
+        return True
+    # Seuls les deux chemins réellement exposés par le routeur sont exemptés.
+    # L'ancien alias /api/whatsapp/webhook n'existe plus : le garder en préfixe
+    # ouvrirait une faille si une route /api/whatsapp/webhook-* était ajoutée.
+    return normalized in {"/webhooks/whatsapp", "/api/webhooks/whatsapp"}
+
+
+@app.middleware("http")
+async def _require_trusted_proxy(request, call_next):
+    """Refuse les appels directs au backend public en production.
+
+    La Function Cloudflare Pages ajoute un secret partagé. Sans lui, un client
+    pourrait appeler Render directement et fournir son propre
+    ``X-Forwarded-For`` : uvicorn ferait confiance à cet en-tête et les
+    limiteurs par IP deviendraient contournables. Le webhook Meta et les
+    healthchecks restent accessibles, protégés respectivement par HMAC et par
+    l'absence de données sensibles.
+    """
+    s = get_settings()
+    if (s.app_env or "").strip().lower() not in PRODUCTION_ENVS:
+        return await call_next(request)
+    if _is_proxy_exempt_path(request.url.path, request.method):
+        return await call_next(request)
+    expected = (s.proxy_shared_secret or "").strip()
+    provided = request.headers.get("x-bizsense-proxy-secret", "")
+    if not expected or not provided or not hmac.compare_digest(provided, expected):
+        return JSONResponse(status_code=403, content={"detail": "Forbidden"})
+    return await call_next(request)
+
+
+@app.middleware("http")
+async def _hide_api_docs(request, call_next):
+    """Swagger/ReDoc/OpenAPI ne sont pas exposés en production."""
+    s = get_settings()
+    if (s.app_env or "").strip().lower() in PRODUCTION_ENVS and request.url.path in {
+        "/docs",
+        "/redoc",
+        "/openapi.json",
+        "/docs/",
+        "/redoc/",
+    }:
+        return JSONResponse(status_code=404, content={"detail": "Not Found"})
     return await call_next(request)
 
 
@@ -211,12 +337,37 @@ async def _private_response_headers(request, call_next):
     return response
 
 
+# Ajouté après les middlewares ci-dessus : il enveloppe le limiteur de corps et
+# le routeur, donc chaque réponse (y compris 413 et 404) porte un request ID.
+install_observability(app)
+
+# CORS en dernier pour être le plus externe : ses en-têtes s'appliquent aussi
+# aux réponses d'erreur produites par les autres middlewares.
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=_cors_allowed_origins(settings),
+    allow_credentials=True,
+    allow_methods=["GET", "POST", "PATCH", "DELETE", "OPTIONS"],
+    allow_headers=[
+        "Authorization",
+        "Content-Type",
+        "Idempotency-Key",
+        "X-CSRF-Token",
+        "X-BizSense-Session-Mode",
+        "X-BizSense-Proxy-Secret",
+    ],
+    # Permet au frontend de lire l'identifiant de corrélation d'une erreur.
+    expose_headers=["X-Request-ID"],
+)
+
+
 app.include_router(health.router)
 app.include_router(privacy.router)
 app.include_router(auth.router)
 app.include_router(onboarding.router)
 app.include_router(admin_auth.router)
 app.include_router(admin_dashboard.router)
+app.include_router(admin_ai_usage.router)
 app.include_router(admin_merchants.router)
 app.include_router(admin_businesses.router)
 app.include_router(admin_transactions.router)
@@ -225,6 +376,7 @@ app.include_router(admin_integrations.router)
 app.include_router(admin_audit_logs.router)
 app.include_router(admin_roles.router)
 app.include_router(admin_settings.router)
+app.include_router(admin_support.router)
 app.include_router(ai_analyses.router)
 app.include_router(audit.router)
 app.include_router(financial_accounts.router)
@@ -245,7 +397,12 @@ app.include_router(whatsapp_status.router)
 
 @app.on_event("startup")
 def on_startup() -> None:
+    # Uvicorn applique sa propre configuration de logging après l'import du
+    # module : on réapplique le format JSON pour que les logs restent
+    # exploitables en production.
+    setup_logging(environment=settings.app_env, force=True)
     validate_runtime_security()
+    _log_whatsapp_configuration()
     init_db()
     # Reprend les messages WhatsApp acquittés mais non traités si Render a
     # redémarré le service. La tâche s'exécute après le démarrage, sans bloquer

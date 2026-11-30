@@ -14,6 +14,7 @@ import {
   qualityExplanation,
   qualityLabel,
 } from '../lib/format.js'
+import { MOBILE_MONEY_SHORT } from '../lib/mobileMoney.js'
 
 export default function Reports() {
   const store = useStore()
@@ -297,7 +298,7 @@ export default function Reports() {
                         </span>
                       </div>
                       <div className="compare__row">
-                        <span>Ventes encaissées (espèces + Mobile Money)</span>
+                        <span>Ventes encaissées (espèces + Flooz, T-Money, Orange Money)</span>
                         <span className="compare__value num">
                           {formatFCFA(weeklySummary.collected_sales_total)}
                         </span>
@@ -321,7 +322,7 @@ export default function Reports() {
                         </span>
                       </div>
                       <div className="compare__row">
-                        <span>Frais Mobile Money</span>
+                        <span>Frais {MOBILE_MONEY_SHORT}</span>
                         <span className="compare__value num">
                           {formatFCFA(weeklySummary.mobile_money_fees_total)}
                         </span>
@@ -423,7 +424,7 @@ export default function Reports() {
         <Stat
           label="Solde disponible"
           value={store.balances ? formatFCFA(store.balances.cash + store.balances.tmoney + store.balances.flooz) : '—'}
-          foot={store.balances ? 'Espèces et Mobile Money' : 'Soldes indisponibles'}
+          foot={store.balances ? 'Espèces, Flooz et T-Money' : 'Soldes indisponibles'}
         />
         <Stat
           label="Crédits clients"

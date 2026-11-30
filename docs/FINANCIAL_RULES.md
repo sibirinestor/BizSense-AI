@@ -105,7 +105,39 @@ Une opération confirmée n’est jamais supprimée.
 Depuis WhatsApp, « annuler la dernière opération » crée un aperçu de confirmation.
 Rien n’est annulé avant une réponse `1`.
 
+L’annulation crée une contre-écriture confirmée reliée par `reversal_of_id`
+(contrainte d’unicité : une opération ne peut être annulée qu’une seule fois).
+L’opération d’origine reste en base avec le statut `cancelled`.
+
 Implémentation : `backend/app/services/transaction_service.py`.
+
+### Agrégats nets signés dans le snapshot
+
+Le snapshot de rapprochement agrège les montants signés de la période : une
+contre-écriture compte négativement. Lorsqu’une opération née **avant** la
+période est annulée **pendant** la période, les agrégats monétaires nets peuvent
+donc être négatifs (`cash_sales_total = -2000` pour une vente de 2 000 FCFA
+annulée, par exemple).
+
+Ce n’est pas une donnée corrompue : c’est le résultat correct de la période
+examinée, et cela signifie que la période a remboursé plus qu’elle n’a encaissé
+sur cette catégorie.
+
+Règles de validation associées (`backend/app/schemas/financial_analysis.py`) :
+
+- les agrégats monétaires nets sont signés : totaux de ventes, remboursements,
+  dépenses, achats, paiements fournisseurs, retraits, apports, transferts
+  internes, entrées/sorties et delta net de trésorerie, y compris par type et par
+  jour ;
+- restent strictement positifs ou nuls : compteurs, `gross_amount`, soldes
+  d’ouverture/théoriques/déclarés, écarts de solde et agrégats de créances ;
+- le détail d’une transaction expose toujours un `amount` positif ; seul le sens
+  du flux est porté par `reversal_of_id`.
+
+Tests de référence :
+`backend/app/tests/test_phase5_p0_financial_snapshot.py`
+(`test_reversal_of_prior_period_sale_yields_signed_negative_aggregates`,
+`test_reversal_of_prior_period_expense_yields_signed_negative_outflow`).
 
 ## Liaison WhatsApp ↔ compte Web
 

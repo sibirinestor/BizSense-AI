@@ -15,9 +15,16 @@ from app.models.enums import (
 from app.models.finance import CustomerReceivable, Transaction
 from app.models.merchant import Business, FinancialAccount
 from app.schemas.reconciliation import DailyCloseRead
-from app.services.activity_aggregator import aggregate_activity
+from app.services.activity_aggregator import ActivityTotals, aggregate_activity
 from app.services.completeness_rules import assess_completeness
 from app.services.expected_balance_service import compute_expected_balances
+from app.services.financial_calendar import (
+    business_now,
+    business_today,
+    end_of_day as calendar_end_of_day,
+    start_of_day as calendar_start_of_day,
+    week_bounds as calendar_week_bounds,
+)
 from app.services.reconciliation_service import ReconciliationServiceError, list_closes
 
 CompletenessStatus = Literal["COMPLET", "PARTIEL", "INSUFFISANT"]
@@ -36,6 +43,7 @@ class WeeklyActivity(BaseModel):
     stock_purchase_total: int = 0
     supplier_payment_total: int = 0
     personal_withdrawal_total: int = 0
+    owner_contribution_total: int = 0
     internal_transfer_total: int = 0
     inflow_total: int = 0
     outflow_total: int = 0
@@ -43,17 +51,30 @@ class WeeklyActivity(BaseModel):
 
 
 class WeeklyAccount(BaseModel):
+    """État d'un compte dans le bilan hebdomadaire.
+
+    Contrat canonique MVP :
+    - ``expected_balance`` : argent attendu par le backend (solde théorique).
+    - ``gap`` : écart = solde réel déclaré − argent attendu.
+
+    ``theoretical_balance`` et ``difference`` sont des alias historiques
+    conservés pour compatibilité ; ils doivent toujours refléter les mêmes
+    valeurs que ``expected_balance`` et ``gap``.
+    """
+
     id: str
     name: str
     account_type: str
     currency: str
     opening_balance: int
     theoretical_balance: int
-    expected_balance: int = 0  # argent attendu (backend), voir docs/FINANCIAL_RULES.md
+    expected_balance: int = 0
     declared_balance: int | None = None
     difference: int | None = None
-    gap: int | None = None  # solde réel déclaré − argent attendu
+    gap: int | None = None
     closed_at: datetime | None = None
+
+
 
 
 class WeeklyReceivables(BaseModel):
@@ -97,6 +118,8 @@ class WeeklySummary(BaseModel):
     mobile_money_fees_total: int = 0
     personal_withdrawals_total: int = 0
     expected_cash_total: int = 0
+    # Variation nette de la période ; expected_cash_total reste le solde cumulé.
+    expected_cash_period_delta: int = 0
     declared_cash_total: int | None = None
     gap_total: int | None = None
     activity: WeeklyActivity
@@ -113,18 +136,16 @@ class WeeklySummary(BaseModel):
     )
 
 
-def _start_of_day(value: date) -> datetime:
-    return datetime.combine(value, time.min, tzinfo=timezone.utc)
+def _start_of_day(value: date, business=None) -> datetime:
+    return calendar_start_of_day(value, business)
 
 
-def _end_of_day(value: date) -> datetime:
-    return datetime.combine(value, time.max, tzinfo=timezone.utc)
+def _end_of_day(value: date, business=None) -> datetime:
+    return calendar_end_of_day(value, business)
 
 
-def week_bounds(anchor: date | None = None) -> tuple[date, date]:
-    anchor = anchor or datetime.now(timezone.utc).date()
-    start = anchor - timedelta(days=anchor.weekday())
-    return start, start + timedelta(days=6)
+def week_bounds(anchor: date | None = None, business=None) -> tuple[date, date]:
+    return calendar_week_bounds(anchor, business)
 
 
 def _account_ids_by_type(accounts: list[FinancialAccount]) -> dict[str, set[str]]:
@@ -194,15 +215,50 @@ def _completeness_for_period(
     return label, reasons, explanation
 
 
+_NET_TOTAL_FIELDS = (
+    "cash_sales_total",
+    "mobile_money_sales_total",
+    "credit_sales_total",
+    "repayments_total",
+    "expense_total",
+    "stock_purchase_total",
+    "supplier_payment_total",
+    "personal_withdrawal_total",
+    "internal_transfer_total",
+)
+
+
+def _has_negative_net_total(activity: ActivityTotals) -> bool:
+    """Vrai si un total net est négatif, signe d’une annulation inter-périodes."""
+    return any(getattr(activity, field) < 0 for field in _NET_TOTAL_FIELDS)
+
+
 def _possible_causes_and_questions(
     *,
     gap_total: int | None,
     completeness: CompletenessStatus,
     mobile_money_fee_total: int,
     uncategorized: int,
+    has_negative_net_total: bool = False,
 ) -> tuple[list[str], list[str]]:
     causes: list[str] = []
     questions: list[str] = []
+
+    if has_negative_net_total:
+        # Un total négatif est mathématiquement correct quand une opération
+        # antérieure est annulée sur la période : il faut l'expliquer pour ne
+        # pas le présenter comme une « vente négative ».
+        causes.insert(
+            0,
+            "Une annulation enregistrée sur la période porte sur une opération "
+            "antérieure : un total peut donc être négatif, sans qu'il s'agisse "
+            "d'une vente ou d'une dépense négative.",
+        )
+        questions.insert(
+            0,
+            "Une opération d'une période précédente a-t-elle été annulée sur "
+            "cette période ?",
+        )
 
     if completeness != "COMPLET":
         causes.append("Des opérations ou déclarations peuvent manquer sur la période.")
@@ -244,15 +300,15 @@ def build_weekly_summary(
     if business is None:
         raise ValueError("Business introuvable.")
     if week_start is None:
-        start, end = week_bounds()
+        start, end = week_bounds(business=business)
     else:
         start = week_start
         end = start + timedelta(days=6)
     if (end - start).days != 6:
         raise ValueError("Période hebdomadaire invalide.")
 
-    period_start = _start_of_day(start)
-    period_end = _end_of_day(end)
+    period_start = _start_of_day(start, business)
+    period_end = _end_of_day(end, business)
     transactions = list(
         db.execute(
             select(Transaction)
@@ -282,6 +338,7 @@ def build_weekly_summary(
         stock_purchase_total=totals.stock_purchase_total,
         supplier_payment_total=totals.supplier_payment_total,
         personal_withdrawal_total=totals.personal_withdrawal_total,
+        owner_contribution_total=totals.owner_contribution_total,
         internal_transfer_total=totals.internal_transfer_total,
         inflow_total=totals.inflow_total,
         outflow_total=totals.outflow_total,
@@ -295,6 +352,7 @@ def build_weekly_summary(
         TransactionType.CASH_SALE,
         TransactionType.MOBILE_MONEY_SALE,
         TransactionType.CUSTOMER_REPAYMENT,
+        TransactionType.OWNER_CONTRIBUTION,
     }
     _outflow = {
         TransactionType.EXPENSE,
@@ -323,7 +381,7 @@ def build_weekly_summary(
         ):
             unassigned += 1
 
-    now = datetime.now(timezone.utc)
+    now = business_now(business)
     balances_as_of = min(period_end, now)
     accounts = list(
         db.execute(
@@ -372,11 +430,11 @@ def build_weekly_summary(
                 account_type=account.account_type,
                 currency=account.currency,
                 opening_balance=int(account.opening_balance),
-                theoretical_balance=int(
-                    expected_by_account.get(account.id, account.opening_balance)
-                ),
+                theoretical_balance=expected_balance,
+                expected_balance=expected_balance,
                 declared_balance=declared_balance,
                 difference=gap,
+                gap=gap,
                 closed_at=close.closed_at if close else None,
             )
         )
@@ -397,6 +455,7 @@ def build_weekly_summary(
         int(starting_balances.get(a.id, a.opening_balance)) for a in accounts
     )
     expected_cash_total = sum(expected_by_account.values())
+    expected_cash_period_delta = expected_cash_total - opening_balance_total
     declared_cash_total = declared_total if all_declared and accounts else None
     gap_total = (
         (declared_cash_total - expected_cash_total)
@@ -436,6 +495,7 @@ def build_weekly_summary(
         completeness=completeness,
         mobile_money_fee_total=totals.mobile_money_fee_total,
         uncategorized=uncategorized,
+        has_negative_net_total=_has_negative_net_total(totals),
     )
 
     warnings: list[str] = []
@@ -447,7 +507,7 @@ def build_weekly_summary(
         warnings.append("uncategorized_transactions")
     if unassigned:
         warnings.append("unassigned_transactions")
-    if end < datetime.now(timezone.utc).date() and len(latest_close) < len(accounts):
+    if end < business_today(business) and len(latest_close) < len(accounts):
         warnings.append("incomplete_account_declarations")
 
     closes_read = [
@@ -485,6 +545,7 @@ def build_weekly_summary(
         mobile_money_fees_total=totals.mobile_money_fee_total,
         personal_withdrawals_total=totals.personal_withdrawal_total,
         expected_cash_total=expected_cash_total,
+        expected_cash_period_delta=expected_cash_period_delta,
         declared_cash_total=declared_cash_total,
         gap_total=gap_total,
         activity=activity,

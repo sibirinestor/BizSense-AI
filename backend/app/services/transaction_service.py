@@ -8,14 +8,16 @@ compte est ajusté du delta, et l'avant/après est écrit dans l'audit.
 from __future__ import annotations
 
 from datetime import datetime, timezone
+import json
 
 from fastapi import Request
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
+from app.core.time_utils import as_utc
 from app.models.enums import TransactionStatus, TransactionType
-from app.models.finance import Transaction
+from app.models.finance import Transaction, TransactionCorrection as TransactionCorrectionRecord
 from app.models.merchant import FinancialAccount, User
 from app.schemas.transaction import (
     TransactionCancellation,
@@ -24,7 +26,8 @@ from app.schemas.transaction import (
     TransactionOperationDraft,
 )
 from app.services.audit_service import record_audit
-from app.services.confirmation_service import _apply_operation_to_accounts
+from app.services.confirmation_service import apply_operation_to_accounts
+from app.services.db_locking import lock_accounts, lock_instance
 from app.services.financial_rules import validate_operations
 
 _CANCELLABLE_TYPES = {
@@ -35,6 +38,7 @@ _CANCELLABLE_TYPES = {
     TransactionType.CASH_SALE,
     TransactionType.MOBILE_MONEY_SALE,
     TransactionType.INTERNAL_TRANSFER,
+    TransactionType.OWNER_CONTRIBUTION,
 }
 _CORRECTABLE_TYPES = {
     TransactionType.EXPENSE,
@@ -44,6 +48,7 @@ _CORRECTABLE_TYPES = {
     TransactionType.CASH_SALE,
     TransactionType.MOBILE_MONEY_SALE,
     TransactionType.INTERNAL_TRANSFER,
+    TransactionType.OWNER_CONTRIBUTION,
 }
 _OUTFLOW_TYPES = {
     TransactionType.EXPENSE,
@@ -54,6 +59,7 @@ _OUTFLOW_TYPES = {
 _INFLOW_TYPES = {
     TransactionType.CASH_SALE,
     TransactionType.MOBILE_MONEY_SALE,
+    TransactionType.OWNER_CONTRIBUTION,
 }
 
 
@@ -73,6 +79,46 @@ def _account_or_error(db: Session, *, business_id: str, account_id: str | None) 
     return account
 
 
+def _lock_transaction_row(db: Session, tx: Transaction) -> Transaction:
+    """Verrouille la ligne transaction avant tout contrôle métier.
+
+    Le rechargement ``FOR UPDATE`` (PostgreSQL) sérialise les corrections et
+    annulations concurrentes d'une même opération. Les contrôles effectués
+    ensuite portent donc sur l'état réellement verrouillé.
+    """
+    return lock_instance(db, tx)
+
+
+def _lock_transaction_accounts(
+    db: Session, *, tx: Transaction
+) -> tuple[FinancialAccount, FinancialAccount | None]:
+    """Verrouille les comptes impactés dans l'ordre canonique cash -> momo."""
+    source_account = _account_or_error(
+        db, business_id=tx.business_id, account_id=tx.account_id
+    )
+    target_account = None
+    if TransactionType(tx.type) == TransactionType.INTERNAL_TRANSFER:
+        target_account = _account_or_error(
+            db, business_id=tx.business_id, account_id=tx.counter_account_id
+        )
+    lock_accounts(db, [source_account, target_account])
+    return source_account, target_account
+
+
+def _existing_reversal_for(db: Session, tx: Transaction) -> Transaction | None:
+    """Retourne l'écriture d'annulation liée, verrouillée si possible.
+
+    L'appelant doit déjà détenir le verrou de ``tx`` : l'ordre de verrouillage
+    reste ainsi ``transaction d'origine -> reversal`` pour toutes les
+    opérations, ce qui évite les deadlocks.
+    """
+    stmt = select(Transaction).where(Transaction.reversal_of_id == tx.id)
+    bind = db.get_bind()
+    if bind is not None and bind.dialect.name == "postgresql":
+        stmt = stmt.with_for_update()
+    return db.execute(stmt).scalars().first()
+
+
 def cancel_transaction(
     db: Session,
     *,
@@ -81,17 +127,21 @@ def cancel_transaction(
     actor: User,
     request: Request | None = None,
 ) -> Transaction:
-    """Annule une opération confirmée sans la supprimer.
+    """Annule une opération confirmée par une écriture de reversal liée.
 
-    L'opération garde sa trace (statut ``cancelled``), ses effets sur les comptes
-    sont inversés et l'audit conserve motif, avant/après et l'auteur. Une
-    opération liée à une vente, une créance ou un remboursement doit être
-    annulée via son flux métier pour préserver la cohérence de la dette.
+    L'opération d'origine reste confirmée et historisée. Une nouvelle transaction
+    du même type, reliée par ``reversal_of_id``, inverse exactement ses effets.
+    La contrainte d'unicité sur ``reversal_of_id`` garantit l'idempotence.
     """
-    tx = transaction
+    # Verrou d'abord : les contrôles ci-dessous portent sur l'état verrouillé.
+    tx = _lock_transaction_row(db, transaction)
     if tx.status != TransactionStatus.CONFIRMED:
         raise TransactionServiceError(
             "Seule une opération confirmée peut être annulée.", status_code=409
+        )
+    if tx.reversal_of_id:
+        raise TransactionServiceError(
+            "Cette écriture est déjà une annulation.", status_code=409
         )
     tx_type = TransactionType(tx.type)
     if tx_type not in _CANCELLABLE_TYPES:
@@ -107,16 +157,16 @@ def cancel_transaction(
             status_code=409,
         )
 
-    source_account = _account_or_error(
-        db, business_id=tx.business_id, account_id=tx.account_id
-    )
-    target_account = None
-    if tx_type == TransactionType.INTERNAL_TRANSFER:
-        target_account = _account_or_error(
-            db, business_id=tx.business_id, account_id=tx.counter_account_id
-        )
+    existing = _existing_reversal_for(db, tx)
+    if existing is not None:
+        # Annulation déjà réalisée (rejeu ou course concurrente) : on renvoie
+        # l'écriture existante au lieu de laisser l'index unique produire un 500.
+        return existing
+
+    source_account, target_account = _lock_transaction_accounts(db, tx=tx)
 
     amount = int(tx.amount)
+    reason = payload.reason.strip()
     with db.begin_nested():
         if tx_type in _INFLOW_TYPES:
             source_account.current_balance -= amount
@@ -126,8 +176,26 @@ def cancel_transaction(
             source_account.current_balance += amount
             target_account.current_balance -= amount
 
-        tx.status = TransactionStatus.CANCELLED
-        db.add(tx)
+        reversal = Transaction(
+            business_id=tx.business_id,
+            account_id=tx.account_id,
+            counter_account_id=tx.counter_account_id,
+            customer_id=None,
+            related_receivable_id=None,
+            sale_id=None,
+            type=tx_type,
+            status=TransactionStatus.CONFIRMED,
+            amount=amount,
+            currency=tx.currency,
+            payment_method=tx.payment_method,
+            category=tx.category,
+            description=f"Annulation : {reason}",
+            occurred_at=datetime.now(timezone.utc),
+            source_message_id=None,
+            reversal_of_id=tx.id,
+            idempotency_key=f"reversal:{tx.id}",
+        )
+        db.add(reversal)
         db.flush()
 
         record_audit(
@@ -140,14 +208,15 @@ def cancel_transaction(
             request=request,
             status="success",
             metadata={
-                "reason": payload.reason.strip(),
-                "before": {"status": TransactionStatus.CONFIRMED.value, "amount": amount},
-                "after": {"status": TransactionStatus.CANCELLED.value},
+                "reason": reason,
+                "reversal_id": reversal.id,
+                "original_status": TransactionStatus.CONFIRMED.value,
+                "amount": amount,
                 "account_id": source_account.id,
                 "counter_account_id": target_account.id if target_account else None,
             },
         )
-    return tx
+    return reversal
 
 
 def correct_transaction(
@@ -158,10 +227,23 @@ def correct_transaction(
     actor: User,
     request: Request | None = None,
 ) -> Transaction:
-    tx = transaction
+    # Verrou d'abord : montant d'origine et statut sont lus après sérialisation.
+    tx = _lock_transaction_row(db, transaction)
     if tx.status != TransactionStatus.CONFIRMED:
         raise TransactionServiceError(
             "Seule une opération confirmée peut être corrigée.", status_code=409
+        )
+    if tx.reversal_of_id:
+        raise TransactionServiceError(
+            "Cette écriture est une annulation : elle ne peut pas être corrigée. "
+            "Corrige l'opération d'origine ou enregistre une nouvelle opération.",
+            status_code=409,
+        )
+    if _existing_reversal_for(db, tx) is not None:
+        raise TransactionServiceError(
+            "Cette opération a été annulée : elle ne peut plus être corrigée. "
+            "Saisis une nouvelle opération si nécessaire.",
+            status_code=409,
         )
     tx_type = TransactionType(tx.type)
     if tx_type not in _CORRECTABLE_TYPES:
@@ -197,14 +279,7 @@ def correct_transaction(
     ):
         raise TransactionServiceError("Aucune modification réelle à enregistrer.", status_code=400)
 
-    source_account = _account_or_error(
-        db, business_id=tx.business_id, account_id=tx.account_id
-    )
-    target_account = None
-    if tx_type == TransactionType.INTERNAL_TRANSFER:
-        target_account = _account_or_error(
-            db, business_id=tx.business_id, account_id=tx.counter_account_id
-        )
+    source_account, target_account = _lock_transaction_accounts(db, tx=tx)
 
     delta = new_amount - before["amount"]
     with db.begin_nested():
@@ -216,10 +291,27 @@ def correct_transaction(
             source_account.current_balance -= delta
             target_account.current_balance += delta
 
+        after = {
+            "amount": new_amount,
+            "category": new_category,
+            "description": new_description,
+        }
         tx.amount = new_amount
         tx.category = new_category
         tx.description = new_description
         db.add(tx)
+        db.flush()
+
+        db.add(
+            TransactionCorrectionRecord(
+                business_id=tx.business_id,
+                transaction_id=tx.id,
+                actor_user_id=actor.id,
+                reason=payload.reason.strip(),
+                before_json=json.dumps(before, ensure_ascii=False, default=str),
+                after_json=json.dumps(after, ensure_ascii=False, default=str),
+            )
+        )
         db.flush()
 
         record_audit(
@@ -243,14 +335,6 @@ def correct_transaction(
             },
         )
     return tx
-
-
-def _as_utc(value: datetime | None) -> datetime | None:
-    if value is None:
-        return None
-    if value.tzinfo is None:
-        return value.replace(tzinfo=timezone.utc)
-    return value.astimezone(timezone.utc)
 
 
 _VALIDATION_MESSAGES = {
@@ -278,6 +362,25 @@ def _validation_message(errors: list[str]) -> str:
     return "Opération invalide : " + ", ".join(errors)
 
 
+def _find_transaction_by_idempotency_key(
+    db: Session, *, business_id: str, idempotency_key: str
+) -> Transaction | None:
+    return db.execute(
+        select(Transaction).where(
+            Transaction.business_id == business_id,
+            Transaction.idempotency_key == idempotency_key,
+        )
+    ).scalars().first()
+
+
+def _manual_payload_matches(existing: Transaction, payload: TransactionCreate) -> bool:
+    return (
+        existing.type == payload.transaction_type
+        and existing.amount == payload.amount
+        and existing.currency == payload.currency
+    )
+
+
 def create_manual_transaction(
     db: Session,
     *,
@@ -293,25 +396,18 @@ def create_manual_transaction(
     et la même opération renvoie l'écriture existante sans toucher aux soldes ;
     une clé réutilisée pour une autre opération est refusée.
     """
-    existing = db.execute(
-        select(Transaction).where(
-            Transaction.business_id == business_id,
-            Transaction.idempotency_key == idempotency_key,
-        )
-    ).scalars().first()
+    existing = _find_transaction_by_idempotency_key(
+        db, business_id=business_id, idempotency_key=idempotency_key
+    )
     if existing is not None:
-        if (
-            existing.type != payload.transaction_type
-            or existing.amount != payload.amount
-            or existing.currency != payload.currency
-        ):
+        if not _manual_payload_matches(existing, payload):
             raise TransactionServiceError(
                 "Cette clé d'idempotence a déjà été utilisée pour une autre opération.",
                 status_code=409,
             )
         return existing, False
 
-    occurred_at = _as_utc(payload.occurred_at)
+    occurred_at = as_utc(payload.occurred_at)
     if occurred_at is None:
         occurred_at = datetime.now(timezone.utc)
 
@@ -335,7 +431,7 @@ def create_manual_transaction(
 
     try:
         with db.begin_nested():
-            applied = _apply_operation_to_accounts(
+            applied = apply_operation_to_accounts(
                 db, business_id=business_id, op=draft
             )
             tx = Transaction(
@@ -379,9 +475,19 @@ def create_manual_transaction(
                 },
             )
     except IntegrityError as exc:
-        raise TransactionServiceError(
-            "Cette clé d'idempotence a déjà été utilisée pour une autre opération.",
-            status_code=409,
-        ) from exc
+        # Course concurrente sur la même clé : l'autre requête a inséré l'écriture.
+        # On relit après rollback pour renvoyer un rejeu cohérent plutôt qu'un 500/409.
+        db.rollback()
+        existing = _find_transaction_by_idempotency_key(
+            db, business_id=business_id, idempotency_key=idempotency_key
+        )
+        if existing is None:
+            raise
+        if not _manual_payload_matches(existing, payload):
+            raise TransactionServiceError(
+                "Cette clé d'idempotence a déjà été utilisée pour une autre opération.",
+                status_code=409,
+            ) from exc
+        return existing, False
 
     return tx, True

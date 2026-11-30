@@ -59,12 +59,14 @@ def _transaction(
     category: str | None = "test",
     counter_account_id: str | None = None,
     related_receivable_id: str | None = None,
+    reversal_of_id: str | None = None,
 ) -> Transaction:
     transaction = Transaction(
         business_id=business_id,
         account_id=account_id,
         counter_account_id=counter_account_id,
         related_receivable_id=related_receivable_id,
+        reversal_of_id=reversal_of_id,
         type=transaction_type,
         status=TransactionStatus.CONFIRMED,
         amount=amount,
@@ -483,7 +485,11 @@ def test_latest_declaration_before_close_is_used(auth_context, db_session):
         db_session, business_id=business_id, name="Caisse", opening_balance=1000
     )
     other_account = _account(
-        db_session, business_id=business_id, name="Mobile Money", opening_balance=2000
+        db_session,
+        business_id=business_id,
+        name="Mobile Money",
+        account_type="mobile_money",
+        opening_balance=2000,
     )
     early = _declaration(
         db_session,
@@ -567,6 +573,127 @@ def test_transaction_details_are_capped_and_sanitized(
     assert "transaction_details_truncated" in snapshot.quality.warnings
     assert all("\n" not in (tx.description or "") for tx in snapshot.activity.transactions)
     assert snapshot.quality.uncategorized_transaction_count == 0
+
+
+def test_reversal_of_prior_period_sale_yields_signed_negative_aggregates(
+    auth_context, db_session
+):
+    """Une vente annulée née hors période rend les agrégats nets négatifs."""
+    business_id = auth_context["business_id"]
+    today = date.today()
+    account = _account(db_session, business_id=business_id, opening_balance=5000)
+    past_sale = _transaction(
+        db_session,
+        business_id=business_id,
+        account_id=account.id,
+        transaction_type=TransactionType.CASH_SALE,
+        amount=2000,
+        occurred_at=datetime.combine(
+            today - timedelta(days=10), time(10, 0), tzinfo=timezone.utc
+        ),
+        description="Vente de la période précédente",
+    )
+    _transaction(
+        db_session,
+        business_id=business_id,
+        account_id=account.id,
+        transaction_type=TransactionType.CASH_SALE,
+        amount=2000,
+        occurred_at=datetime.combine(today, time(9, 0), tzinfo=timezone.utc),
+        description="Annulation de la vente précédente",
+        reversal_of_id=past_sale.id,
+    )
+    close = _close(
+        db_session,
+        business_id=business_id,
+        account_id=account.id,
+        close_date=today,
+        theoretical_balance=5000,
+        declared_balance=5000,
+    )
+
+    snapshot = build_reconciliation_snapshot(
+        db_session, business_id=business_id, close_id=close.id
+    )
+
+    assert snapshot.activity.transaction_count == 1
+    assert snapshot.activity.cash_sales_total == -2000
+    assert snapshot.activity.sales_total == -2000
+    assert snapshot.activity.inflow_total == -2000
+    assert snapshot.activity.outflow_total == 0
+    assert snapshot.activity.net_treasury_delta == -2000
+    cash_sale_stats = next(
+        item
+        for item in snapshot.activity.by_type
+        if item.type == TransactionType.CASH_SALE
+    )
+    assert cash_sale_stats.gross_amount == 2000
+    assert cash_sale_stats.inflow_total == -2000
+    assert cash_sale_stats.outflow_total == 0
+    today_stats = next(item for item in snapshot.activity.daily if item.date == today)
+    assert today_stats.inflow_total == -2000
+    assert today_stats.net_treasury_delta == -2000
+    assert snapshot.accounts[0].theoretical_balance == 5000
+    assert snapshot.quality.close_theoretical_mismatch is False
+
+
+def test_reversal_of_prior_period_expense_yields_signed_negative_outflow(
+    auth_context, db_session
+):
+    """Une dépense annulée née hors période rend la sortie nette négative."""
+    business_id = auth_context["business_id"]
+    today = date.today()
+    account = _account(db_session, business_id=business_id, opening_balance=5000)
+    past_expense = _transaction(
+        db_session,
+        business_id=business_id,
+        account_id=account.id,
+        transaction_type=TransactionType.EXPENSE,
+        amount=1500,
+        occurred_at=datetime.combine(
+            today - timedelta(days=12), time(11, 0), tzinfo=timezone.utc
+        ),
+        description="Dépense de la période précédente",
+    )
+    _transaction(
+        db_session,
+        business_id=business_id,
+        account_id=account.id,
+        transaction_type=TransactionType.EXPENSE,
+        amount=1500,
+        occurred_at=datetime.combine(today, time(9, 30), tzinfo=timezone.utc),
+        description="Annulation de la dépense précédente",
+        reversal_of_id=past_expense.id,
+    )
+    close = _close(
+        db_session,
+        business_id=business_id,
+        account_id=account.id,
+        close_date=today,
+        theoretical_balance=5000,
+        declared_balance=5000,
+    )
+
+    snapshot = build_reconciliation_snapshot(
+        db_session, business_id=business_id, close_id=close.id
+    )
+
+    assert snapshot.activity.expense_total == -1500
+    assert snapshot.activity.inflow_total == 0
+    assert snapshot.activity.outflow_total == -1500
+    assert snapshot.activity.net_treasury_delta == 1500
+    expense_stats = next(
+        item
+        for item in snapshot.activity.by_type
+        if item.type == TransactionType.EXPENSE
+    )
+    assert expense_stats.gross_amount == 1500
+    assert expense_stats.outflow_total == -1500
+    today_stats = next(item for item in snapshot.activity.daily if item.date == today)
+    assert today_stats.outflow_total == -1500
+    assert today_stats.net_treasury_delta == 1500
+    assert snapshot.accounts[0].theoretical_balance == 5000
+    assert snapshot.quality.close_theoretical_mismatch is False
 
 
 def test_invalid_close_difference_is_rejected(auth_context, db_session):

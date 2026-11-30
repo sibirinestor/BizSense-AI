@@ -9,20 +9,25 @@ réponse du fournisseur.
 from __future__ import annotations
 
 import json
+import logging
 from typing import Any
 
 import httpx
 
 from app.schemas.financial_analysis import FinancialSnapshot
+from app.services.ai_gateway import gateway as _ai_gateway
 from app.services.financial_analysis_provider import (
     FinancialAnalysisAuthenticationError,
     FinancialAnalysisInvalidResponse,
+    FinancialAnalysisPaymentRequired,
     FinancialAnalysisRateLimited,
     FinancialAnalysisResult,
     FinancialAnalysisTimeout,
     FinancialAnalysisUnavailable,
     minimize_snapshot_for_provider,
 )
+
+logger = logging.getLogger(__name__)
 
 _SYSTEM_PROMPT = """Tu es le module d'analyse financière de BizSense AI.
 Tu reçois un snapshot financier calculé exclusivement par le backend, sous forme de JSON.
@@ -113,18 +118,21 @@ class RodiumFinancialAnalysisProvider:
             request_payload["response_format"] = {"type": "json_object"}
 
         try:
-            async with httpx.AsyncClient(
-                timeout=self._timeout_seconds,
+            response = await _ai_gateway.execute_http_call(
+                method="POST",
+                url=self.endpoint,
+                headers={
+                    "Authorization": f"Bearer {self._api_key}",
+                    "Content-Type": "application/json",
+                },
+                json_payload=request_payload,
+                timeout_seconds=self._timeout_seconds,
                 transport=self._transport,
-            ) as client:
-                response = await client.post(
-                    self.endpoint,
-                    headers={
-                        "Authorization": f"Bearer {self._api_key}",
-                        "Content-Type": "application/json",
-                    },
-                    json=request_payload,
-                )
+                provider="rodium",
+                model=self._model,
+                feature="analyze_financial_snapshot",
+                call_type="llm",
+            )
         except httpx.TimeoutException as exc:
             raise FinancialAnalysisTimeout(
                 "RodiumAI request timed out."
@@ -135,6 +143,7 @@ class RodiumFinancialAnalysisProvider:
             ) from exc
 
         self._raise_for_status(response)
+        metadata = self._extract_response_metadata(response)
         content = self._extract_content(response)
         try:
             parsed = json.loads(content)
@@ -147,11 +156,63 @@ class RodiumFinancialAnalysisProvider:
                 "RodiumAI returned an invalid response."
             )
 
+        logger.info(
+            "rodium.analysis.call",
+            extra={
+                "model": self._model,
+                "request_id": metadata.get("request_id"),
+                "status": metadata.get("status"),
+                "usage_prompt_tokens": metadata.get("usage_prompt_tokens"),
+                "usage_completion_tokens": metadata.get("usage_completion_tokens"),
+                "usage_total_tokens": metadata.get("usage_total_tokens"),
+                "error_code": metadata.get("error_code"),
+                "routing": metadata.get("routing"),
+                "fallback_used": metadata.get("fallback_used"),
+            },
+        )
         return FinancialAnalysisResult(
             provider=self.name,
             model=self._model,
             payload=parsed,
+            provider_request_id=metadata.get("request_id"),
+            usage=metadata.get("usage"),
+            routing=metadata.get("routing"),
+            fallback_used=bool(metadata.get("fallback_used")),
         )
+
+    @staticmethod
+    def _extract_response_metadata(response: httpx.Response) -> dict[str, Any]:
+        """Collecte uniquement des scalaires sûrs ; jamais le corps ni les en-têtes bruts."""
+        metadata: dict[str, Any] = {
+            "request_id": response.headers.get("x-request-id"),
+            "status": response.status_code,
+            "usage": None,
+            "usage_prompt_tokens": None,
+            "usage_completion_tokens": None,
+            "usage_total_tokens": None,
+            "error_code": None,
+            "routing": None,
+            "fallback_used": False,
+        }
+        try:
+            data = response.json()
+        except ValueError:
+            return metadata
+        if not isinstance(data, dict):
+            return metadata
+        usage = data.get("usage")
+        if isinstance(usage, dict):
+            metadata["usage"] = usage
+            metadata["usage_prompt_tokens"] = usage.get("prompt_tokens")
+            metadata["usage_completion_tokens"] = usage.get("completion_tokens")
+            metadata["usage_total_tokens"] = usage.get("total_tokens")
+        error = data.get("error")
+        if isinstance(error, dict):
+            metadata["error_code"] = error.get("code")
+        if "rodiumai_routing" in data:
+            metadata["routing"] = data.get("rodiumai_routing")
+        metadata["fallback_used"] = bool(data.get("fallback_used", False))
+        return metadata
 
     @staticmethod
     def _raise_for_status(response: httpx.Response) -> None:
@@ -163,6 +224,10 @@ class RodiumFinancialAnalysisProvider:
         if status == 429:
             raise FinancialAnalysisRateLimited(
                 "RodiumAI rate limit reached (429)."
+            )
+        if status == 402:
+            raise FinancialAnalysisPaymentRequired(
+                "RodiumAI balance is insufficient (402)."
             )
         if 500 <= status <= 599:
             raise FinancialAnalysisUnavailable(

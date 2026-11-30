@@ -25,6 +25,7 @@ const STRIPPED_HEADERS = [
   'x-forwarded-proto',
   'x-real-ip',
   'x-forwarded-for',
+  'x-bizsense-proxy-secret',
 ]
 
 // IPv4 ou IPv6 simple : refuse tout ce qui pourrait injecter un autre en-tête.
@@ -49,6 +50,12 @@ export async function forwardToApi(context, { pathname, search = '' } = {}) {
   // est écrasée) ; la valeur d'origine est lue avant d'être retirée.
   const clientIp = (context.request.headers.get('cf-connecting-ip') || '').trim()
   if (IP_PATTERN.test(clientIp)) headers.set('x-forwarded-for', clientIp)
+
+  // Preuve que l'appel vient bien de cette Function et non d'un client
+  // joignant directement l'URL Render. Le backend refuse tout appel direct en
+  // production ; la valeur ne doit jamais être exposée au navigateur.
+  const proxySecret = String(context.env?.PROXY_SHARED_SECRET || '').trim()
+  if (proxySecret) headers.set('x-bizsense-proxy-secret', proxySecret)
 
   const init = {
     method: context.request.method,

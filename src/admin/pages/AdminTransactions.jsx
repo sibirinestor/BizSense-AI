@@ -5,6 +5,8 @@ import { useAdminAuth } from '../auth/useAdminAuth.js'
 import { AdminPanelState, AdminPagination, AdminTable } from '../components/index.js'
 import { useAdminResource } from '../hooks/useAdminResource.js'
 import { formatAdminDateTime } from '../lib/adminDashboard.js'
+import { AdminLink } from '../components/AdminLink.jsx'
+import { adminPath } from '../router/adminRoutes.js'
 import {
   channelLabel,
   formatTransactionAmount,
@@ -24,6 +26,10 @@ const TYPES = [
   'supplier_payment',
   'customer_repayment',
   'personal_withdrawal',
+  'internal_transfer',
+  'owner_contribution',
+  'cash_balance_declaration',
+  'mobile_money_balance_declaration',
 ]
 
 const STATUSES = ['confirmed', 'pending_confirmation', 'cancelled', 'corrected']
@@ -34,11 +40,16 @@ export default function AdminTransactions() {
     type: '',
     status: '',
     channel: '',
+    business_id: '',
     date_from: '',
     date_to: '',
     page: 1,
     page_size: 25,
   })
+
+  const businesses = useAdminResource(
+    (signal) => api.businesses({ page: 1, page_size: 100 }, { signal }),
+  )
 
   const resource = useAdminResource(
     (signal) => api.transactions(filters, { signal }).then(normalizeTransactionList),
@@ -93,6 +104,21 @@ export default function AdminTransactions() {
       key: 'description',
       label: 'Description',
       render: (row) => row.description || '—',
+    },
+    {
+      key: 'detail',
+      label: 'Détail',
+      className: 'admin-table__col-action',
+      render: (row) => (
+        <AdminLink
+          to={`${adminPath('transactions')}/${encodeURIComponent(row.id)}`}
+          className="admin-table__link"
+          aria-label={`Voir la transaction ${row.id}`}
+        >
+          Voir le détail
+          <Icon name="arrowRight" size={14} />
+        </AdminLink>
+      ),
     },
   ]
 
@@ -166,6 +192,22 @@ export default function AdminTransactions() {
             <option value="web">Web</option>
           </select>
         </label>
+        <label className="admin-field admin-filters__search">
+          <span className="admin-field__label">Commerce</span>
+          <select
+            className="admin-input admin-select"
+            value={filters.business_id}
+            onChange={(event) => patch({ business_id: event.target.value })}
+            disabled={businesses.status !== 'ready'}
+          >
+            <option value="">Tous les commerces</option>
+            {(businesses.data?.items || []).map((business) => (
+              <option key={business.id} value={business.id}>
+                {business.name} · {business.owner_email || business.owner_name || business.id.slice(0, 8)}
+              </option>
+            ))}
+          </select>
+        </label>
         <label className="admin-field">
           <span className="admin-field__label">Du</span>
           <input
@@ -194,7 +236,7 @@ export default function AdminTransactions() {
           <button
             type="button"
             className="admin-btn admin-btn--ghost"
-            onClick={() => setFilters({ type: '', status: '', channel: '', date_from: '', date_to: '', page: 1, page_size: 25 })}
+            onClick={() => setFilters({ type: '', status: '', channel: '', business_id: '', date_from: '', date_to: '', page: 1, page_size: 25 })}
           >
             Réinitialiser
           </button>

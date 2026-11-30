@@ -10,6 +10,7 @@ from __future__ import annotations
 import inspect
 import json
 import re
+from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import date, datetime, timezone
 from time import perf_counter
@@ -32,12 +33,20 @@ from app.schemas.financial_analysis import (
     FinancialAnalysisResultPayload,
     FinancialSnapshot,
 )
+from app.services.ai_gateway.context import (
+    AIContext,
+    bind_ai_db,
+    reset_ai_context,
+    reset_ai_db,
+    set_ai_context,
+)
 from app.services.audit_service import record_audit
 from app.services.financial_analysis_provider import (
     FinancialAnalysisAuthenticationError,
     FinancialAnalysisConfigurationError,
     FinancialAnalysisDisabled,
     FinancialAnalysisInvalidResponse,
+    FinancialAnalysisPaymentRequired,
     FinancialAnalysisRateLimited,
     FinancialAnalysisTimeout,
     FinancialAnalysisUnavailable,
@@ -51,6 +60,38 @@ from app.services.financial_snapshot_service import (
     canonical_snapshot_json,
     compute_snapshot_hash,
 )
+
+@contextmanager
+def _bound_ai_call(
+    db: Session,
+    *,
+    feature: str,
+    call_type: str = "llm",
+    merchant_id: str | None = None,
+    user_id: str | None = None,
+    channel: str | None = None,
+    correlation_id: str | None = None,
+):
+    """Contexte IA d'un appel provider, restauré même en cas d'erreur."""
+    db_token = bind_ai_db(db)
+    context_token = None
+    try:
+        context_token = set_ai_context(
+            AIContext(
+                merchant_id=merchant_id,
+                user_id=user_id,
+                feature=feature,
+                call_type=call_type,
+                channel=channel,
+                correlation_id=correlation_id,
+            )
+        )
+        yield
+    finally:
+        if context_token is not None:
+            reset_ai_context(context_token)
+        reset_ai_db(db_token)
+
 
 ANALYSIS_TYPE_RECONCILIATION = "reconciliation_explanation"
 STATUS_PROCESSING = "processing"
@@ -67,7 +108,6 @@ AUDIT_FAILED = "ai.analysis.failed"
 PRE_CALL_SAFE_ERROR_CODES = {
     "provider_disabled",
     "configuration_error",
-    "authentication_error",
 }
 # Après un appel externe, toute erreur autre que les codes "pré-appel" est
 # traitée comme une issue incertaine: on ne relance jamais automatiquement
@@ -464,11 +504,15 @@ def _provider_error(exc: Exception) -> AIAnalysisServiceError:
         )
     if isinstance(exc, FinancialAnalysisAuthenticationError):
         return AIAnalysisServiceError(
-            "Service d'analyse financière indisponible.", status_code=503, error_code=exc.code
+            "Accès au fournisseur d'analyse refusé.", status_code=403, error_code=exc.code
+        )
+    if isinstance(exc, FinancialAnalysisPaymentRequired):
+        return AIAnalysisServiceError(
+            "Crédit fournisseur insuffisant.", status_code=402, error_code=exc.code
         )
     if isinstance(exc, FinancialAnalysisRateLimited):
         return AIAnalysisServiceError(
-            "Service d'analyse financière temporairement limité.", status_code=503, error_code=exc.code
+            "Limite du fournisseur d'analyse atteinte.", status_code=429, error_code=exc.code
         )
     if isinstance(exc, FinancialAnalysisTimeout):
         return AIAnalysisServiceError(
@@ -828,6 +872,10 @@ def explain_reconciliation(
 
     provider_name = getattr(provider, "name", None) if provider is not None else None
     model_name = None
+    provider_request_id = None
+    usage = None
+    routing = None
+    fallback_used = False
     external_call_attempted = False
     try:
         resolved_provider = provider or build_financial_analysis_provider()
@@ -835,23 +883,36 @@ def explain_reconciliation(
         # Le provider "none" ne fait aucun appel réseau : son erreur doit rester
         # une erreur pré-appel, reprenable avec la même clé après configuration.
         external_call_attempted = (provider_name or "none") != "none"
-        result = resolved_provider.analyze(snapshot)
-        # analyze peut être async; la factory retourne un provider async.
-        if hasattr(result, "__await__"):
-            import asyncio
+        with _bound_ai_call(
+            db,
+            feature="analyze_financial_snapshot",
+            call_type="llm",
+            merchant_id=business_id,
+            user_id=actor.id if actor else None,
+            channel="web",
+            correlation_id=analysis.id,
+        ):
+            result = resolved_provider.analyze(snapshot)
+            # analyze peut être async; la factory retourne un provider async.
+            if hasattr(result, "__await__"):
+                import asyncio
 
-            try:
-                asyncio.get_running_loop()
-            except RuntimeError:
-                result = asyncio.run(result)
-            else:
-                raise AIAnalysisServiceError(
-                    "Appel provider async non supporté dans ce contexte.",
-                    status_code=500,
-                    error_code="async_context_unsupported",
-                )
+                try:
+                    asyncio.get_running_loop()
+                except RuntimeError:
+                    result = asyncio.run(result)
+                else:
+                    raise AIAnalysisServiceError(
+                        "Appel provider async non supporté dans ce contexte.",
+                        status_code=500,
+                        error_code="async_context_unsupported",
+                    )
         provider_name = result.provider or provider_name
         model_name = result.model
+        provider_request_id = getattr(result, "provider_request_id", None)
+        usage = getattr(result, "usage", None)
+        routing = getattr(result, "routing", None)
+        fallback_used = bool(getattr(result, "fallback_used", False))
         payload = _validate_and_normalize_result(result.payload, snapshot=snapshot)
     except AIAnalysisServiceError as exc:
         effective_code = exc.error_code
@@ -938,6 +999,10 @@ def explain_reconciliation(
             "model": model_name,
             "latency_ms": int((perf_counter() - started) * 1000),
             "confidence": payload.confidence.level,
+            "provider_request_id": provider_request_id,
+            "usage": usage,
+            "routing": routing,
+            "fallback_used": fallback_used,
         },
     )
     db.commit()
@@ -972,9 +1037,17 @@ async def explain_snapshot_for_chat(
 
     try:
         resolved_provider = provider or build_financial_analysis_provider()
-        result = resolved_provider.analyze(snapshot)
-        if inspect.isawaitable(result):
-            result = await result
+        with _bound_ai_call(
+            db,
+            feature="analyze_financial_snapshot",
+            call_type="llm",
+            merchant_id=business_id,
+            channel="chat",
+            correlation_id=close_id,
+        ):
+            result = resolved_provider.analyze(snapshot)
+            if inspect.isawaitable(result):
+                result = await result
         return _validate_and_normalize_result(result.payload, snapshot=snapshot)
     except AIAnalysisServiceError:
         raise

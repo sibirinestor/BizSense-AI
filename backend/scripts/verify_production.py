@@ -42,8 +42,8 @@ class Report:
         print(f"[SKIP] {label} — {reason}")
 
 
-def _get(client: httpx.Client, url: str) -> httpx.Response:
-    return client.get(url, timeout=TIMEOUT)
+def _get(client: httpx.Client, url: str, **kwargs) -> httpx.Response:
+    return client.get(url, timeout=TIMEOUT, **kwargs)
 
 
 def check_health(client: httpx.Client, base: str, report: Report) -> None:

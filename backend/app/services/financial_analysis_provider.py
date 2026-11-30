@@ -50,6 +50,12 @@ class FinancialAnalysisRateLimited(FinancialAnalysisUnavailable):
     code = "rate_limited"
 
 
+class FinancialAnalysisPaymentRequired(FinancialAnalysisUnavailable):
+    """Le solde ou le moyen de paiement du fournisseur est insuffisant."""
+
+    code = "payment_required"
+
+
 class FinancialAnalysisTimeout(FinancialAnalysisUnavailable):
     """Le fournisseur n'a pas répondu dans le délai configuré."""
 
@@ -69,6 +75,10 @@ class FinancialAnalysisResult:
     provider: str
     model: str
     payload: dict[str, Any]
+    provider_request_id: str | None = None
+    usage: dict[str, Any] | None = None
+    routing: dict[str, Any] | None = None
+    fallback_used: bool = False
 
 
 class FinancialAnalysisProvider(Protocol):

@@ -117,7 +117,11 @@ def test_readiness_returns_503_when_the_revision_is_unknown(raw_client, caplog):
 
 
 def test_ahead_revision_is_distinguished_from_a_foreign_one(raw_client):
-    _set_revision("0019_later_migration")
+    # La révision simulée doit rester strictement au-delà de la tête réelle du
+    # code, sinon elle redeviendrait une révision inconnue au même ordinal.
+    head = schema_compat.expected_revision() or "0000_head"
+    next_ordinal = int(head.split("_")[0]) + 1
+    _set_revision(f"{next_ordinal:04d}_later_migration")
     ahead = schema_compat.check_schema_compatibility()
 
     assert ahead.status == schema_compat.SCHEMA_AHEAD

@@ -2,7 +2,6 @@ import asyncio
 import hmac
 import json
 import logging
-from collections.abc import Iterator
 from datetime import datetime, timedelta, timezone
 from typing import Any
 from weakref import WeakValueDictionary
@@ -15,27 +14,41 @@ from sqlalchemy.orm import Session
 
 from app.api.deps import (
     get_db,
+    get_financial_analysis_provider,
     get_sale_extraction_provider,
     get_transcription_provider,
 )
 from app.ai.sale_extraction import SaleExtractionProvider
+from app.services.financial_analysis_provider import FinancialAnalysisProvider
 from app.core.config import get_settings
+from app.core.rate_limit import LoginRateLimiter
 from app.db.session import SessionLocal
 from app.integrations.whatsapp_cloud import (
     WhatsAppCloudError,
     WhatsAppCloudProvider,
     verify_webhook_signature,
 )
-from app.models.conversation import Message, WebhookEvent
-from app.models.enums import MessageDirection, MessageStatus
+from app.integrations.whatsapp_events import (
+    WhatsAppEventKind,
+    WhatsAppMessageKind,
+    extract_interactive_reply,
+    normalize_message,
+    normalize_status,
+    normalize_webhook_payload,
+)
+from app.models.conversation import WebhookEvent
+from app.models.enums import MessageType
 from app.schemas.conversation import SimulatedInboundMessage
 from app.services.message_processor import process_inbound_message
 from app.services.whatsapp_link_service import parse_link_command, redeem_link_code
+from app.services.whatsapp_status_handler import apply_status_event
 from app.transcription.base import AudioTranscriptionProvider
 
 logger = logging.getLogger(__name__)
 
-router = APIRouter(prefix="/webhooks/whatsapp", tags=["whatsapp"])
+# Deux chemins pour la même route : le chemin historique reste servi pendant la
+# migration, le chemin de la mission Meta est la cible documentée.
+router = APIRouter(tags=["whatsapp"])
 
 _CLOUD_PROVIDERS = {"cloud", "meta"}
 _UNSUPPORTED_MESSAGE = (
@@ -49,15 +62,18 @@ _PROCESSING_FAILED = (
     "Je n'ai pas pu traiter ton dernier message et rien n'a été enregistré. "
     "Renvoie-le dans un instant."
 )
-# Réactions, accusés système… : y répondre consommerait le quota gratuit.
-_SILENT_TYPES = {"reaction", "system", "unsupported"}
 # Un webhook Meta est petit. Refuser un corps démesuré évite de charger en
 # mémoire une requête malveillante avant même de vérifier sa signature.
 _MAX_WEBHOOK_BYTES = 1_000_000
 # Les événements non terminés sont repris au démarrage, sur 24 h seulement.
 _RECOVERY_WINDOW = timedelta(hours=24)
 
-# Les messages d'un même commerçant sont traités l'un après l'autre.
+# Les messages d'un même commerçant sont traités l'un après l'autre **dans
+# ce processus**. Avec plusieurs instances API, deux messages du même expéditeur
+# peuvent être traités en parallèle : la revendication en base empêche le double
+# traitement d'un même message, pas le désordre entre deux messages distincts.
+# Une sérialisation inter-instances demanderait un verrou partagé (Redis) ;
+# ce n'est pas nécessaire au MVP mono-instance et c'est documenté comme limite.
 _sender_locks: WeakValueDictionary[str, asyncio.Lock] = WeakValueDictionary()
 
 
@@ -65,7 +81,8 @@ def _is_cloud(provider: str | None) -> bool:
     return (provider or "").strip().lower() in _CLOUD_PROVIDERS
 
 
-@router.get("")
+@router.get("/webhooks/whatsapp")
+@router.get("/api/webhooks/whatsapp")
 async def verify_whatsapp_webhook(
     mode: str | None = Query(default=None, alias="hub.mode"),
     token: str | None = Query(default=None, alias="hub.verify_token"),
@@ -101,23 +118,14 @@ def _build_provider(settings) -> WhatsAppCloudProvider:
         api_version=settings.whatsapp_api_version,
         base_url=settings.whatsapp_graph_base_url,
         timeout_seconds=float(settings.whatsapp_timeout_seconds),
+        max_attempts=int(getattr(settings, "whatsapp_max_attempts", 3)),
+        retry_backoff_seconds=float(
+            getattr(settings, "whatsapp_retry_backoff_seconds", 0.5)
+        ),
+        retry_max_backoff_seconds=float(
+            getattr(settings, "whatsapp_retry_max_backoff_seconds", 4.0)
+        ),
     )
-
-
-def _iter_values(payload: dict[str, Any]) -> Iterator[tuple[dict[str, Any], str]]:
-    """Génère (value, phone_number_id) depuis un payload Meta."""
-    for entry in payload.get("entry") or []:
-        if not isinstance(entry, dict):
-            continue
-        for change in entry.get("changes") or []:
-            if not isinstance(change, dict):
-                continue
-            value = change.get("value") or {}
-            if not isinstance(value, dict):
-                continue
-            metadata = value.get("metadata") or {}
-            phone_number_id = metadata.get("phone_number_id") if isinstance(metadata, dict) else None
-            yield value, str(phone_number_id or "").strip()
 
 
 def interactive_reply_text(message: dict[str, Any]) -> str | None:
@@ -127,26 +135,29 @@ def interactive_reply_text(message: dict[str, Any]) -> str | None:
     `confirm:<pending>:confirm|modify|cancel` ou `cancel:<pending>:confirm|cancel`.
     Le gestionnaire vérifie l'appartenance au pending avant toute action.
     """
-    interactive = message.get("interactive")
-    if not isinstance(interactive, dict):
-        return None
-    reply = interactive.get("button_reply") or interactive.get("list_reply")
-    if not isinstance(reply, dict):
-        return None
-    for key in ("id", "title"):
-        value = str(reply.get(key) or "").strip()
-        if value:
-            return value[:256]
-    return None
+    reply_id, reply_title = extract_interactive_reply(message)
+    return reply_id or reply_title
 
 
-def _sender_name(value: dict[str, Any], wa_id: str) -> str | None:
-    contacts = [c for c in value.get("contacts") or [] if isinstance(c, dict)]
-    contact = next((c for c in contacts if c.get("wa_id") == wa_id), None)
-    if contact is None and len(contacts) == 1:
-        contact = contacts[0]
-    profile = (contact or {}).get("profile")
-    return profile.get("name") if isinstance(profile, dict) else None
+# Limiteur local par IP. En production multi-instances, un limiteur partagé
+# (Redis/DB) reste nécessaire ; cette protection évite déjà les rafales.
+_WEBHOOK_LIMITERS: dict[int, LoginRateLimiter] = {}
+
+
+def _webhook_limiter(limit: int) -> LoginRateLimiter:
+    return _WEBHOOK_LIMITERS.setdefault(
+        limit, LoginRateLimiter(max_attempts=limit, window_seconds=60)
+    )
+
+
+def _enforce_webhook_rate_limit(request: Request, settings) -> None:
+    limit = max(1, int(getattr(settings, "whatsapp_webhook_rate_limit_per_minute", 600)))
+    client = request.client
+    key = client.host if client and client.host else "unknown"
+    limiter = _webhook_limiter(limit)
+    if limiter.is_blocked(key):
+        raise HTTPException(status_code=429, detail="Too many webhook requests")
+    limiter.record_failure(key)
 
 
 def _claim(
@@ -195,39 +206,17 @@ def _finish_claim(
         db.commit()
 
 
-_STATUS_RANK = {MessageStatus.SENT: 0, MessageStatus.DELIVERED: 1, MessageStatus.READ: 2}
-
-
 def _apply_delivery_status(db: Session, item: Any) -> None:
-    """Met à jour un message sortant (envoyé, remis, lu, échoué)."""
-    if not isinstance(item, dict):
+    """Compatibilité : applique un statut brut sans filtrage tenant.
+
+    Le webhook utilise directement ``apply_status_event`` avec le
+    ``phone_number_id`` du canal. Ce wrapper reste pour les appels internes et
+    les tests historiques.
+    """
+    status = normalize_status(item)
+    if status is None:
         return
-    try:
-        new_status = MessageStatus(item.get("status"))
-    except ValueError:
-        return
-    if new_status != MessageStatus.FAILED and new_status not in _STATUS_RANK:
-        return
-    message = db.execute(
-        select(Message).where(
-            Message.external_message_id == str(item.get("id")),
-            Message.direction == MessageDirection.OUTBOUND,
-        )
-    ).scalars().first()
-    if new_status == MessageStatus.FAILED:
-        errors = [e for e in item.get("errors") or [] if isinstance(e, dict)]
-        code = errors[0].get("code") if errors else None
-        logger.error("WhatsApp delivery failed (Meta code %s)", code)
-        if message is not None:
-            message.status = MessageStatus.FAILED
-            message.error_message = f"Meta code {code}"
-    elif (
-        message is not None
-        and message.status in _STATUS_RANK
-        and _STATUS_RANK[new_status] > _STATUS_RANK[message.status]
-    ):
-        # Meta ne garantit pas l'ordre des statuts : ne jamais revenir en arrière.
-        message.status = new_status
+    apply_status_event(db, status)
 
 
 async def _handle_message(
@@ -239,22 +228,28 @@ async def _handle_message(
     max_audio_bytes: int,
     transcription_provider: AudioTranscriptionProvider | None,
     sale_extraction_provider: SaleExtractionProvider | None,
+    financial_analysis_provider: FinancialAnalysisProvider | None = None,
 ) -> None:
-    msg_type = message.get("type")
-    wa_id = message["from"]
-    external_id = message["id"]
-    text = None
-    media_id = None
-    mime_type = None
-    audio_bytes = None
-
-    if msg_type in _SILENT_TYPES:
+    normalized = normalize_message(
+        message,
+        sender_name=sender_name,
+        phone_number_id=phone_number_id,
+    )
+    if normalized is None:
         return
+    if normalized.is_silent:
+        return
+
+    wa_id = normalized.contact_id
+    external_id = normalized.external_message_id
+    text = normalized.text
+    media_id = normalized.media_id
+    mime_type = normalized.media_mime_type
+    audio_bytes = None
 
     await provider.mark_read(external_id)
 
-    if msg_type == "text":
-        text = ((message.get("text") or {}).get("body") or "").strip()
+    if normalized.message_type is WhatsAppMessageKind.TEXT:
         if not text:
             return
         link_code = parse_link_command(text)
@@ -265,10 +260,7 @@ async def _handle_message(
                 )
             await provider.send_text(wa_id, answer)
             return
-    elif msg_type == "audio":
-        audio = message.get("audio") or {}
-        media_id = audio.get("id")
-        mime_type = audio.get("mime_type")
+    elif normalized.message_type is WhatsAppMessageKind.AUDIO:
         if not media_id:
             await provider.send_text(wa_id, _AUDIO_UNAVAILABLE)
             return
@@ -281,10 +273,9 @@ async def _handle_message(
             logger.warning("WhatsApp audio download failed for media_id=%s", media_id)
             await provider.send_text(wa_id, _AUDIO_UNAVAILABLE)
             return
-    elif msg_type == "interactive":
+    elif normalized.message_type is WhatsAppMessageKind.INTERACTIVE:
         # Meta n'accepte pas nos propres boutons comme texte : on relit l'id
         # choisi et on le traite comme s'il avait été tapé.
-        text = interactive_reply_text(message)
         if not text:
             await provider.send_text(wa_id, _UNSUPPORTED_MESSAGE)
             return
@@ -297,19 +288,29 @@ async def _handle_message(
             await provider.send_text(wa_id, answer)
             return
     else:
+        # Image (préparation future) et types inconnus : réponse claire, sans
+        # téléchargement ni interprétation métier.
         await provider.send_text(wa_id, _UNSUPPORTED_MESSAGE)
         return
+
+    if normalized.message_type is WhatsAppMessageKind.AUDIO:
+        message_type = MessageType.AUDIO
+    elif normalized.message_type is WhatsAppMessageKind.INTERACTIVE:
+        message_type = MessageType.INTERACTIVE
+    else:
+        message_type = MessageType.TEXT
 
     inbound = SimulatedInboundMessage(
         from_number=wa_id,
         text=text,
-        message_type=msg_type if msg_type in {"audio", "interactive"} else "text",
+        message_type=message_type,
         media_id=media_id,
         media_mime_type=mime_type,
         media_size_bytes=len(audio_bytes) if audio_bytes else None,
         external_message_id=external_id,
         sender_name=sender_name,
         phone_number_id=phone_number_id,
+        provider_timestamp=normalized.timestamp,
     )
     with SessionLocal() as db:
         await process_inbound_message(
@@ -320,6 +321,7 @@ async def _handle_message(
             authenticated_user=None,
             transcription_provider=transcription_provider,
             sale_extraction_provider=sale_extraction_provider,
+            financial_analysis_provider=financial_analysis_provider,
             audio_bytes_override=audio_bytes,
         )
 
@@ -351,7 +353,8 @@ async def _process_in_background(provider, jobs: list[dict[str, Any]], **context
                 logger.exception("WhatsApp event status could not be saved")
 
 
-@router.post("")
+@router.post("/webhooks/whatsapp")
+@router.post("/api/webhooks/whatsapp")
 async def receive_whatsapp_webhook(
     request: Request,
     background_tasks: BackgroundTasks,
@@ -361,6 +364,9 @@ async def receive_whatsapp_webhook(
     ),
     sale_extraction_provider: SaleExtractionProvider | None = Depends(
         get_sale_extraction_provider
+    ),
+    financial_analysis_provider: FinancialAnalysisProvider | None = Depends(
+        get_financial_analysis_provider
     ),
 ):
     """Acquitte immédiatement Meta ; l'IA et les réponses suivent en arrière-plan."""
@@ -375,6 +381,7 @@ async def receive_whatsapp_webhook(
             status_code=503,
             detail="WHATSAPP_APP_SECRET is required to verify webhook signatures.",
         )
+    _enforce_webhook_rate_limit(request, settings)
 
     content_length = request.headers.get("content-length")
     if content_length:
@@ -397,40 +404,59 @@ async def receive_whatsapp_webhook(
         raise HTTPException(status_code=400, detail="Invalid JSON payload") from exc
     if not isinstance(payload, dict):
         raise HTTPException(status_code=400, detail="Invalid webhook payload")
-    if payload.get("object") != "whatsapp_business_account":
+
+    batch = normalize_webhook_payload(payload)
+    if not batch.object_ok:
         return {"status": "ignored", "handled": 0}
+    if batch.invalid:
+        logger.warning("WhatsApp webhook contained %s invalid event(s)", batch.invalid)
 
     configured_phone_number_id = (settings.whatsapp_phone_number_id or "").strip()
     provider = _build_provider(settings)
     handled = 0
     jobs: list[dict[str, Any]] = []
 
-    for value, phone_number_id in _iter_values(payload):
+    for event in batch.events:
+        phone_number_id = (event.channel.phone_number_id or "").strip()
         if not phone_number_id or phone_number_id != configured_phone_number_id:
             # Un webhook peut couvrir plusieurs numéros Meta : ne jamais répondre
             # depuis le mauvais numéro ni rattacher le message au mauvais commerce.
             logger.warning("Ignoring WhatsApp event for an unconfigured phone_number_id")
             continue
-        for item in value.get("statuses") or []:
-            _apply_delivery_status(db, item)
-        db.commit()
-        for message in value.get("messages") or []:
-            if not isinstance(message, dict) or not message.get("id"):
+
+        if event.kind is WhatsAppEventKind.STATUS:
+            if event.status is None:
                 continue
-            wa_id = message.get("from")
-            if not wa_id:
-                logger.warning("Ignoring WhatsApp message without a phone number")
-                continue
-            handled += 1
-            job = {
-                "message": message,
-                "sender_name": _sender_name(value, wa_id),
-                "phone_number_id": phone_number_id,
-            }
-            if not _claim(db, str(message["id"]), message.get("type"), job):
-                logger.info("Duplicate WhatsApp event ignored: %s", message["id"])
-                continue
-            jobs.append(job)
+            result = apply_status_event(
+                db, event.status, phone_number_id=phone_number_id
+            )
+            # Commit immédiat : un doublon de message plus loin dans le même
+            # payload ne doit pas annuler ce statut via un rollback d'unicité.
+            db.commit()
+            if result.applied:
+                logger.info("WhatsApp delivery status updated: %s", event.status.status)
+            continue
+
+        if event.kind is not WhatsAppEventKind.MESSAGE or event.message is None:
+            continue
+        normalized = event.message
+        handled += 1
+        job = {
+            "message": dict(normalized.raw),
+            "sender_name": normalized.sender_name,
+            "phone_number_id": phone_number_id,
+        }
+        if not _claim(
+            db, normalized.external_message_id, normalized.meta_type, job
+        ):
+            logger.info(
+                "Duplicate WhatsApp event ignored: %s",
+                normalized.external_message_id,
+            )
+            continue
+        jobs.append(job)
+
+    db.commit()
 
     if jobs:
         background_tasks.add_task(
@@ -440,6 +466,7 @@ async def receive_whatsapp_webhook(
             max_audio_bytes=settings.transcription_max_bytes,
             transcription_provider=transcription_provider,
             sale_extraction_provider=sale_extraction_provider,
+            financial_analysis_provider=financial_analysis_provider,
         )
     return {"status": "received", "handled": handled}
 
@@ -512,5 +539,6 @@ async def recover_pending_events() -> int:
         max_audio_bytes=settings.transcription_max_bytes,
         transcription_provider=get_transcription_provider(),
         sale_extraction_provider=get_sale_extraction_provider(),
+        financial_analysis_provider=get_financial_analysis_provider(),
     )
     return len(jobs)

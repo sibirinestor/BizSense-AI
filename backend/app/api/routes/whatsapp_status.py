@@ -2,14 +2,13 @@ from urllib.parse import quote
 
 from fastapi import APIRouter, Body, Depends, HTTPException, Query
 from pydantic import BaseModel, Field
-from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.api.deps import get_current_verified_user, get_db, require_permission
 from app.core.config import get_settings
 from app.core.rbac import Permission
-from app.models.merchant import Business, User
-from app.services.authorization_service import require_business_access
+from app.models.merchant import User
+from app.services.authorization_service import get_user_business_ids, require_business_access
 from app.services.whatsapp_link_service import (
     WhatsAppLinkError,
     create_link_code,
@@ -25,7 +24,8 @@ class LinkCodeRequest(BaseModel):
 
 
 def _business_number(settings) -> str:
-    return "".join(c for c in settings.whatsapp_display_phone_number or "" if c.isdigit())
+    raw = (getattr(settings, "whatsapp_business_phone_number", "") or settings.whatsapp_display_phone_number or "")
+    return "".join(c for c in raw if c.isdigit())
 
 
 def _cloud_configured(settings) -> bool:
@@ -86,14 +86,10 @@ def create_whatsapp_link_code(
         require_business_access(db, current_user, requested_business_id)
         target_business_id = requested_business_id
     else:
-        business = db.execute(
-            select(Business)
-            .where(Business.owner_user_id == current_user.id)
-            .order_by(Business.created_at.asc())
-        ).scalars().first()
-        if business is None:
+        business_ids = get_user_business_ids(db, current_user)
+        if not business_ids:
             raise HTTPException(status_code=404, detail="Business not found")
-        target_business_id = business.id
+        target_business_id = business_ids[0]
 
     try:
         result = create_link_code(

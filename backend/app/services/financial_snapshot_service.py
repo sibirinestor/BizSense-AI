@@ -16,6 +16,7 @@ from datetime import date, datetime, time, timedelta, timezone
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app.core.time_utils import as_utc
 from app.models.accounting import AccountBalanceDeclaration, DailyAccountClose
 from app.models.enums import PaymentMethod, TransactionStatus, TransactionType
 from app.models.finance import CustomerReceivable, Transaction
@@ -33,6 +34,7 @@ from app.schemas.financial_analysis import (
     SnapshotTransactionTypeAggregate,
 )
 from app.services.financial_account_service import get_account_balances
+from app.services.financial_calendar import end_of_day, start_of_day
 from app.services.reconciliation_service import ReconciliationServiceError, get_close
 
 SNAPSHOT_VERSION = "p0b-1"
@@ -49,6 +51,7 @@ _INFLOW_TYPES = {
     TransactionType.CASH_SALE,
     TransactionType.MOBILE_MONEY_SALE,
     TransactionType.CUSTOMER_REPAYMENT,
+    TransactionType.OWNER_CONTRIBUTION,
 }
 _OUTFLOW_TYPES = {
     TransactionType.EXPENSE,
@@ -69,22 +72,6 @@ class FinancialSnapshotError(ValueError):
         super().__init__(message)
         self.message = message
         self.status_code = status_code
-
-
-def _as_utc(value: datetime | None) -> datetime | None:
-    if value is None:
-        return None
-    if value.tzinfo is None:
-        return value.replace(tzinfo=timezone.utc)
-    return value.astimezone(timezone.utc)
-
-
-def _start_of_day(value: date) -> datetime:
-    return datetime.combine(value, time.min, tzinfo=timezone.utc)
-
-
-def _end_of_day(value: date) -> datetime:
-    return datetime.combine(value, time.max, tzinfo=timezone.utc)
 
 
 def _clean_text(value: str | None, limit: int) -> str | None:
@@ -111,7 +98,8 @@ def _transaction_impact(
     transaction: Transaction,
 ) -> tuple[int, int, int, int]:
     """Retourne (entrée trésorerie, sortie trésorerie, non affectée, non rapprochable)."""
-    amount = int(transaction.amount)
+    sign = -1 if transaction.reversal_of_id else 1
+    amount = sign * int(transaction.amount)  # montant signé, pour les flux
     tx_type = TransactionType(transaction.type)
     if tx_type == TransactionType.INTERNAL_TRANSFER:
         if transaction.account_id and transaction.counter_account_id:
@@ -192,12 +180,12 @@ def _build_accounts(
             # clôture a dérivé, l'écart est recalculé et signalé, tandis que
             # les valeurs figées restent disponibles dans snapshot.close.
             difference: int | None = close.declared_balance - theoretical
-            declared_at = _as_utc(close.closed_at)
+            declared_at = as_utc(close.closed_at)
         else:
             declaration = latest_declaration.get(account.id)
             declared = declaration.declared_balance if declaration else None
             difference = declared - theoretical if declared is not None else None
-            declared_at = _as_utc(declaration.declared_at) if declaration else None
+            declared_at = as_utc(declaration.declared_at) if declaration else None
 
         result.append(
             SnapshotAccount(
@@ -244,6 +232,7 @@ def _build_activity(
     stock_purchase_total = 0
     supplier_payment_total = 0
     personal_withdrawal_total = 0
+    owner_contribution_total = 0
     internal_transfer_total = 0
     inflow_total = 0
     outflow_total = 0
@@ -255,10 +244,11 @@ def _build_activity(
     for transaction in transactions:
         tx_type = TransactionType(transaction.type)
         amount = int(transaction.amount)
+        signed_amount = -amount if transaction.reversal_of_id else amount
         inflow, outflow, unassigned, non_reconcilable = _transaction_impact(transaction)
 
         category = _clean_text(transaction.category, MAX_CATEGORY_LENGTH)
-        occurred_at = _as_utc(transaction.occurred_at)
+        occurred_at = as_utc(transaction.occurred_at)
         if occurred_at is None:
             raise FinancialSnapshotError(
                 "Transaction sans date de mouvement.", status_code=409
@@ -283,23 +273,25 @@ def _build_activity(
         stats["non_reconcilable_count"] += non_reconcilable
 
         if tx_type == TransactionType.CASH_SALE:
-            cash_sales_total += amount
+            cash_sales_total += signed_amount
         elif tx_type == TransactionType.MOBILE_MONEY_SALE:
-            mobile_money_sales_total += amount
+            mobile_money_sales_total += signed_amount
         elif tx_type == TransactionType.CREDIT_SALE:
-            credit_sales_total += amount
+            credit_sales_total += signed_amount
         elif tx_type == TransactionType.CUSTOMER_REPAYMENT:
-            repayments_total += amount
+            repayments_total += signed_amount
         elif tx_type == TransactionType.EXPENSE:
-            expense_total += amount
+            expense_total += signed_amount
         elif tx_type == TransactionType.STOCK_PURCHASE:
-            stock_purchase_total += amount
+            stock_purchase_total += signed_amount
         elif tx_type == TransactionType.SUPPLIER_PAYMENT:
-            supplier_payment_total += amount
+            supplier_payment_total += signed_amount
         elif tx_type == TransactionType.PERSONAL_WITHDRAWAL:
-            personal_withdrawal_total += amount
+            personal_withdrawal_total += signed_amount
+        elif tx_type == TransactionType.OWNER_CONTRIBUTION:
+            owner_contribution_total += signed_amount
         elif tx_type == TransactionType.INTERNAL_TRANSFER:
-            internal_transfer_total += amount
+            internal_transfer_total += signed_amount
 
         inflow_total += inflow
         outflow_total += outflow
@@ -339,6 +331,7 @@ def _build_activity(
         stock_purchase_total=stock_purchase_total,
         supplier_payment_total=supplier_payment_total,
         personal_withdrawal_total=personal_withdrawal_total,
+        owner_contribution_total=owner_contribution_total,
         internal_transfer_total=internal_transfer_total,
         inflow_total=inflow_total,
         outflow_total=outflow_total,
@@ -376,6 +369,7 @@ def _build_receivables(
     close_date: date,
     close_end: datetime,
     period_transactions: list[Transaction],
+    business=None,
 ) -> tuple[SnapshotReceivables, bool, int]:
     """Reconstruit les créances ouvertes à la date de clôture.
 
@@ -383,7 +377,7 @@ def _build_receivables(
     on ajoute les remboursements confirmés postérieurs à la clôture afin de
     retrouver le solde tel qu'il était ce jour-là, sans jamais modifier la base.
     """
-    close_start = _start_of_day(close_date)
+    close_start = start_of_day(close_date, business)
     receivables = list(
         db.execute(
             select(CustomerReceivable).where(
@@ -435,7 +429,7 @@ def _build_receivables(
         if receivable.due_date is None:
             without_due_date_count += 1
             continue
-        due_date = _as_utc(receivable.due_date)
+        due_date = as_utc(receivable.due_date)
         if due_date is not None and due_date < close_start:
             overdue_count += 1
             overdue_total += outstanding
@@ -528,9 +522,9 @@ def build_reconciliation_snapshot(
             "Incohérence dans la clôture : différence invalide.", status_code=409
         )
 
-    close_end = _end_of_day(close.close_date)
+    close_end = end_of_day(close.close_date, business)
     period_start = close.close_date - timedelta(days=PERIOD_DAYS - 1)
-    period_start_at = _start_of_day(period_start)
+    period_start_at = start_of_day(period_start, business)
     period_dates = [period_start + timedelta(days=offset) for offset in range(PERIOD_DAYS)]
 
     accounts, close_theoretical_mismatch = _build_accounts(
@@ -565,6 +559,7 @@ def build_reconciliation_snapshot(
         close_date=close.close_date,
         close_end=close_end,
         period_transactions=period_transactions,
+        business=business,
     )
 
     warnings: set[str] = set()

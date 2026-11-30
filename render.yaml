@@ -47,6 +47,8 @@ services:
       - key: MAX_REQUEST_BODY_BYTES
         value: "10000000"
       # URL PostgreSQL externe, ex. Neon (postgresql+psycopg://...?sslmode=require).
+      # URL Neon avec TLS obligatoire : ...?sslmode=require. Sans ce paramètre,
+      # le backend refuse de démarrer en production.
       - key: DATABASE_URL
         sync: false
       - key: AUTH_SECRET_KEY
@@ -62,6 +64,11 @@ services:
       # directement depuis Internet.
       - key: FORWARDED_ALLOW_IPS
         value: "*"
+      # Secret partagé avec la Function Cloudflare Pages. Render le génère ;
+      # recopier la valeur dans la variable PROXY_SHARED_SECRET du projet Pages
+      # avant la bascule. Sans elle, toutes les routes API répondent 403.
+      - key: PROXY_SHARED_SECRET
+        generateValue: true
       # Origine du site publié sur Cloudflare Pages. Ajouter d'autres origines
       # (préversions, futur domaine) séparées par des virgules.
       - key: CORS_ORIGINS
@@ -93,7 +100,11 @@ services:
         sync: false
       - key: WHATSAPP_APP_SECRET
         sync: false
+      - key: WHATSAPP_BUSINESS_PHONE_NUMBER
+        value: "22873394050"
       - key: WHATSAPP_DISPLAY_PHONE_NUMBER
+        sync: false
+      - key: SUPPORT_PHONE
         sync: false
       - key: WHATSAPP_API_VERSION
         value: v26.0
@@ -103,10 +114,16 @@ services:
         value: https://api.rodiumai.io/v1
       - key: FINANCIAL_ANALYSIS_PROVIDER
         value: rodium
+      # Liste blanche obligatoire : seuls ces identifiants fournisseur sont
+      # appelables. Un identifiant absent (ou une liste vide) est refusé, le
+      # modèle n'est jamais activé par défaut.
+      - key: AI_GATEWAY_ALLOWED_MODELS
+        value: rodium:anthropic/claude-haiku-5-5,rodium:google/gemini-3.8-flash,rodium:google/gemini-3.5-transcribe
+      # Identifiants vérifiés dans app/services/ai_gateway/registry.py.
       - key: RODIUM_MODEL
-        value: anthropic/claude-fable-5-2
+        value: anthropic/claude-haiku-5-5
       - key: RODIUM_FALLBACK_MODELS
-        value: google/gemini-3.1-pro-preview
+        value: google/gemini-3.8-flash
       - key: RODIUM_TIMEOUT_SECONDS
         value: "90"
       - key: RODIUM_MAX_OUTPUT_TOKENS
@@ -117,5 +134,7 @@ services:
         value: rodium
       - key: SALE_EXTRACTION_PROVIDER
         value: rodium
+      - key: RODIUM_STT_MODEL
+        value: google/gemini-3.5-transcribe
       - key: TRANSCRIPTION_PROVIDER
         value: rodium

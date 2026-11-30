@@ -128,6 +128,12 @@ const paths = {
       <path d="m9 11.8 2.2 2.2 3.9-4" />
     </>
   ),
+  mail: (
+    <>
+      <rect x="3.2" y="5" width="17.6" height="14" rx="2.4" />
+      <path d="m4.4 6.6 7.6 6 7.6-6" />
+    </>
+  ),
 }
 
 export function Icon({ name, size = 18, strokeWidth = 1.7, className, style }) {
@@ -153,12 +159,19 @@ export function Icon({ name, size = 18, strokeWidth = 1.7, className, style }) {
   )
 }
 
-export function Logo() {
+export function Logo({ tone = 'dark', compact = false }) {
+  const asset = compact
+    ? tone === 'light' ? 'bizsense-symbole-blanc.svg' : 'bizsense-symbole.svg'
+    : tone === 'light' ? 'bizsense-logo-horizontal-blanc.svg' : 'bizsense-logo-horizontal.svg'
+
   return (
-    <span className="brand" aria-label="BizSense AI">
-      <span className="brand__mark">b.</span>
-      <span className="brand__word">bizsense</span>
-      <span className="brand__ai">AI</span>
+    <span className={`brand brand--logo${compact ? ' brand--compact' : ''}`}>
+      <img
+        src={`/brand/${asset}`}
+        alt="BizSense AI"
+        width={compact ? 32 : 160}
+        height={compact ? 32 : 42}
+      />
     </span>
   )
 }

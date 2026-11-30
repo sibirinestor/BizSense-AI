@@ -34,10 +34,26 @@ def test_register_exposes_token_in_dev(raw_client):
     assert data.get("verification_token")
 
 
-def test_register_does_not_expose_token_in_production(raw_client, monkeypatch):
-    # get_settings() is cached; patch the env and clear cache for a production-like check.
+def _enter_production_with_proxy(raw_client, monkeypatch) -> str:
+    secret = "proxy-shared-secret-production-123456"
     monkeypatch.setenv("APP_ENV", "production")
+    monkeypatch.setenv("PROXY_SHARED_SECRET", secret)
+    monkeypatch.setenv("AUTH_SECRET_KEY", "a-very-strong-production-secret-key-123456")
     get_settings.cache_clear()
+    raw_client.headers["X-BizSense-Proxy-Secret"] = secret
+    return secret
+
+
+def _leave_production(raw_client, monkeypatch) -> None:
+    raw_client.headers.pop("X-BizSense-Proxy-Secret", None)
+    monkeypatch.setenv("APP_ENV", "test")
+    monkeypatch.delenv("PROXY_SHARED_SECRET", raising=False)
+    monkeypatch.delenv("AUTH_SECRET_KEY", raising=False)
+    get_settings.cache_clear()
+
+
+def test_register_does_not_expose_token_in_production(raw_client, monkeypatch):
+    _enter_production_with_proxy(raw_client, monkeypatch)
     try:
         resp = _register(raw_client, email="prodtoken@example.com")
         assert resp.status_code == 200
@@ -45,8 +61,7 @@ def test_register_does_not_expose_token_in_production(raw_client, monkeypatch):
         assert data["verification_required"] is True
         assert "verification_token" not in data
     finally:
-        monkeypatch.setenv("APP_ENV", "test")
-        get_settings.cache_clear()
+        _leave_production(raw_client, monkeypatch)
 
 
 def test_resend_verification_returns_generic_ok_for_unknown_email(raw_client):
@@ -74,8 +89,7 @@ def test_resend_verification_does_not_expose_token_in_production(raw_client, mon
     reg = _register(raw_client, email="prodresend@example.com")
     assert reg.status_code == 200
 
-    monkeypatch.setenv("APP_ENV", "production")
-    get_settings.cache_clear()
+    _enter_production_with_proxy(raw_client, monkeypatch)
     try:
         # Clear cooldown so we can test the response shape.
         auth_routes._resend_verification_last_sent.clear()
@@ -85,8 +99,7 @@ def test_resend_verification_does_not_expose_token_in_production(raw_client, mon
         assert data["status"] == "ok"
         assert "verification_token" not in data
     finally:
-        monkeypatch.setenv("APP_ENV", "test")
-        get_settings.cache_clear()
+        _leave_production(raw_client, monkeypatch)
 
 
 def test_verify_expired_token_rejected(raw_client):

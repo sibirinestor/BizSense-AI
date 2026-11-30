@@ -65,8 +65,11 @@ export default function AdminLogin() {
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
   const [showPassword, setShowPassword] = useState(false)
+  const [mfaCode, setMfaCode] = useState('')
+  const [needsMfa, setNeedsMfa] = useState(false)
   const [submitting, setSubmitting] = useState(false)
   const [formError, setFormError] = useState(null)
+  const [enrollment, setEnrollment] = useState(null)
 
   const next = useMemo(() => safeAdminNext(query.next), [query.next])
 
@@ -87,11 +90,50 @@ export default function AdminLogin() {
     setSubmitting(true)
     setFormError(null)
     try {
-      await auth.login(normalizedEmail, password)
+      await auth.login(normalizedEmail, password, mfaCode.trim() || null)
     } catch (error) {
-      setFormError(loginErrorMessage(error))
+      if (error?.code === 'mfa_enrollment_required' && error.enrollmentToken) {
+        await beginEnrollment(error.enrollmentToken)
+      } else {
+        if (String(error?.message || '').includes('Code de vérification')) setNeedsMfa(true)
+        setFormError(loginErrorMessage(error))
+      }
     } finally {
       setSubmitting(false)
+    }
+  }
+
+  async function beginEnrollment(enrollmentToken) {
+    setFormError(null)
+    try {
+      const setup = await auth.api.mfaEnroll(enrollmentToken)
+      setEnrollment({
+        enrollmentToken,
+        secret: setup.secret,
+        uri: setup.provisioning_uri,
+        activationToken: setup.activation_token,
+        code: '',
+        error: null,
+        busy: false,
+      })
+    } catch (error) {
+      setFormError(loginErrorMessage(error))
+    }
+  }
+
+  async function completeEnrollment(event) {
+    event.preventDefault()
+    if (!enrollment || enrollment.busy) return
+    setEnrollment((current) => ({ ...current, busy: true, error: null }))
+    try {
+      await auth.api.mfaActivate(enrollment.activationToken, enrollment.code.trim())
+      await auth.refreshSession()
+    } catch (error) {
+      setEnrollment((current) => ({
+        ...current,
+        busy: false,
+        error: error?.message || 'Activation MFA impossible.',
+      }))
     }
   }
 
@@ -116,6 +158,62 @@ export default function AdminLogin() {
   }
 
   const sessionNotice = !formError && auth.error ? auth.error.message : null
+
+  if (enrollment) {
+    return (
+      <div className="admin-auth">
+        <main className="admin-auth__main">
+          <section className="admin-login" aria-labelledby="admin-enroll-title">
+            <header className="admin-login__head">
+              <p className="admin-eyebrow">Sécurité obligatoire</p>
+              <h1 id="admin-enroll-title" className="admin-login__title">
+                Activer la MFA
+              </h1>
+              <p className="admin-login__sub">
+                Votre mot de passe a été vérifié. Ajoutez maintenant un second facteur avant d’accéder à l’administration.
+              </p>
+            </header>
+            <p className="admin-modal__description">Secret à saisir dans votre application d’authentification :</p>
+            <p className="admin-kv__mono">{enrollment.secret}</p>
+            <form className="admin-login__form" onSubmit={completeEnrollment}>
+              <div className="admin-field">
+                <label className="admin-field__label" htmlFor="admin-enroll-code">Code à 6 chiffres</label>
+                <input
+                  id="admin-enroll-code"
+                  className="admin-input"
+                  inputMode="numeric"
+                  autoComplete="one-time-code"
+                  maxLength={6}
+                  value={enrollment.code}
+                  onChange={(event) =>
+                    setEnrollment((current) => ({ ...current, code: event.target.value, error: null }))
+                  }
+                  disabled={enrollment.busy}
+                  required
+                  autoFocus
+                />
+                <span className="admin-field__hint">
+                  La MFA est obligatoire pour tous les comptes administrateurs en production.
+                </span>
+              </div>
+              {enrollment.error ? (
+                <div className="admin-alert" role="alert">
+                  <p>{enrollment.error}</p>
+                </div>
+              ) : null}
+              <button
+                type="submit"
+                className="admin-btn admin-btn--primary admin-btn--block"
+                disabled={enrollment.busy || enrollment.code.trim().length !== 6}
+              >
+                {enrollment.busy ? 'Activation…' : 'Activer et continuer'}
+              </button>
+            </form>
+          </section>
+        </main>
+      </div>
+    )
+  }
 
   return (
     <div className="admin-auth">
@@ -235,10 +333,33 @@ export default function AdminLogin() {
               </div>
             </div>
 
+            {needsMfa ? (
+              <div className="admin-field">
+                <label className="admin-field__label" htmlFor="admin-mfa">Code de vérification MFA</label>
+                <input
+                  id="admin-mfa"
+                  className="admin-input"
+                  type="text"
+                  inputMode="numeric"
+                  autoComplete="one-time-code"
+                  maxLength={6}
+                  placeholder="Code à 6 chiffres ou code de récupération"
+                  value={mfaCode}
+                  onChange={(event) => {
+                    setMfaCode(event.target.value)
+                    if (formError) setFormError(null)
+                  }}
+                  disabled={submitting}
+                  required
+                />
+                <span className="admin-field__hint">Vous pouvez aussi saisir un code de récupération.</span>
+              </div>
+            ) : null}
+
             <button
               type="submit"
               className="admin-btn admin-btn--primary admin-btn--block admin-login__submit"
-              disabled={submitting || !email.trim() || !password}
+              disabled={submitting || !email.trim() || !password || (needsMfa && !mfaCode.trim())}
             >
               {submitting ? (
                 <>

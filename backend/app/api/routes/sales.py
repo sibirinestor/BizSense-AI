@@ -4,29 +4,20 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, selectinload
 
 from app.api.deps import get_db, require_permission
+from app.api.pagination import page_limit, page_offset
 from app.core.rbac import Permission
 from app.models.merchant import User
 from app.models.sales import Sale
 from app.schemas.sale import SaleConfirm, SaleCreate, SaleRead, SaleUpdate
 from app.services.authorization_service import (
-    get_user_business_ids,
-    require_business_access,
     require_resource_business_access,
+    resolve_business_id,
+    scope_to_authorized_businesses,
 )
 from app.services.audit_service import record_audit
 from app.services.sale_service import cancel_sale, confirm_sale, create_sale, update_pending_sale
 
 router = APIRouter(prefix="/api/sales", tags=["sales"])
-
-
-def _resolve_business_id(db: Session, current_user: User, business_id: str | None) -> str:
-    if business_id:
-        require_business_access(db, current_user, business_id)
-        return business_id
-    business_ids = get_user_business_ids(db, current_user)
-    if not business_ids:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Business not found")
-    return business_ids[0]
 
 
 def _get_sale_or_404(db: Session, current_user: User, sale_id: str) -> Sale:
@@ -50,7 +41,7 @@ def create_sale_endpoint(
     db: Session = Depends(get_db),
     current_user: User = Depends(require_permission(Permission.FINANCE_WRITE)),
 ) -> SaleRead:
-    resolved_business_id = _resolve_business_id(db, current_user, business_id)
+    resolved_business_id = resolve_business_id(db, current_user, business_id)
 
     # Rejeu d'une même requête : renvoyer la vente déjà créée plutôt que d'en
     # créer une seconde (double clic, retry réseau, proxy).
@@ -108,19 +99,23 @@ def create_sale_endpoint(
 @router.get("", response_model=list[SaleRead])
 def list_sales(
     business_id: str | None = None,
+    limit: int = Depends(page_limit),
+    offset: int = Depends(page_offset),
     db: Session = Depends(get_db),
     current_user: User = Depends(require_permission(Permission.FINANCE_READ)),
 ) -> list[SaleRead]:
-    stmt = select(Sale).options(selectinload(Sale.lines)).order_by(Sale.sale_date.desc(), Sale.created_at.desc())
-    if business_id:
-        require_business_access(db, current_user, business_id)
-        stmt = stmt.where(Sale.business_id == business_id)
-    else:
-        business_ids = get_user_business_ids(db, current_user)
-        if not business_ids:
-            return []
-        stmt = stmt.where(Sale.business_id.in_(business_ids))
-    return list(db.execute(stmt).scalars().all())
+    stmt = scope_to_authorized_businesses(
+        select(Sale)
+        .options(selectinload(Sale.lines))
+        .order_by(Sale.sale_date.desc(), Sale.created_at.desc()),
+        model=Sale,
+        db=db,
+        user=current_user,
+        business_id=business_id,
+    )
+    if stmt is None:
+        return []
+    return list(db.execute(stmt.offset(offset).limit(limit)).scalars().all())
 
 
 @router.get("/{sale_id}", response_model=SaleRead)

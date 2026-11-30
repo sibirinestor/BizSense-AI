@@ -48,16 +48,81 @@ jobs:
         run: |
           alembic heads > /tmp/heads.txt
           test "$(wc -l < /tmp/heads.txt)" -eq 1
+          head_rev="$(awk '{print $1}' /tmp/heads.txt)"
+          test -n "$head_rev"
+          echo "ALEMBIC_HEAD=$head_rev" >> "$GITHUB_ENV"
         env:
           DATABASE_URL: postgresql+psycopg://bizsense:bizsense@localhost:5432/bizsense_test
       - name: Migrate PostgreSQL to head
         run: alembic upgrade head
         env:
           DATABASE_URL: postgresql+psycopg://bizsense:bizsense@localhost:5432/bizsense_test
+      - name: Verify migrated PostgreSQL schema
+        run: |
+          python - <<'PY'
+          import os
+          from sqlalchemy import create_engine, inspect, text
+
+          engine = create_engine(os.environ["DATABASE_URL"])
+          with engine.connect() as conn:
+              revision = conn.execute(text("SELECT version_num FROM alembic_version")).scalar_one()
+              tables = set(inspect(conn).get_table_names())
+
+          required = {
+              "users", "businesses", "transactions", "sales",
+              "financial_accounts", "daily_account_closes", "webhook_events",
+              # Le lot 0026 est migré mais reste hors du périmètre public du MVP.
+              "suppliers", "supplier_debts", "supplier_debt_payments", "stock_movements",
+          }
+          missing = required - tables
+          # La tête est lue depuis les scripts Alembic : une nouvelle migration
+          # ne doit pas exiger de modifier cette assertion à la main.
+          expected = os.environ["ALEMBIC_HEAD"]
+          assert revision == expected, (revision, expected)
+          assert not missing, sorted(missing)
+          engine.dispose()
+          print(f"schema OK: {revision}, {len(tables)} tables")
+          PY
+        env:
+          DATABASE_URL: postgresql+psycopg://bizsense:bizsense@localhost:5432/bizsense_test
+      - name: Audit Python dependencies
+        run: |
+          python -m pip install --quiet pip-audit
+          pip-audit -r requirements.txt
       - name: Run tests
-        run: python -m pytest -q
+        run: python -m pytest -o addopts='' -q
         env:
           BIZSENSE_TEST_POSTGRES_URL: postgresql+psycopg://bizsense:bizsense@localhost:5432/bizsense_test
+      - name: Run PostgreSQL concurrency and onboarding tests
+        run: |
+          python -m pytest -o addopts='' -q \
+            app/tests/test_pg_financial_concurrency.py \
+            app/tests/test_phase14b_onboarding_hardening.py::test_two_independent_connections_confirm_without_creating_two_accounts
+        env:
+          BIZ_TEST_USE_POSTGRES: "1"
+          BIZSENSE_TEST_POSTGRES_URL: postgresql+psycopg://bizsense:bizsense@localhost:5432/bizsense_test
+      - name: Cleanup temporary PostgreSQL schemas
+        if: always()
+        run: |
+          python - <<'PY'
+          import os
+          from sqlalchemy import create_engine, text
+
+          engine = create_engine(os.environ["DATABASE_URL"])
+          with engine.begin() as conn:
+              schemas = [
+                  row[0]
+                  for row in conn.execute(
+                      text("SELECT nspname FROM pg_namespace WHERE nspname LIKE 'bizsense_conc_%'")
+                  )
+              ]
+              for schema in schemas:
+                  conn.execute(text(f'DROP SCHEMA "{schema}" CASCADE'))
+          engine.dispose()
+          print(f"cleaned {len(schemas)} temporary schema(s)")
+          PY
+        env:
+          DATABASE_URL: postgresql+psycopg://bizsense:bizsense@localhost:5432/bizsense_test
 
   frontend:
     name: Frontend (tests + build)
@@ -69,6 +134,8 @@ jobs:
           node-version: "20"
           cache: npm
       - run: npm ci
+      - name: Audit production npm dependencies
+        run: npm audit --omit=dev --audit-level=high
       - run: npm test
       - run: npm run build
 

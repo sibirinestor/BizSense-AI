@@ -54,6 +54,7 @@ export function normalizeAdminSession(me) {
       display_name: typeof me.display_name === 'string' ? me.display_name : null,
       role: me.role,
       is_active: me.is_active !== false,
+      mfa_enabled: me.mfa_enabled === true,
     },
     permissions,
   }
@@ -106,6 +107,11 @@ export function createAdminSessionController({ api = createAdminApi() } = {}) {
 
   api.setUnauthorizedHandler?.(expireSession)
 
+  function hasSession() {
+    if (typeof api.hasSession === 'function') return api.hasSession()
+    return Boolean(tokenStore.read())
+  }
+
   function loadSession(gen) {
     emit({ status: 'loading', error: null })
 
@@ -148,7 +154,7 @@ export function createAdminSessionController({ api = createAdminApi() } = {}) {
   function refreshSession() {
     if (refreshPromise) return refreshPromise
 
-    if (!tokenStore.read()) {
+    if (!hasSession()) {
       anonymous()
       return Promise.resolve(null)
     }
@@ -176,7 +182,7 @@ export function createAdminSessionController({ api = createAdminApi() } = {}) {
     }
     started = true
 
-    if (!tokenStore.read()) {
+    if (!hasSession()) {
       anonymous()
       return Promise.resolve(getState())
     }
@@ -185,16 +191,24 @@ export function createAdminSessionController({ api = createAdminApi() } = {}) {
     return refreshSession().catch(() => getState())
   }
 
-  function login(email, password) {
+  function login(email, password, mfaCode = null) {
     const gen = ++generation
     refreshPromise = null
     tokenStore.clear()
     anonymous()
 
-    return api.login({ email, password }).then(
+    return api.login({ email, password, mfa_code: mfaCode }).then(
       (data) => {
         if (gen !== generation) return null
-        tokenStore.write(data.access_token)
+        if (data?.mfa_enrollment_required) {
+          anonymous()
+          const error = new Error('Configuration MFA requise avant la connexion.')
+          error.code = 'mfa_enrollment_required'
+          error.enrollmentToken = data.enrollment_token
+          error.expiresIn = data.mfa_enrollment_expires_in
+          throw error
+        }
+        if (data?.access_token) tokenStore.write(data.access_token)
         return loadSession(gen)
       },
       (error) => {
@@ -210,8 +224,7 @@ export function createAdminSessionController({ api = createAdminApi() } = {}) {
   function logout() {
     generation += 1
     refreshPromise = null
-    const token = tokenStore.read()
-    const request = token ? api.logout().catch(() => null) : Promise.resolve(null)
+    const request = hasSession() ? api.logout().catch(() => null) : Promise.resolve(null)
 
     return request.then(() => {
       tokenStore.clear()

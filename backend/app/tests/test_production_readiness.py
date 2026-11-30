@@ -37,19 +37,26 @@ def test_readiness_never_exposes_secrets(raw_client):
     assert isinstance(body["email_missing"], list)
 
 
-def test_cors_allows_the_public_render_frontend(raw_client):
+def test_cors_allows_only_the_configured_origins(raw_client):
+    allowed_origin = "http://localhost:5173"
     response = raw_client.options(
+        "/auth/register",
+        headers={
+            "Origin": allowed_origin,
+            "Access-Control-Request-Method": "POST",
+        },
+    )
+    assert response.status_code == 200, response.text
+    assert response.headers.get("access-control-allow-origin") == allowed_origin
+
+    rejected = raw_client.options(
         "/auth/register",
         headers={
             "Origin": "https://bizsense-web.onrender.com",
             "Access-Control-Request-Method": "POST",
         },
     )
-    assert response.status_code == 200, response.text
-    assert (
-        response.headers.get("access-control-allow-origin")
-        == "https://bizsense-web.onrender.com"
-    )
+    assert rejected.headers.get("access-control-allow-origin") is None
 
 
 def test_pending_whatsapp_event_is_replayed_after_restart(client, cloud, db_session):  # noqa: F811

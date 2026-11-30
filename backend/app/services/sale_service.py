@@ -15,7 +15,7 @@ from app.models.merchant import FinancialAccount
 from app.models.sales import Sale, SaleLine
 from app.schemas.sale import SaleCreate, SaleLineCreate, SaleUpdate
 from app.schemas.transaction import TransactionOperationDraft
-from app.services.confirmation_service import _apply_operation_to_accounts
+from app.services.confirmation_service import apply_operation_to_accounts
 from app.services.financial_rules import validate_operations
 
 
@@ -36,7 +36,7 @@ def _money_from_decimal(value: Decimal) -> int:
     return int(value.quantize(Decimal("1"), rounding=ROUND_HALF_UP))
 
 
-def _compute_line_total(quantity: Decimal, unit_price: int) -> int:
+def compute_line_total(quantity: Decimal, unit_price: int) -> int:
     return _money_from_decimal((Decimal(quantity) * Decimal(unit_price)))
 
 
@@ -77,7 +77,7 @@ def _build_line(db: Session, *, business_id: str, line_in: SaleLineCreate) -> Sa
     if unit_price < 0:
         raise ValueError("Negative price not allowed")
 
-    line_total = _compute_line_total(line_in.quantity, unit_price)
+    line_total = compute_line_total(line_in.quantity, unit_price)
     if line_total < 0:
         raise ValueError("Invalid line total")
 
@@ -93,7 +93,7 @@ def _build_line(db: Session, *, business_id: str, line_in: SaleLineCreate) -> Sa
     )
 
 
-def _recompute_totals(sale: Sale) -> None:
+def recompute_totals(sale: Sale) -> None:
     subtotal = sum(line.line_total for line in sale.lines)
     if sale.discount_total < 0:
         raise ValueError("Discount cannot be negative")
@@ -152,7 +152,7 @@ def create_sale(db: Session, *, business_id: str, payload: SaleCreate) -> SaleSe
     )
     sale.lines = lines
     try:
-        _recompute_totals(sale)
+        recompute_totals(sale)
     except ValueError as e:
         return SaleServiceResult(ok=False, error=str(e))
 
@@ -209,7 +209,7 @@ def update_pending_sale(db: Session, *, sale: Sale, payload: SaleUpdate) -> Sale
         db.flush()
 
     try:
-        _recompute_totals(sale)
+        recompute_totals(sale)
     except ValueError as e:
         return SaleServiceResult(ok=False, sale=sale, error=str(e))
 
@@ -307,7 +307,7 @@ def confirm_sale(db: Session, *, sale: Sale, payment_method: str | None = None) 
     if not sale.lines:
         return SaleServiceResult(ok=False, sale=sale, error="Sale must have at least one line")
     try:
-        _recompute_totals(sale)
+        recompute_totals(sale)
     except ValueError as e:
         return SaleServiceResult(ok=False, sale=sale, error=str(e))
     if sale.total_amount <= 0:
@@ -346,7 +346,7 @@ def confirm_sale(db: Session, *, sale: Sale, payment_method: str | None = None) 
                 created.append(existing_tx)
                 continue
 
-            applied = _apply_operation_to_accounts(db, business_id=sale.business_id, op=op)
+            applied = apply_operation_to_accounts(db, business_id=sale.business_id, op=op)
             if applied.receivable is not None and op.transaction_type == TransactionType.CREDIT_SALE:
                 applied.receivable.sale_id = sale.id
                 applied.receivable.due_date = sale.due_date

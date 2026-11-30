@@ -117,7 +117,21 @@ def test_weekly_summary_exposes_complete_status(client, auth_context, db_session
     assert body["quality"]["status"] == "COMPLET"
     assert body["quality"]["missing_days"] == []
     assert body["expected_cash_total"] == 9300
+    assert body["expected_cash_period_delta"] == (
+        body["expected_cash_total"] - body["opening_balance_total"]
+    )
     assert body["gap_total"] == 0
+    # Non-régression du contrat : les champs historiques restent présents.
+    for field in (
+        "week_start",
+        "week_end",
+        "opening_balance_total",
+        "collected_sales_total",
+        "expenses_total",
+        "declared_cash_total",
+        "quality",
+    ):
+        assert field in body
 
 
 def test_weekly_summary_exposes_partial_status(client, auth_context, db_session):

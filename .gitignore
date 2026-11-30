@@ -34,6 +34,11 @@ tmp/
 *.db-wal
 *.db-shm
 
+# Sauvegardes de base : contiennent des données personnelles, jamais publiées
+backups/
+*.dump
+*.sql.gz
+
 # OS / editor
 .idea/
 .DS_Store

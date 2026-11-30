@@ -1,45 +1,19 @@
 import json
-from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException, Request, status
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy.orm import Session
 
 from app.api.deps import get_db, require_admin_permission
-from app.core.config import get_settings
 from app.core.rbac import Permission
 from app.models.admin import PlatformSetting
 from app.services.audit_service import record_audit
+from app.services import platform_settings_service as settings_service
 
 router = APIRouter(prefix="/api/admin/settings", tags=["admin-settings"])
 
-# Clés autorisées : aucune ne contient de secret d'environnement.
-ALLOWED_KEYS: dict[str, type] = {
-    "platform.name": str,
-    "support.email": str,
-    "support.phone": str,
-    "default.currency": str,
-    "default.timezone": str,
-    "default.locale": str,
-    "privacy.contact_email": str,
-    "terms.version": str,
-    "maintenance.enabled": bool,
-}
-
-
-def _defaults() -> dict[str, Any]:
-    settings = get_settings()
-    return {
-        "platform.name": settings.app_name,
-        "support.email": settings.privacy_contact_email or "",
-        "support.phone": "",
-        "default.currency": settings.default_currency,
-        "default.timezone": settings.default_timezone,
-        "default.locale": "fr",
-        "privacy.contact_email": settings.privacy_contact_email or "",
-        "terms.version": "2026-11-25",
-        "maintenance.enabled": False,
-    }
+# Conservé comme alias public : aucune clé ne contient de secret d'environnement.
+ALLOWED_KEYS: dict[str, type] = settings_service.ALLOWED_KEYS
 
 
 class SettingUpdateRequest(BaseModel):
@@ -54,18 +28,22 @@ def get_platform_settings(
     _admin=Depends(require_admin_permission(Permission.ADMIN_SETTINGS_READ)),
     db: Session = Depends(get_db),
 ):
-    values = _defaults()
-    stored = db.query(PlatformSetting).all()
-    for row in stored:
-        if row.key in ALLOWED_KEYS:
-            try:
-                values[row.key] = json.loads(row.value_json)
-            except (TypeError, ValueError):
-                continue
+    """Valeurs effectivement lues par l'application.
+
+    ``scopes`` indique pour chaque clé si elle agit sur le runtime, si elle est
+    en lecture seule (preuve de consentement) ou si elle dépend de
+    l'environnement. L'interface n'affiche donc plus de réglage décoratif.
+    """
     return {
-        "settings": values,
+        "settings": settings_service.read_settings(db),
         "allowed_keys": sorted(ALLOWED_KEYS),
-        "note": "Les secrets restent gérés par les variables d’environnement du déploiement.",
+        "read_only_keys": sorted(settings_service.READ_ONLY_KEYS),
+        "scopes": dict(settings_service.KEY_SCOPES),
+        "note": (
+            "Ces paramètres sont lus par le backend (application, valeurs par défaut, "
+            "maintenance). Les secrets, clés API et URLs d'infrastructure restent gérés "
+            "exclusivement par les variables d'environnement du déploiement."
+        ),
     }
 
 
@@ -79,11 +57,41 @@ def update_platform_setting(
     expected = ALLOWED_KEYS.get(payload.key)
     if expected is None:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Setting key not allowed")
+    if payload.key in settings_service.READ_ONLY_KEYS:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="This setting is read-only (consent evidence)",
+        )
     if not isinstance(payload.value, expected):
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
             detail=f"Value must be {expected.__name__}",
         )
+    if payload.key == "default.currency":
+        currency = str(payload.value).strip().upper()
+        if not currency or len(currency) > 8:
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                detail="Invalid currency code",
+            )
+        payload.value = currency
+    if payload.key == "default.locale":
+        if str(payload.value).strip().lower() not in {"fr", "en"}:
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                detail="Only fr and en are available as default locale",
+            )
+        payload.value = str(payload.value).strip().lower()
+    if payload.key == "default.timezone":
+        from zoneinfo import ZoneInfo
+
+        try:
+            ZoneInfo(str(payload.value).strip())
+        except Exception as exc:
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                detail="Invalid timezone",
+            ) from exc
 
     row = db.get(PlatformSetting, payload.key)
     if row is None:
@@ -104,4 +112,5 @@ def update_platform_setting(
         metadata={"key": payload.key, "version": row.version},
     )
     db.commit()
+    settings_service.invalidate_cache()
     return {"key": payload.key, "value": payload.value, "version": row.version}

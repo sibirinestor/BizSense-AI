@@ -15,7 +15,10 @@ from app.models.enums import PaymentMethod, TransactionStatus, TransactionType
 from app.models.finance import Transaction
 from app.models.merchant import FinancialAccount
 from app.services.financial_analysis_provider import (
+    FinancialAnalysisAuthenticationError,
     FinancialAnalysisDisabled,
+    FinancialAnalysisPaymentRequired,
+    FinancialAnalysisRateLimited,
     FinancialAnalysisResult,
     FinancialAnalysisTimeout,
     FinancialAnalysisUnavailable,
@@ -32,11 +35,18 @@ def _now() -> datetime:
     return datetime.now(timezone.utc)
 
 
-def _account(db, *, business_id: str, name: str = "Caisse cash", opening_balance: int = 0) -> FinancialAccount:
+def _account(
+    db,
+    *,
+    business_id: str,
+    name: str = "Caisse cash",
+    opening_balance: int = 0,
+    account_type: str = "cash",
+) -> FinancialAccount:
     account = FinancialAccount(
         business_id=business_id,
         name=name,
-        account_type="cash",
+        account_type=account_type,
         currency="XOF",
         opening_balance=opening_balance,
         current_balance=opening_balance,
@@ -372,6 +382,34 @@ def test_provider_unavailable(client, db_session, auth_context):
     assert resp.status_code == 503
 
 
+@pytest.mark.parametrize(
+    "exc,expected_status,expected_code",
+    [
+        (FinancialAnalysisPaymentRequired("402"), 402, "payment_required"),
+        (FinancialAnalysisAuthenticationError("403"), 403, "authentication_error"),
+        (FinancialAnalysisRateLimited("429"), 429, "rate_limited"),
+    ],
+)
+def test_provider_terminal_errors_keep_their_status(
+    client, db_session, auth_context, exc, expected_status, expected_code
+):
+    _, close = _seed_balanced(db_session, business_id=auth_context["business_id"])
+    provider = FakeProvider(exc=exc)
+    from app.services import financial_analysis_service as svc
+    old = svc.build_financial_analysis_provider
+    svc.build_financial_analysis_provider = lambda *a, **k: provider
+    try:
+        resp = client.post(
+            "/api/ai/explain-reconciliation",
+            json={"close_id": close.id},
+            headers={"Idempotency-Key": f"idem-terminal-{expected_status:03d}"},
+        )
+    finally:
+        svc.build_financial_analysis_provider = old
+    assert resp.status_code == expected_status
+    assert resp.headers.get("X-Error-Code") == expected_code
+
+
 # 12. Timeout
 def test_provider_timeout(client, db_session, auth_context):
     _, close = _seed_balanced(db_session, business_id=auth_context["business_id"])
@@ -484,7 +522,13 @@ def test_idempotent_replay(client, db_session, auth_context):
 def test_same_idempotency_key_different_close_conflicts(client, db_session, auth_context):
     close1 = _seed_positive_gap(db_session, business_id=auth_context["business_id"])
     # second close on another account/same business
-    account2 = _account(db_session, business_id=auth_context["business_id"], name="Mobile Money", opening_balance=1000)
+    account2 = _account(
+        db_session,
+        business_id=auth_context["business_id"],
+        name="Mobile Money",
+        opening_balance=1000,
+        account_type="mobile_money",
+    )
     close_date = date.today()
     _tx(db_session, business_id=auth_context["business_id"], account_id=account2.id, tx_type=TransactionType.MOBILE_MONEY_SALE, amount=500, occurred_at=datetime.combine(close_date, time(10, 0), tzinfo=timezone.utc))
     close2 = _close(db_session, business_id=auth_context["business_id"], account_id=account2.id, close_date=close_date, theoretical=1500, declared=1500)

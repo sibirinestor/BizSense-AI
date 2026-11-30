@@ -16,7 +16,7 @@ from sqlalchemy.orm import Session
 from app.api.deps import get_db, get_phone_verification_provider
 from app.core.client_ip import resolve_client_ip
 from app.core.config import get_settings, phone_code_exposure_allowed
-from app.core.rate_limit import LoginRateLimiter
+from app.core.rate_limit import SharedRateLimiter
 from app.messaging.base import MessagingProvider
 from app.services.login_otp_service import DELIVERY_FAILED, send_login_otp
 from app.services.whatsapp_access_service import AccessLinkError, exchange_access_link
@@ -27,7 +27,7 @@ router = APIRouter(prefix="/api/onboarding", tags=["onboarding"])
 
 # Un lien est déjà un secret aléatoire : ce limiteur borne seulement l'abus
 # d'échanges et de renvois de codes depuis une même IP.
-access_exchange_limiter = LoginRateLimiter(max_attempts=10, window_seconds=3600)
+access_exchange_limiter = SharedRateLimiter(max_attempts=10, window_seconds=3600, prefix="onboarding-access")
 
 GENERIC_ACCESS_LINK_MESSAGE = "Lien d'accès invalide ou expiré."
 
@@ -94,14 +94,16 @@ async def exchange_access(
             ),
         }
 
+    # Minimisation : le numéro complet n'est jamais renvoyé au navigateur.
+    # Le titulaire du lien connaît son numéro et le saisit dans le formulaire.
+    masked = _mask_phone(target.phone_e164)
     response: dict = {
         "status": delivery.status,
-        "phone_number": target.phone_e164,
-        "phone_masked": _mask_phone(target.phone_e164),
+        "phone_masked": masked,
         "expires_in": delivery.expires_in,
         "message": (
-            "Un code de connexion vient d'être envoyé sur WhatsApp. "
-            "Le lien seul ne connecte pas : saisissez ce code."
+            f"Un code de connexion vient d'être envoyé sur WhatsApp au numéro {masked}. "
+            "Saisissez votre numéro complet, puis ce code."
         ),
     }
     if phone_code_exposure_allowed(settings) and delivery.code:

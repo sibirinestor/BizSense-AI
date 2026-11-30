@@ -3,26 +3,21 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.api.deps import get_current_verified_user, get_db
+from app.api.pagination import page_limit, page_offset
 from app.models.catalog import Category, Product
 from app.models.merchant import User
 from app.schemas.catalog import ProductCreate, ProductRead, ProductUpdate
-from app.services.authorization_service import get_user_business_ids, require_business_access, require_resource_business_access
+from app.services.authorization_service import (
+    require_resource_business_access,
+    resolve_business_id,
+    scope_to_authorized_businesses,
+)
 
 router = APIRouter(prefix="/api/products", tags=["products"])
 
 
 def _normalize_name(value: str) -> str:
     return " ".join(value.strip().split()).lower()
-
-
-def _resolve_business_id(db: Session, current_user: User, business_id: str | None) -> str:
-    if business_id:
-        require_business_access(db, current_user, business_id)
-        return business_id
-    business_ids = get_user_business_ids(db, current_user)
-    if not business_ids:
-        raise HTTPException(status_code=404, detail="Business not found")
-    return business_ids[0]
 
 
 def _validate_category_for_business(db: Session, current_user: User, business_id: str, category_id: str) -> Category:
@@ -41,23 +36,25 @@ def list_products(
     business_id: str | None = None,
     category_id: str | None = None,
     include_inactive: bool = False,
+    limit: int = Depends(page_limit),
+    offset: int = Depends(page_offset),
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_verified_user),
 ) -> list[ProductRead]:
-    stmt = select(Product).order_by(Product.created_at.desc())
-    if business_id:
-        require_business_access(db, current_user, business_id)
-        stmt = stmt.where(Product.business_id == business_id)
-    else:
-        business_ids = get_user_business_ids(db, current_user)
-        if not business_ids:
-            return []
-        stmt = stmt.where(Product.business_id.in_(business_ids))
+    stmt = scope_to_authorized_businesses(
+        select(Product).order_by(Product.created_at.desc()),
+        model=Product,
+        db=db,
+        user=current_user,
+        business_id=business_id,
+    )
+    if stmt is None:
+        return []
     if category_id:
         stmt = stmt.where(Product.category_id == category_id)
     if not include_inactive:
         stmt = stmt.where(Product.is_active.is_(True))
-    rows = db.execute(stmt).scalars().all()
+    rows = db.execute(stmt.offset(offset).limit(limit)).scalars().all()
     return [ProductRead.model_validate(r) for r in rows]
 
 
@@ -68,7 +65,7 @@ def create_product(
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_verified_user),
 ) -> ProductRead:
-    target_business_id = _resolve_business_id(db, current_user, business_id)
+    target_business_id = resolve_business_id(db, current_user, business_id)
     if payload.category_id:
         _validate_category_for_business(db, current_user, target_business_id, payload.category_id)
 

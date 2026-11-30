@@ -18,6 +18,9 @@ class SimulatedInboundMessage(BaseModel):
     external_message_id: str | None = None
     sender_name: str | None = None
     phone_number_id: str | None = Field(default=None, max_length=64)
+    # Horodatage fourni par le canal (Meta), conservé dans le payload brut.
+    # La date de réception locale reste la référence d'audit.
+    provider_timestamp: datetime | None = None
 
 
 class OutboundMessage(BaseModel):

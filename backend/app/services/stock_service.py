@@ -1,0 +1,217 @@
+"""Suivi de stock des produits.
+
+Règles :
+
+* le stock est **opt-in** : un produit avec ``track_stock=False`` reste vendable
+  sans inventaire ;
+* dès que le suivi est actif, aucune quantité ne peut devenir négative : une
+  vente qui dépasserait le stock disponible est refusée avant écriture ;
+* tout changement de quantité crée un mouvement tracé (entrée, sortie, ou sortie
+  générée par une vente confirmée).
+"""
+
+from __future__ import annotations
+
+from datetime import datetime, timezone
+from decimal import Decimal
+
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from app.models.catalog import Product
+from app.models.merchant import User
+from app.models.sales import Sale
+from app.models.stock import STOCK_MOVEMENT_IN, STOCK_MOVEMENT_OUT, StockMovement
+from app.schemas.stock import StockMovementCreate
+from app.services.audit_service import record_audit
+
+
+class StockServiceError(Exception):
+    def __init__(self, message: str, status_code: int = 400) -> None:
+        super().__init__(message)
+        self.message = message
+        self.status_code = status_code
+
+
+def utcnow() -> datetime:
+    return datetime.now(timezone.utc)
+
+
+def _as_decimal(value) -> Decimal:
+    return Decimal(str(value or 0))
+
+
+def is_low_stock(product: Product) -> bool:
+    if not product.track_stock or product.low_stock_threshold is None:
+        return False
+    return _as_decimal(product.quantity) <= _as_decimal(product.low_stock_threshold)
+
+
+def create_movement(
+    db: Session,
+    *,
+    product: Product,
+    payload: StockMovementCreate,
+    actor: User,
+    request=None,
+) -> StockMovement:
+    quantity = _as_decimal(payload.quantity)
+    if quantity <= 0:
+        raise StockServiceError("La quantité doit être supérieure à zéro.", status_code=422)
+
+    if not product.track_stock:
+        raise StockServiceError(
+            "Activez le suivi de stock de ce produit avant d'enregistrer un mouvement.",
+            status_code=409,
+        )
+
+    if payload.movement_type == STOCK_MOVEMENT_OUT:
+        if _as_decimal(product.quantity) < quantity:
+            raise StockServiceError(
+                f"Stock insuffisant pour {product.name} : "
+                f"{_as_decimal(product.quantity)} {product.unit} disponible(s).",
+                status_code=422,
+            )
+        product.quantity = _as_decimal(product.quantity) - quantity
+    else:
+        product.quantity = _as_decimal(product.quantity) + quantity
+
+    movement = StockMovement(
+        business_id=product.business_id,
+        product_id=product.id,
+        movement_type=payload.movement_type,
+        quantity=quantity,
+        unit_cost=payload.unit_cost,
+        reason=(payload.reason or "").strip() or None,
+        reference_type="manual",
+        occurred_at=payload.occurred_at or utcnow(),
+    )
+    db.add(movement)
+    db.flush()
+    record_audit(
+        db,
+        action="stock.movement",
+        resource_type="product",
+        resource_id=product.id,
+        business_id=product.business_id,
+        actor=actor,
+        request=request,
+        metadata={
+            "movement_type": movement.movement_type,
+            "quantity": str(quantity),
+            "quantity_after": str(product.quantity),
+        },
+    )
+    return movement
+
+
+def set_initial_quantity(
+    db: Session, *, product: Product, quantity: Decimal, unit_cost: int | None = None
+) -> StockMovement | None:
+    """Enregistre le stock initial d'un produit qui vient d'être créé."""
+    quantity = _as_decimal(quantity)
+    if quantity <= 0:
+        return None
+    product.quantity = quantity
+    movement = StockMovement(
+        business_id=product.business_id,
+        product_id=product.id,
+        movement_type=STOCK_MOVEMENT_IN,
+        quantity=quantity,
+        unit_cost=unit_cost,
+        reason="Stock initial",
+        reference_type="initial",
+    )
+    db.add(movement)
+    db.flush()
+    return movement
+
+
+def validate_sale_stock(db: Session, *, sale: Sale) -> str | None:
+    """Retourne un message d'erreur si la vente dépasse le stock suivi."""
+    for line in sale.lines:
+        if not line.product_id:
+            continue
+        product = db.get(Product, line.product_id)
+        if product is None or product.business_id != sale.business_id:
+            return "Produit introuvable pour une ligne de la vente."
+        if not product.track_stock:
+            continue
+        needed = _as_decimal(line.quantity)
+        available = _as_decimal(product.quantity)
+        if available < needed:
+            return (
+                f"Stock insuffisant pour {product.name} : "
+                f"{available} {product.unit} disponible(s), {needed} demandé(s)."
+            )
+    return None
+
+
+def deduct_sale_stock(db: Session, *, sale: Sale) -> list[StockMovement]:
+    """Sort le stock vendu, une seule fois par vente et par produit."""
+    movements: list[StockMovement] = []
+    for line in sale.lines:
+        if not line.product_id:
+            continue
+        product = db.get(Product, line.product_id)
+        if product is None or not product.track_stock:
+            continue
+        quantity = _as_decimal(line.quantity)
+        already = db.execute(
+            select(StockMovement).where(
+                StockMovement.reference_type == "sale",
+                StockMovement.reference_id == sale.id,
+                StockMovement.product_id == product.id,
+                StockMovement.movement_type == STOCK_MOVEMENT_OUT,
+            )
+        ).scalars().first()
+        if already is not None:
+            movements.append(already)
+            continue
+        if _as_decimal(product.quantity) < quantity:
+            raise StockServiceError(
+                f"Stock insuffisant pour {product.name} ({product.quantity} restant).",
+                status_code=422,
+            )
+        product.quantity = _as_decimal(product.quantity) - quantity
+        movement = StockMovement(
+            business_id=sale.business_id,
+            product_id=product.id,
+            movement_type=STOCK_MOVEMENT_OUT,
+            quantity=quantity,
+            unit_cost=line.cost_price_snapshot,
+            reason=f"Vente {sale.sale_number or sale.id}",
+            reference_type="sale",
+            reference_id=sale.id,
+            occurred_at=sale.sale_date,
+        )
+        db.add(movement)
+        movements.append(movement)
+    if movements:
+        db.flush()
+    return movements
+
+
+def list_movements(
+    db: Session, *, product_id: str, limit: int = 50
+) -> list[StockMovement]:
+    return list(
+        db.execute(
+            select(StockMovement)
+            .where(StockMovement.product_id == product_id)
+            .order_by(StockMovement.occurred_at.desc(), StockMovement.created_at.desc())
+            .limit(max(1, min(limit, 200)))
+        ).scalars().all()
+    )
+
+
+def low_stock_products(db: Session, *, business_id: str) -> list[Product]:
+    products = db.execute(
+        select(Product).where(
+            Product.business_id == business_id,
+            Product.is_active.is_(True),
+            Product.track_stock.is_(True),
+            Product.low_stock_threshold.is_not(None),
+        )
+    ).scalars().all()
+    return [product for product in products if is_low_stock(product)]

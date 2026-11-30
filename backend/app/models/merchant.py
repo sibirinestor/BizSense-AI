@@ -62,6 +62,15 @@ class User(Base):
     )
     # Nonce courant de vérification e-mail, à usage unique et lié au mail courant.
     verification_nonce: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    # MFA TOTP pour les comptes de la plateforme. Les codes de récupération
+    # sont stockés uniquement sous forme d'empreintes.
+    mfa_enabled: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False, server_default="0")
+    mfa_secret: Mapped[str | None] = mapped_column(String(128), nullable=True)
+    # Secret en attente : une rotation ne remplace le secret actif qu'après
+    # preuve du nouveau code TOTP, sinon une session volée pourrait couper
+    # l'accès du titulaire avant même d'avoir activé le nouveau facteur.
+    mfa_pending_secret: Mapped[str | None] = mapped_column(String(128), nullable=True)
+    mfa_recovery_codes_json: Mapped[str | None] = mapped_column(Text, nullable=True)
     preferred_locale: Mapped[str | None] = mapped_column(String(8), nullable=True)
     consent_accepted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     consent_version: Mapped[str | None] = mapped_column(String(64), nullable=True)
@@ -184,6 +193,13 @@ class IdentityPhoneConflict(Base):
 
 class FinancialAccount(Base):
     __tablename__ = "financial_accounts"
+    __table_args__ = (
+        # Un commerce ne peut avoir qu'un compte par type (cash, mobile_money).
+        # Protection en base contre deux créations concurrentes.
+        UniqueConstraint(
+            "business_id", "account_type", name="uq_financial_account_business_type"
+        ),
+    )
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=uuid_str)
     business_id: Mapped[str] = mapped_column(ForeignKey("businesses.id", ondelete="CASCADE"), index=True)

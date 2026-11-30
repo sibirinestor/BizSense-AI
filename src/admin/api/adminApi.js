@@ -2,6 +2,7 @@ import {
   ApiError,
   createApiClient,
   createTokenStore,
+  hasSessionCookie,
   resolveBaseUrl,
 } from '../../lib/apiClient.js'
 import {
@@ -54,7 +55,10 @@ export function createAdminApi({
   fetchImpl,
   onUnauthorized,
 } = {}) {
-  const tokenStore = createTokenStore(storage, ADMIN_TOKEN_KEY)
+  // Le navigateur n'écrit plus de jeton : la session admin est un cookie
+  // HttpOnly. Les contextes non navigables (tests/outils) gardent le fallback.
+  const browserCookieAuth = typeof document !== 'undefined'
+  const tokenStore = createTokenStore(browserCookieAuth ? null : storage, ADMIN_TOKEN_KEY)
   let unauthorizedHandler = typeof onUnauthorized === 'function' ? onUnauthorized : null
 
   // Un client par requête capture le jeton réellement utilisé. Un 401 tardif
@@ -64,8 +68,10 @@ export function createAdminApi({
     const client = createApiClient({
       baseUrl,
       getToken: () => tokenUsed,
+      cookieAuth: browserCookieAuth,
+      csrfCookie: 'bizsense_admin_csrf',
       onUnauthorized: () => {
-        if (!tokenUsed || tokenStore.read() !== tokenUsed) return
+        if (tokenUsed && tokenStore.read() !== tokenUsed) return
         tokenStore.clear()
         if (unauthorizedHandler) unauthorizedHandler()
       },
@@ -79,6 +85,8 @@ export function createAdminApi({
   const publicClient = createApiClient({
     baseUrl,
     getToken: () => null,
+    cookieAuth: browserCookieAuth,
+    csrfCookie: 'bizsense_admin_csrf',
     onUnauthorized: () => {},
     fetchImpl,
   })
@@ -102,21 +110,53 @@ export function createAdminApi({
       throw error
     }
 
-    if (
-      !data ||
-      typeof data !== 'object' ||
-      typeof data.access_token !== 'string' ||
-      !data.access_token ||
-      data.token_type !== 'admin_access'
-    ) {
+    const cookieSession =
+      data &&
+      typeof data === 'object' &&
+      data.token_type === 'admin_access' &&
+      !data.access_token
+    const enrollment =
+      data &&
+      typeof data === 'object' &&
+      data.mfa_enrollment_required === true &&
+      typeof data.enrollment_token === 'string' &&
+      data.enrollment_token
+    const bearerSession =
+      data &&
+      typeof data === 'object' &&
+      typeof data.access_token === 'string' &&
+      data.access_token &&
+      data.token_type === 'admin_access'
+
+    if (!bearerSession && !cookieSession && !enrollment) {
       throw new ApiError('Réponse d’authentification invalide. Réessayez dans un instant.', {
         status: 502,
         data,
       })
     }
 
-    tokenStore.write(data.access_token)
+    if (bearerSession) tokenStore.write(data.access_token)
     return data
+  }
+
+  function hasSession() {
+    return browserCookieAuth ? hasSessionCookie(true) : Boolean(tokenStore.read())
+  }
+
+  function mfaEnroll(enrollmentToken) {
+    return createApiClient({
+      baseUrl,
+      getToken: () => enrollmentToken,
+      onUnauthorized: () => {},
+      fetchImpl,
+    }).post('/api/admin/auth/mfa/setup', { password: null, code: null })
+  }
+
+  function mfaActivate(activationToken, code) {
+    return publicClient.post('/api/admin/auth/mfa/activate', {
+      activation_token: activationToken,
+      code,
+    })
   }
 
   function me() {
@@ -127,12 +167,115 @@ export function createAdminApi({
     return authenticatedRequest('/api/admin/auth/logout', { method: 'POST' })
   }
 
+  function mfaSetup(password, code = null, options = {}) {
+    return authenticatedRequest('/api/admin/auth/mfa/setup', {
+      ...options,
+      method: 'POST',
+      body: { password: password || null, code: code || null },
+    })
+  }
+
+  function mfaEnable(code, options = {}) {
+    return authenticatedRequest('/api/admin/auth/mfa/enable', {
+      ...options,
+      method: 'POST',
+      body: { code },
+    })
+  }
+
+
+  function mfaDisable(code, options = {}) {
+    return authenticatedRequest('/api/admin/auth/mfa/disable', {
+      ...options,
+      method: 'POST',
+      body: { code },
+    })
+  }
+
   function get(path, options = {}) {
     return authenticatedRequest(path, { ...options, method: 'GET' })
   }
 
   function dashboard(options = {}) {
     return get('/api/admin/dashboard', options)
+  }
+
+  function monitoring(options = {}) {
+    return get('/api/admin/monitoring', options)
+  }
+
+  function financialAnalytics(params = {}, options = {}) {
+    const query = buildQuery(params, ['days'])
+    return get(`/api/admin/analytics/financial${query ? `?${query}` : ''}`, options)
+  }
+
+  function aiAnalytics(params = {}, options = {}) {
+    const query = buildQuery(params, ['days'])
+    return get(`/api/admin/analytics/ai${query ? `?${query}` : ''}`, options)
+  }
+
+  function aiUsage(params = {}, options = {}) {
+    const query = buildQuery(params, ['days'])
+    return get(`/api/admin/analytics/ai-usage${query ? `?${query}` : ''}`, options)
+  }
+
+  function aiQuotas(params = {}, options = {}) {
+    const query = buildQuery(params, ['days'])
+    return get(`/api/admin/ai-quotas${query ? `?${query}` : ''}`, options)
+  }
+
+  // Écriture réservée au SUPER_ADMIN (permission non délégable ADMIN_SETTINGS_WRITE).
+  function updateAiQuota({ merchantId = null, feature, limit = null } = {}, options = {}) {
+    if (typeof feature !== 'string' || !feature.trim()) {
+      throw new AdminMerchantValidationError('Fonctionnalité invalide.')
+    }
+    if (limit !== null && (!Number.isInteger(limit) || limit < 0)) {
+      throw new AdminMerchantValidationError('Limite de quota invalide.')
+    }
+    return authenticatedRequest('/api/admin/ai-quotas', {
+      ...options,
+      method: 'PATCH',
+      body: {
+        merchant_id: merchantId === '' ? null : merchantId,
+        feature: feature.trim(),
+        limit,
+      },
+    })
+  }
+
+  function languageAnalytics(params = {}, options = {}) {
+    const query = buildQuery(params, ['days'])
+    return get(`/api/admin/analytics/languages${query ? `?${query}` : ''}`, options)
+  }
+
+  function incidentAnalytics(params = {}, options = {}) {
+    const query = buildQuery(params, ['hours'])
+    return get(`/api/admin/analytics/incidents${query ? `?${query}` : ''}`, options)
+  }
+
+  function supportTickets(params = {}, options = {}) {
+    const query = buildQuery(params, ['status', 'priority', 'page', 'page_size'])
+    return get(`/api/admin/support/tickets${query ? `?${query}` : ''}`, options)
+  }
+
+  function createSupportTicket(payload, options = {}) {
+    return authenticatedRequest('/api/admin/support/tickets', { ...options, method: 'POST', body: payload })
+  }
+
+  function updateSupportTicket(id, payload, options = {}) {
+    return authenticatedRequest(`/api/admin/support/tickets/${requireResourceId(id, 'ticket')}`, {
+      ...options,
+      method: 'PATCH',
+      body: payload,
+    })
+  }
+
+  function addSupportComment(id, body, options = {}) {
+    return authenticatedRequest(`/api/admin/support/tickets/${requireResourceId(id, 'ticket')}/comments`, {
+      ...options,
+      method: 'POST',
+      body: { body },
+    })
   }
 
   function integrations(options = {}) {
@@ -217,6 +360,59 @@ export function createAdminApi({
     return get('/api/admin/settings', options)
   }
 
+  function updatePlatformSetting(payload, options = {}) {
+    return authenticatedRequest('/api/admin/settings', {
+      ...options,
+      method: 'PATCH',
+      body: payload,
+    })
+  }
+
+  function createAdminAccount(payload, options = {}) {
+    return authenticatedRequest('/api/admin/roles/admins', {
+      ...options,
+      method: 'POST',
+      body: payload,
+    })
+  }
+
+  function updateAdminAccount(id, payload, options = {}) {
+    return authenticatedRequest(`/api/admin/roles/admins/${requireResourceId(id, 'administrateur')}`, {
+      ...options,
+      method: 'PATCH',
+      body: payload,
+    })
+  }
+
+  function revokeAdminSessions(id, options = {}) {
+    return authenticatedRequest(
+      `/api/admin/roles/admins/${requireResourceId(id, 'administrateur')}/revoke-sessions`,
+      { ...options, method: 'POST' },
+    )
+  }
+
+  function setPermissionOverride(payload, options = {}) {
+    return authenticatedRequest('/api/admin/roles/permissions', {
+      ...options,
+      method: 'PUT',
+      body: payload,
+    })
+  }
+
+  function businesses(params = {}, options = {}) {
+    const query = buildQuery(params, ['search', 'city', 'page', 'page_size'])
+    return get(`/api/admin/businesses${query ? `?${query}` : ''}`, options)
+  }
+
+  function business(id, options = {}) {
+    return get(`/api/admin/businesses/${requireResourceId(id, 'commerce')}`, options)
+  }
+
+  function businessPhone(id, reason, options = {}) {
+    const query = buildQuery({ reason }, ['reason'])
+    return get(`/api/admin/businesses/${requireResourceId(id, 'commerce')}/phone${query ? `?${query}` : ''}`, options)
+  }
+
   function requireMerchantId(userId) {
     if (!isValidMerchantId(userId)) {
       throw new AdminMerchantValidationError('Identifiant de commerçant invalide.')
@@ -231,6 +427,22 @@ export function createAdminApi({
 
   function merchant(userId, options = {}) {
     return get(`/api/admin/merchants/${requireMerchantId(userId)}`, options)
+  }
+
+  function updateMerchantProfile(userId, payload, options = {}) {
+    return authenticatedRequest(`/api/admin/merchants/${requireMerchantId(userId)}`, {
+      ...options,
+      method: 'PATCH',
+      body: payload,
+    })
+  }
+
+  function merchantPhone(userId, reason, options = {}) {
+    const query = buildQuery({ reason }, ['reason'])
+    return get(
+      `/api/admin/merchants/${requireMerchantId(userId)}/phone${query ? `?${query}` : ''}`,
+      options,
+    )
   }
 
   function setMerchantStatus(userId, { status, reason } = {}, options = {}) {
@@ -266,8 +478,26 @@ export function createAdminApi({
     login,
     me,
     logout,
+    hasSession,
+    mfaEnroll,
+    mfaActivate,
+    mfaSetup,
+    mfaEnable,
+    mfaDisable,
     get,
     dashboard,
+    monitoring,
+    financialAnalytics,
+    aiAnalytics,
+    aiUsage,
+    aiQuotas,
+    updateAiQuota,
+    languageAnalytics,
+    incidentAnalytics,
+    supportTickets,
+    createSupportTicket,
+    updateSupportTicket,
+    addSupportComment,
     integrations,
     whatsappStatus,
     whatsappConversations,
@@ -279,8 +509,18 @@ export function createAdminApi({
     adminAccounts,
     permissionOverrides,
     platformSettings,
+    updatePlatformSetting,
+    createAdminAccount,
+    updateAdminAccount,
+    revokeAdminSessions,
+    setPermissionOverride,
+    businesses,
+    business,
+    businessPhone,
     merchants,
     merchant,
+    updateMerchantProfile,
+    merchantPhone,
     setMerchantStatus,
     merchantSecurityEvents,
     merchantAdminActions,

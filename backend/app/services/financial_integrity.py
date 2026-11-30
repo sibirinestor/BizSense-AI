@@ -13,6 +13,7 @@ from datetime import datetime, timezone
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app.core.time_utils import as_utc
 from app.models.enums import TransactionStatus, TransactionType
 from app.models.finance import Transaction
 from app.models.merchant import FinancialAccount
@@ -21,6 +22,7 @@ _INFLOW_TYPES = {
     TransactionType.CASH_SALE,
     TransactionType.MOBILE_MONEY_SALE,
     TransactionType.CUSTOMER_REPAYMENT,
+    TransactionType.OWNER_CONTRIBUTION,
 }
 
 _OUTFLOW_TYPES = {
@@ -45,15 +47,6 @@ class BusinessBalanceAudit:
         )
 
 
-def _as_utc(value: datetime | None) -> datetime | None:
-    """Normalise une date lue depuis SQLite (naïve) ou PostgreSQL (aware)."""
-    if value is None:
-        return None
-    if value.tzinfo is None:
-        return value.replace(tzinfo=timezone.utc)
-    return value.astimezone(timezone.utc)
-
-
 def _opening_balance_at(account: FinancialAccount, as_of: datetime | None) -> int:
     """Solde initial applicable à la date demandée.
 
@@ -61,19 +54,19 @@ def _opening_balance_at(account: FinancialAccount, as_of: datetime | None) -> in
     tout l'historique. Une date d'effet explicite n'inclut le solde initial
     qu'à partir de cette date (incluse).
     """
-    effective_at = _as_utc(account.opening_balance_effective_at)
+    effective_at = as_utc(account.opening_balance_effective_at)
     if effective_at is None:
         return int(account.opening_balance)
-    cutoff = _as_utc(as_of) or datetime.now(timezone.utc)
+    cutoff = as_utc(as_of) or datetime.now(timezone.utc)
     return int(account.opening_balance) if cutoff >= effective_at else 0
 
 
 def _movement_applies(account: FinancialAccount, occurred_at: datetime) -> bool:
     """Une opération antérieure à la date d'effet est déjà incluse dans le solde initial."""
-    effective_at = _as_utc(account.opening_balance_effective_at)
+    effective_at = as_utc(account.opening_balance_effective_at)
     if effective_at is None:
         return True
-    occurred = _as_utc(occurred_at)
+    occurred = as_utc(occurred_at)
     if occurred is None:
         return True
     return occurred >= effective_at
@@ -114,6 +107,8 @@ def compute_account_balances(
     for tx in transactions:
         if tx.type == TransactionType.CREDIT_SALE:
             continue
+        # Une écriture de reversal inverse exactement l'effet de l'opération liée.
+        sign = -1 if tx.reversal_of_id else 1
         if tx.type == TransactionType.INTERNAL_TRANSFER:
             source = accounts.get(tx.account_id) if tx.account_id else None
             target = accounts.get(tx.counter_account_id) if tx.counter_account_id else None
@@ -127,8 +122,8 @@ def compute_account_balances(
                 and _movement_applies(target, tx.occurred_at)
             ):
                 continue
-            balances[source.id] -= int(tx.amount)
-            balances[target.id] += int(tx.amount)
+            balances[source.id] -= sign * int(tx.amount)
+            balances[target.id] += sign * int(tx.amount)
             continue
         if tx.type in _INFLOW_TYPES or tx.type in _OUTFLOW_TYPES:
             account = accounts.get(tx.account_id) if tx.account_id else None
@@ -138,7 +133,7 @@ def compute_account_balances(
             if not _movement_applies(account, tx.occurred_at):
                 continue
             delta = int(tx.amount) if tx.type in _INFLOW_TYPES else -int(tx.amount)
-            balances[account.id] += delta
+            balances[account.id] += sign * delta
             continue
         # Unknown movement types are not assumed to be neutral.
         unassigned += 1

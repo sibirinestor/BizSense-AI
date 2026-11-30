@@ -47,10 +47,10 @@ from app.schemas.sale_extraction import (
 )
 from app.services.confirmation_service import expire_if_needed, get_or_create_customer
 from app.services.sale_service import (
-    _compute_line_total,
-    _recompute_totals,
+    compute_line_total,
     confirm_sale,
     create_sale,
+    recompute_totals,
 )
 
 SALE_PENDING_KIND = "sale_preview"
@@ -277,7 +277,7 @@ def _known_subtotal(payload: SaleDraftPayload) -> int | None:
     for line in payload.lines:
         if line.quantity is None or line.unit_price is None:
             return None
-        total += _compute_line_total(line.quantity, line.unit_price)
+        total += compute_line_total(line.quantity, line.unit_price)
     return total
 
 
@@ -310,12 +310,12 @@ def _preview_sale(payload: SaleDraftPayload) -> Sale:
             quantity=line.quantity,
             unit=line.unit,
             unit_price=line.unit_price,
-            line_total=_compute_line_total(line.quantity, line.unit_price),
+            line_total=compute_line_total(line.quantity, line.unit_price),
         )
         for line in payload.lines
         if line.quantity is not None and line.unit_price is not None
     ]
-    _recompute_totals(sale)
+    recompute_totals(sale)
     if payload.paid_in_full:
         sale.amount_paid = sale.total_amount
         sale.amount_due = 0

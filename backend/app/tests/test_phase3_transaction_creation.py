@@ -238,7 +238,8 @@ def test_created_transaction_can_be_corrected_then_cancelled(
         json={"reason": "Opération annulée après vérification"},
     )
     assert cancelled.status_code == 200, cancelled.text
-    assert cancelled.json()["status"] == "cancelled"
+    assert cancelled.json()["status"] == "confirmed"
+    assert cancelled.json()["reversal_of_id"] == tx_id
 
     db_session.expire_all()
     account = db_session.get(FinancialAccount, created.json()["account_id"])

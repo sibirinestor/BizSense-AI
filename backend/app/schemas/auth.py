@@ -117,7 +117,9 @@ class LoginRequest(BaseModel):
 
 
 class TokenResponse(BaseModel):
-    access_token: str
+    # Absent en mode cookie : le navigateur ne reçoit jamais le jeton de
+    # session, qui reste dans un cookie HttpOnly.
+    access_token: str | None = None
     token_type: str = "bearer"
     expires_in: int
 
@@ -128,6 +130,15 @@ class PhoneVerificationConfirmRequest(BaseModel):
     code: str = Field(..., min_length=4, max_length=12)
 
 
+class PreferencesUpdate(BaseModel):
+    """Préférences modifiables par le marchand, sans données inutiles."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    display_name: str | None = Field(default=None, max_length=120)
+    preferred_locale: str | None = Field(default=None, max_length=16)
+
+
 class UserRead(BaseModel):
     id: str
     email: str | None = None
@@ -136,6 +147,7 @@ class UserRead(BaseModel):
     phone_verified: bool = False
     phone_verification_method: str | None = None
     display_name: str | None = None
+    preferred_locale: str | None = None
     role: str
     is_active: bool
     is_verified: bool

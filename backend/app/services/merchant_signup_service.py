@@ -200,11 +200,22 @@ def create_merchant_account(
         clean_business_name = (
             f"Commerce de {clean_display_name}" if clean_display_name else "Mon commerce"
         )
+    # Valeurs par défaut réellement administrées : un changement Super Admin
+    # s'applique aux nouveaux commerces, sans réécrire les commerces existants.
+    runtime = {}
+    try:
+        from app.services.platform_settings_service import read_settings
+
+        runtime = read_settings(db)
+    except Exception:  # pragma: no cover - repli sur l'environnement
+        runtime = {}
     business = Business(
         owner_user_id=user.id,
         name=clean_business_name,
         city=clean_city,
         sector=clean_sector,
+        currency=str(runtime.get("default.currency") or "XOF")[:8],
+        timezone=str(runtime.get("default.timezone") or "Africa/Lome")[:64],
     )
     db.add(business)
     db.flush()

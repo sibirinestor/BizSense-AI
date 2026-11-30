@@ -3,10 +3,15 @@ from datetime import datetime, timedelta, timezone
 from uuid import uuid4
 
 import jwt
-from fastapi import APIRouter, Depends, HTTPException, Request, status
+from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app.ai.assistant_language import (
+    locale_status,
+    normalize_preferred_locale,
+    normalize_locale,
+)
 from app.api.deps import (
     get_current_active_user,
     get_db,
@@ -16,13 +21,18 @@ from app.core.client_ip import resolve_client_ip
 from app.core.config import get_settings, phone_code_exposure_allowed
 from app.core.consent import CONSENT_VERSION
 from app.core.phone import canonicalize_phone_number
-from app.core.rate_limit import LoginRateLimiter
+from app.core.rate_limit import SharedRateLimiter
 from app.core.security import (
     JWT_ALGORITHM,
     create_access_token,
     hash_password,
     password_fingerprint,
     verify_password,
+)
+from app.core.session_cookies import (
+    clear_session_cookies,
+    cookie_mode,
+    set_session_cookies,
 )
 from app.messaging.base import MessagingProvider
 from app.messaging.simulated import SimulatedWhatsAppProvider
@@ -37,6 +47,7 @@ from app.schemas.auth import (
     OtpVerifyRequest,
     PhoneChangeConfirmRequest,
     PhoneVerificationConfirmRequest,
+    PreferencesUpdate,
     RegisterRequest,
     ResetPasswordRequest,
     TokenResponse,
@@ -73,19 +84,20 @@ logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/api/auth", tags=["auth"])
 
 _settings = get_settings()
-login_rate_limiter = LoginRateLimiter(
+login_rate_limiter = SharedRateLimiter(
     max_attempts=_settings.auth_login_max_attempts,
     window_seconds=_settings.auth_login_window_seconds,
+    prefix="auth-login",
 )
 _resend_verification_last_sent: dict[str, datetime] = {}
 _reset_request_last_sent: dict[str, datetime] = {}
 RESEND_VERIFICATION_COOLDOWN_SECONDS = 60
 RESET_REQUEST_COOLDOWN_SECONDS = 60
-reset_request_ip_limiter = LoginRateLimiter(max_attempts=10, window_seconds=3600)
-registration_limiter = LoginRateLimiter(max_attempts=5, window_seconds=3600)
+reset_request_ip_limiter = SharedRateLimiter(max_attempts=10, window_seconds=3600, prefix="reset-request")
+registration_limiter = SharedRateLimiter(max_attempts=5, window_seconds=3600, prefix="register")
 # Une demande de code par numéro, plafonnée par IP : le débit par compte est
 # déjà contrôlé en base (cooldown + plafond horaire).
-otp_request_limiter = LoginRateLimiter(max_attempts=10, window_seconds=3600)
+otp_request_limiter = SharedRateLimiter(max_attempts=10, window_seconds=3600, prefix="otp-request")
 
 
 def _issue_verification_token(user: User) -> str:
@@ -208,6 +220,7 @@ def _registration_accepted_without_account_change() -> dict:
 def register(
     payload: RegisterRequest,
     request: Request,
+    http_response: Response,
     db: Session = Depends(get_db),
 ):
     registration_key = f"register:{_client_ip(request)}"
@@ -282,12 +295,21 @@ def register(
     # In production, never expose verification tokens in API responses.
     if _dev_mode() and verification_token:
         response["verification_token"] = verification_token
+    if cookie_mode(request):
+        set_session_cookies(http_response, token=access_token, expires_in=expires_in)
+        response["access_token"] = None
+        response["token_type"] = "cookie"
     return response
 
 
 @router.post("/login", response_model=TokenResponse)
-def login(payload: LoginRequest, request: Request, db: Session = Depends(get_db)):
-    client_host = getattr(getattr(request, "client", None), "host", None) or "unknown"
+def login(
+    payload: LoginRequest,
+    request: Request,
+    response: Response,
+    db: Session = Depends(get_db),
+):
+    client_host = _client_ip(request)
     limiter_key = f"{client_host}:{payload.email}"
     if login_rate_limiter.is_blocked(limiter_key):
         record_audit(
@@ -358,6 +380,9 @@ def login(payload: LoginRequest, request: Request, db: Session = Depends(get_db)
         version=user.auth_token_version,
     )
     db.commit()
+    if cookie_mode(request):
+        set_session_cookies(response, token=token, expires_in=expires_in)
+        return TokenResponse(access_token=None, token_type="cookie", expires_in=expires_in)
     return TokenResponse(access_token=token, token_type="bearer", expires_in=expires_in)
 
 
@@ -452,7 +477,7 @@ def forgot_password(payload: ForgotPasswordRequest, request: Request, db: Sessio
     des comptes, même si l'adresse est inconnue ou désactivée.
     """
     email = payload.email
-    client_host = getattr(getattr(request, "client", None), "host", None) or "unknown"
+    client_host = _client_ip(request)
     # La clé inclut l'e-mail : derrière un proxy, l'IP est partagée et un
     # plafond par IP seule bloquerait tous les commerçants à la fois.
     ip_key = f"reset:{client_host}:{email}"
@@ -518,6 +543,7 @@ def reset_password(payload: ResetPasswordRequest, request: Request, db: Session 
 @router.post("/logout")
 def logout(
     request: Request,
+    response: Response,
     current_user: User = Depends(get_current_active_user),
     db: Session = Depends(get_db),
 ):
@@ -532,6 +558,7 @@ def logout(
         request=request,
     )
     db.commit()
+    clear_session_cookies(response)
     return {"status": "ok"}
 
 
@@ -541,6 +568,64 @@ def me(current_user: User = Depends(get_current_active_user), db: Session = Depe
         user=UserRead.model_validate(current_user),
         business_ids=get_user_business_ids(db, current_user),
     )
+
+
+@router.patch("/me/preferences")
+def update_my_preferences(
+    payload: PreferencesUpdate,
+    request: Request,
+    current_user: User = Depends(get_current_active_user),
+    db: Session = Depends(get_db),
+):
+    """Met à jour les préférences réellement utilisées par l'assistant.
+
+    Une langue reconnue mais non validée (Mina) peut être enregistrée pour
+    mesurer la demande, mais la réponse indique explicitement son statut. Le
+    français reste la langue de référence des aperçus financiers.
+    """
+    if payload.display_name is None and payload.preferred_locale is None:
+        raise HTTPException(status_code=400, detail="No preference to update")
+
+    changed: list[str] = []
+    if payload.display_name is not None:
+        display_name = payload.display_name.strip()
+        if not display_name:
+            raise HTTPException(status_code=400, detail="Display name cannot be empty")
+        if current_user.display_name != display_name:
+            current_user.display_name = display_name
+            changed.append("display_name")
+
+    if payload.preferred_locale is not None:
+        locale = normalize_preferred_locale(payload.preferred_locale)
+        if locale is None:
+            raise HTTPException(
+                status_code=400,
+                detail="Unsupported locale. Use fr, en, ewe or mina.",
+            )
+        if current_user.preferred_locale != locale:
+            current_user.preferred_locale = locale
+            changed.append("preferred_locale")
+
+    if changed:
+        record_audit(
+            db,
+            action="merchant.preferences.updated",
+            resource_type="user",
+            resource_id=current_user.id,
+            actor=current_user,
+            request=request,
+            status="success",
+            metadata={"fields": changed},
+        )
+    db.commit()
+    db.refresh(current_user)
+    locale = normalize_locale(current_user.preferred_locale) or "fr"
+    return {
+        "user": UserRead.model_validate(current_user).model_dump(),
+        "language_status": locale_status(locale),
+        "validated_locales": ["fr"],
+        "foundation_locales": ["en"],
+    }
 
 
 # --- Phase 2 : preuve de possession du numéro -------------------------------
@@ -700,6 +785,7 @@ async def request_login_otp(
 def verify_login_otp(
     payload: OtpVerifyRequest,
     request: Request,
+    response: Response,
     db: Session = Depends(get_db),
 ):
     phone_e164 = _canonical_phone_or_400(payload.phone_number)
@@ -746,13 +832,18 @@ def verify_login_otp(
     )
     db.commit()
     db.refresh(user)
-    return {
+    payload_out = {
         "access_token": token,
         "token_type": "bearer",
         "expires_in": expires_in,
         "user": UserRead.model_validate(user).model_dump(),
         "business_ids": get_user_business_ids(db, user),
     }
+    if cookie_mode(request):
+        set_session_cookies(response, token=token, expires_in=expires_in)
+        payload_out["access_token"] = None
+        payload_out["token_type"] = "cookie"
+    return payload_out
 
 
 # --- Changement d'e-mail / de numéro ---------------------------------------

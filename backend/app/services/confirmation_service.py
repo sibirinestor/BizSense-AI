@@ -6,9 +6,11 @@ from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
 
 from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.core.config import get_settings
+from app.core.time_utils import as_utc
 from app.models.enums import (
     ConversationState,
     PaymentMethod,
@@ -19,19 +21,12 @@ from app.models.enums import (
 from app.models.finance import Customer, CustomerReceivable, PendingConfirmation, Transaction
 from app.models.merchant import FinancialAccount
 from app.schemas.transaction import PendingConfirmationPayload, TransactionOperationDraft
+from app.services.db_locking import lock_instance
 from app.services.financial_rules import evaluate_operation, validate_operations
 
 
 def utcnow() -> datetime:
     return datetime.now(timezone.utc)
-
-
-def _as_utc(dt: datetime | None) -> datetime | None:
-    if dt is None:
-        return None
-    if dt.tzinfo is None:
-        return dt.replace(tzinfo=timezone.utc)
-    return dt.astimezone(timezone.utc)
 
 
 def _normalize_name(name: str | None) -> str:
@@ -65,8 +60,23 @@ def _get_or_create_account_by_type(db: Session, *, business_id: str, account_typ
         opening_balance=0,
         current_balance=0,
     )
-    db.add(account)
-    db.flush()
+    try:
+        with db.begin_nested():
+            db.add(account)
+            db.flush()
+    except IntegrityError:
+        # Course concurrente : la contrainte unique (business_id, account_type)
+        # a fait échouer notre insertion. On relit le compte gagnant, verrouillé.
+        try:
+            db.expunge(account)
+        except Exception:  # pragma: no cover - le savepoint a déjà détaché l'objet
+            pass
+        existing = db.execute(stmt).scalars().first()
+        if existing is None:
+            raise
+        if for_update and db.get_bind() is not None and db.get_bind().dialect.name == "postgresql":
+            db.refresh(existing, with_for_update=True)
+        return existing
     return account
 
 
@@ -137,8 +147,8 @@ def save_payload(pending: PendingConfirmation, payload: PendingConfirmationPaylo
 
 
 def expire_if_needed(db: Session, pending: PendingConfirmation, now: datetime | None = None) -> PendingConfirmation:
-    now_dt = _as_utc(now) or utcnow()
-    expires_at = _as_utc(pending.expires_at)
+    now_dt = as_utc(now) or utcnow()
+    expires_at = as_utc(pending.expires_at)
     if pending.status == PendingConfirmationStatus.PENDING and expires_at and expires_at <= now_dt:
         pending.status = PendingConfirmationStatus.EXPIRED
         pending.resolved_at = now_dt
@@ -304,9 +314,14 @@ def _account_deltas(op: TransactionOperationDraft) -> list[tuple[str, int]]:
     return deltas
 
 
-def _apply_operation_to_accounts(
+def apply_operation_to_accounts(
     db: Session, *, business_id: str, op: TransactionOperationDraft
 ) -> AppliedOperation:
+    """Applique les mouvements de compte et les créances d'une opération.
+
+    Primitive partagée par la confirmation conversationnelle, la création
+    manuelle et la confirmation d'une vente ; elle ne valide pas l'opération.
+    """
     applied = AppliedOperation()
     deltas = _account_deltas(op)
     if deltas:
@@ -347,6 +362,15 @@ def _apply_operation_to_accounts(
                 f"{op.customer_name} ({_fmt_amount(applied.receivable.outstanding_amount)} restant). "
                 "Corrige le montant (ex: « opération 1 montant 5000 ») avant de confirmer."
             )
+        # Le compte est déjà verrouillé : on verrouille ensuite la créance, ce
+        # qui sérialise les remboursements concurrents sur la même créance.
+        applied.receivable = lock_instance(db, applied.receivable)
+        if op.amount > applied.receivable.outstanding_amount:
+            raise RepaymentIntegrityError(
+                f"Le remboursement de {_fmt_amount(op.amount)} dépasse la créance ouverte de "
+                f"{op.customer_name} ({_fmt_amount(applied.receivable.outstanding_amount)} restant). "
+                "Corrige le montant (ex: « opération 1 montant 5000 ») avant de confirmer."
+            )
         applied.receivable.outstanding_amount -= op.amount
         applied.receivable.status = (
             "settled" if applied.receivable.outstanding_amount == 0 else "partially_paid"
@@ -356,6 +380,9 @@ def _apply_operation_to_accounts(
 
 def confirm_pending(db: Session, *, pending: PendingConfirmation, now: datetime | None = None) -> ConfirmationResult:
     now_dt = now or utcnow()
+    # Verrou de la confirmation : deux confirmations simultanées sont
+    # sérialisées et la seconde relit un statut déjà CONFIRMED (idempotent).
+    pending = lock_instance(db, pending)
     pending = expire_if_needed(db, pending, now=now_dt)
     if pending.status == PendingConfirmationStatus.CONFIRMED:
         payload = load_payload(pending)
@@ -412,7 +439,7 @@ def confirm_pending(db: Session, *, pending: PendingConfirmation, now: datetime 
                     created_transactions.append(existing_tx)
                     continue
 
-                applied = _apply_operation_to_accounts(
+                applied = apply_operation_to_accounts(
                     db, business_id=pending.business_id, op=op
                 )
                 tx = Transaction(
@@ -468,6 +495,7 @@ def confirm_pending(db: Session, *, pending: PendingConfirmation, now: datetime 
 
 def cancel_pending(db: Session, *, pending: PendingConfirmation, now: datetime | None = None) -> ConfirmationResult:
     now_dt = now or utcnow()
+    pending = lock_instance(db, pending)
     pending = expire_if_needed(db, pending, now=now_dt)
     if pending.status == PendingConfirmationStatus.CONFIRMED:
         return ConfirmationResult(

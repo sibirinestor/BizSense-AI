@@ -10,9 +10,21 @@ from sqlalchemy import text
 TEST_DB_PATH = Path(
     os.environ.get("BIZ_TEST_DB_PATH", str(Path(__file__).resolve().parent / "test_bizsense.db"))
 )
-if TEST_DB_PATH.exists():
-    TEST_DB_PATH.unlink()
-os.environ["DATABASE_URL"] = f"sqlite:///{TEST_DB_PATH}"
+# Par défaut, la suite utilise SQLite pour rester rapide et isolée. Le job CI
+# PostgreSQL active explicitement ``BIZ_TEST_USE_POSTGRES=1`` pour faire tourner
+# les tests qui exigent de vraies transactions concurrentes.
+_USE_POSTGRES = os.environ.get("BIZ_TEST_USE_POSTGRES") == "1"
+if _USE_POSTGRES:
+    _postgres_url = os.environ.get("BIZSENSE_TEST_POSTGRES_URL")
+    if not _postgres_url:
+        raise RuntimeError(
+            "BIZ_TEST_USE_POSTGRES=1 requires BIZSENSE_TEST_POSTGRES_URL"
+        )
+    os.environ["DATABASE_URL"] = _postgres_url
+else:
+    if TEST_DB_PATH.exists():
+        TEST_DB_PATH.unlink()
+    os.environ["DATABASE_URL"] = f"sqlite:///{TEST_DB_PATH}"
 os.environ["WHATSAPP_PROVIDER"] = "simulated"
 # Identifiant factice pour les tests de supervision ; aucun appel réseau.
 os.environ["WHATSAPP_PHONE_NUMBER_ID"] = "1234567890"

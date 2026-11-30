@@ -79,6 +79,7 @@ Générer un secret : `python -c "import secrets; print(secrets.token_urlsafe(32
 | `CORS_ORIGINS` | **oui en prod** | origines séparées par virgule | `http://localhost:5173,http://127.0.0.1:5173,http://localhost:3000` | Origines autorisées. `*` est refusé. En production, l'origine de `FRONTEND_APP_URL` et `https://bizsense-web.onrender.com` sont ajoutées automatiquement. |
 | `FRONTEND_APP_URL` | oui pour les e-mails | URL absolue | `http://localhost:5173` | Base des liens de vérification et de réinitialisation. |
 | `PRIVACY_CONTACT_EMAIL` | **oui en prod** | e-mail | vide | Contact affiché sur `/privacy` (exigé par Meta). |
+| `SUPPORT_PHONE` | non | numéro international | vide | Ligne d’assistance humaine, distincte du bot. Vide = aucun numéro inventé ; la page l’annonce comme à venir. |
 
 Exemple : `CORS_ORIGINS=https://app.example.com,https://www.example.com`.
 
@@ -91,7 +92,8 @@ Exemple : `CORS_ORIGINS=https://app.example.com,https://www.example.com`.
 | `WHATSAPP_ACCESS_TOKEN` | oui si `cloud` | jeton Meta | vide | Envoi des messages. |
 | `WHATSAPP_PHONE_NUMBER_ID` | oui si `cloud` | identifiant numérique | vide | Numéro expéditeur. |
 | `WHATSAPP_APP_SECRET` | oui si `cloud` | ≥ 16 caractères | vide | Vérification de la signature des webhooks. |
-| `WHATSAPP_DISPLAY_PHONE_NUMBER` | non | chiffres | vide | Numéro affiché dans le lien `wa.me`. |
+| `WHATSAPP_BUSINESS_PHONE_NUMBER` | non | chiffres | vide en code, `22873394050` en modèle | Numéro officiel du bot, affiché et utilisé pour le lien `wa.me`. |
+| `WHATSAPP_DISPLAY_PHONE_NUMBER` | non | chiffres | vide | Ancien alias du numéro affiché, encore supporté. |
 | `WHATSAPP_API_VERSION` | non | `v26.0` | `v26.0` | Version Graph API. |
 | `WHATSAPP_GRAPH_BASE_URL` | non | URL | `https://graph.facebook.com` | Base Graph API. |
 | `WHATSAPP_TIMEOUT_SECONDS` | non | flottant | `15` | Délai d'appel Meta. |
@@ -157,6 +159,9 @@ Variables lues **au build** par Vite, déclarées dans le projet Cloudflare Page
 | `VITE_API_BASE_URL` | non | URL absolue ou vide | *(vide)* | Base de l'API appelée par le navigateur. Vide = same-origin via le proxy `/api/*` de Cloudflare Pages. |
 | `VITE_API_URL` | non | URL absolue | *(vide)* | Ancien nom, encore accepté si `VITE_API_BASE_URL` est vide. |
 | `VITE_ADMIN_BASE_PATH` | non | chemin | `/espace-pilotage` | Base du back-office. Ne pas utiliser `/admin` ni `/console`. |
+| `VITE_WHATSAPP_NUMBER` | non | chiffres, indicatif pays inclus | `22873394050` dans le modèle | Numéro du **bot** uniquement, à faire correspondre au numéro enregistré dans Meta. L'ancien numéro de test `15551463984` est refusé. |
+| `VITE_SUPPORT_PHONE` | non | chiffres, indicatif pays inclus | *(vide)* | Numéro d’assistance humaine, distinct du bot. Vide = « bientôt disponible », sans numéro fictif. |
+| `VITE_CONTACT_EMAIL` | non | adresse e-mail | *(vide)* | Adresse de contact publique. Vide = aucun e-mail inventé ; le site invite à utiliser les canaux disponibles. |
 
 Tout ce qui est préfixé `VITE_` est **public** (inclus dans le JavaScript livré). Aucun
 secret, aucune clé de fournisseur et aucune chaîne de connexion ne doit porter ce préfixe.

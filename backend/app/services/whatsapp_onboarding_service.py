@@ -29,6 +29,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.core.consent import CONSENT_VERSION
+from app.core.time_utils import as_utc
 from app.core.phone import canonicalize_phone_number, legacy_normalize_phone_number
 from app.models.merchant import User, WhatsAppIdentity
 from app.models.onboarding import (
@@ -174,12 +175,6 @@ def utcnow() -> datetime:
     return datetime.now(timezone.utc)
 
 
-def _as_utc(value: datetime | None) -> datetime | None:
-    if value is None:
-        return None
-    return value if value.tzinfo else value.replace(tzinfo=timezone.utc)
-
-
 def _fold(value: str | None) -> str:
     folded = unicodedata.normalize("NFKD", value or "")
     ascii_text = "".join(ch for ch in folded if not unicodedata.combining(ch))
@@ -290,8 +285,8 @@ def _reset_session(session: WhatsAppOnboardingSession, now: datetime) -> None:
 
 
 def _expiry_reason(session: WhatsAppOnboardingSession, now: datetime) -> str | None:
-    expires_at = _as_utc(session.expires_at)
-    last_activity = _as_utc(session.last_activity_at)
+    expires_at = as_utc(session.expires_at)
+    last_activity = as_utc(session.last_activity_at)
     if expires_at is not None and now >= expires_at:
         return "max_lifetime"
     if last_activity is not None and now - last_activity >= INACTIVITY_TIMEOUT:
@@ -324,7 +319,7 @@ def _consent_prompt(session: WhatsAppOnboardingSession) -> str:
 
 
 def _final_confirmation_prompt(session: WhatsAppOnboardingSession) -> str:
-    accepted_at = _as_utc(session.consent_accepted_at)
+    accepted_at = as_utc(session.consent_accepted_at)
     accepted_label = accepted_at.strftime("%d/%m/%Y %H:%M UTC") if accepted_at else ""
     return (
         "Merci. Dernière étape avant la création du compte.\n\n"

@@ -52,6 +52,7 @@ class TransactionType(str, enum.Enum):
     CUSTOMER_REPAYMENT = "customer_repayment"
     PERSONAL_WITHDRAWAL = "personal_withdrawal"
     INTERNAL_TRANSFER = "internal_transfer"
+    OWNER_CONTRIBUTION = "owner_contribution"
     CASH_BALANCE_DECLARATION = "cash_balance_declaration"
     MOBILE_MONEY_BALANCE_DECLARATION = "mobile_money_balance_declaration"
 

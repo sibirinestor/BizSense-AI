@@ -5,6 +5,7 @@ import { PageHeader, Skeleton, Stat } from '../components/ui.jsx'
 import { ArchivedBanner, ArchivedState } from '../components/Archived.jsx'
 import { useUI } from '../components/modals.jsx'
 import { useRouter } from '../lib/router.jsx'
+import { MOBILE_MONEY_SHORT } from '../lib/mobileMoney.js'
 import {
   availableBalance,
   creditsStats,
@@ -27,9 +28,9 @@ const OP_ICONS = {
 
 const METHOD_SHORT = {
   cash: 'Espèces',
-  momo: 'Mobile Money',
-  tmoney: 'TMoney',
-  flooz: 'Flooz',
+  momo: MOBILE_MONEY_SHORT,
+  tmoney: 'T-Money / Mixx by Yas',
+  flooz: 'Flooz (Moov Money)',
 }
 
 export default function Overview() {
@@ -77,7 +78,7 @@ export default function Overview() {
       : 'Résultat de la semaine'
   const headlineValue = showAvailable ? available : stats.net
   const headlineCaption = showAvailable
-    ? 'Espèces et Mobile Money, hors crédits clients'
+    ? 'Espèces, Flooz, T-Money et Orange Money, hors crédits clients'
     : isCurrentWeek
       ? 'Ventes moins dépenses, hors crédits clients'
       : 'Ventes moins dépenses · détail indisponible'
@@ -188,10 +189,10 @@ export default function Overview() {
             foot={showAvailable ? 'Dernier comptage' : 'Sur la semaine'}
           />
           <Stat
-            label={showAvailable ? 'Mobile Money' : 'Dépensé'}
+            label={showAvailable ? 'Flooz + T-Money' : 'Dépensé'}
             value={formatNumber(showAvailable ? mobile : stats.moneyOut)}
             unit="FCFA"
-            foot={showAvailable ? 'TMoney + Flooz' : 'Sur la semaine'}
+            foot={showAvailable ? 'T-Money + Flooz' : 'Sur la semaine'}
           />
         </div>
       )}
@@ -408,7 +409,7 @@ export default function Overview() {
               <div className="ops">
                 {latest.map((tx) => (
                   <div className="op" key={tx.id}>
-                    <span className={`op__icon${tx.type === 'expense' ? ' op__icon--out' : ''}`}>
+                    <span className={`op__icon${tx.type === 'expense' || tx.type === 'withdrawal' ? ' op__icon--out' : ''}`}>
                       <Icon name={OP_ICONS[tx.type] || 'transactions'} size={15} strokeWidth={2} />
                     </span>
                     <div className="op__main">
@@ -418,7 +419,9 @@ export default function Overview() {
                       </p>
                     </div>
                     <span className="op__amount num">
-                      {tx.type === 'expense' ? formatSigned(-tx.amount) : formatSigned(tx.amount)}
+                      {tx.type === 'expense' || tx.type === 'withdrawal'
+                        ? formatSigned(-tx.amount)
+                        : formatSigned(tx.amount)}
                     </span>
                   </div>
                 ))}

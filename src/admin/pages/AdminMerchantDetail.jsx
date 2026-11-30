@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react'
 import { Icon } from '../../components/Icon.jsx'
 import { formatNumber } from '../../lib/format.js'
 import { useAdminAuth } from '../auth/useAdminAuth.js'
+import { AdminActionDialog } from '../components/AdminActionDialog.jsx'
 import { AdminPanelState, AdminReasonDialog, AdminStatCard } from '../components/index.js'
 import { AdminLink } from '../components/AdminLink.jsx'
 import { useAdminResource } from '../hooks/useAdminResource.js'
@@ -12,6 +13,7 @@ import {
   formatAdminDateTime,
 } from '../lib/adminDashboard.js'
 import {
+  cleanMerchantReason,
   formatMerchantDate,
   merchantErrorMessage,
   merchantHref,
@@ -113,8 +115,18 @@ export default function AdminMerchantDetail({ userId }) {
   const { params } = useMerchantQueryParams()
   const backTo = merchantHref(params)
   const canWrite = hasPermission('admin:user:write')
+  const canReadPhone = hasPermission('admin:pii:phone:read')
   const [statusAction, setStatusAction] = useState(null)
   const [confirmedStatus, setConfirmedStatus] = useState(null)
+  const [phoneAction, setPhoneAction] = useState(false)
+  const [phoneReason, setPhoneReason] = useState('')
+  const [phoneResult, setPhoneResult] = useState(null)
+  const [phoneError, setPhoneError] = useState(null)
+  const [phoneBusy, setPhoneBusy] = useState(false)
+  const [profileAction, setProfileAction] = useState(false)
+  const [profileForm, setProfileForm] = useState({ display_name: '', preferred_locale: '' })
+  const [profileError, setProfileError] = useState(null)
+  const [profileBusy, setProfileBusy] = useState(false)
 
   useEffect(() => {
     setStatusAction(null)
@@ -157,6 +169,56 @@ export default function AdminMerchantDetail({ userId }) {
       reloadAll()
     } catch (error) {
       throw new Error(statusActionErrorMessage(error))
+    }
+  }
+
+  function phoneReasonError() {
+    try {
+      cleanMerchantReason(phoneReason)
+      return null
+    } catch (error) {
+      return error.message
+    }
+  }
+
+  async function revealPhone() {
+    setPhoneBusy(true)
+    setPhoneError(null)
+    try {
+      const result = await api.merchantPhone(userId, phoneReason.trim())
+      setPhoneResult(result)
+      setPhoneAction(false)
+      setPhoneReason('')
+    } catch (error) {
+      setPhoneError(error?.message || 'Impossible de consulter ce numéro.')
+    } finally {
+      setPhoneBusy(false)
+    }
+  }
+
+  function openProfile() {
+    setProfileForm({
+      display_name: detail.data?.display_name || '',
+      preferred_locale: detail.data?.preferred_locale || '',
+    })
+    setProfileError(null)
+    setProfileAction(true)
+  }
+
+  async function saveProfile() {
+    setProfileBusy(true)
+    setProfileError(null)
+    try {
+      const payload = {}
+      if (profileForm.display_name.trim()) payload.display_name = profileForm.display_name.trim()
+      if (profileForm.preferred_locale.trim()) payload.preferred_locale = profileForm.preferred_locale.trim()
+      await api.updateMerchantProfile(userId, payload)
+      setProfileAction(false)
+      reloadAll()
+    } catch (error) {
+      setProfileError(error?.message || 'Impossible de modifier ce profil.')
+    } finally {
+      setProfileBusy(false)
     }
   }
 
@@ -223,7 +285,34 @@ export default function AdminMerchantDetail({ userId }) {
           onAction={detail.reload}
         />
       ) : (
-        <DetailContent merchant={detail.data} security={security} actions={actions} />
+        <DetailContent
+          merchant={detail.data}
+          security={security}
+          actions={actions}
+          actionsContext={{
+            canWrite,
+            canReadPhone,
+            openProfile,
+            phoneAction,
+            setPhoneAction,
+            phoneReason,
+            setPhoneReason,
+            phoneError,
+            phoneResult,
+            setPhoneError,
+            setPhoneResult,
+            phoneBusy,
+            revealPhone,
+            phoneReasonError,
+            profileAction,
+            setProfileAction,
+            profileForm,
+            setProfileForm,
+            profileError,
+            profileBusy,
+            saveProfile,
+          }}
+        />
       )}
 
       <AdminReasonDialog
@@ -243,7 +332,30 @@ export default function AdminMerchantDetail({ userId }) {
   )
 }
 
-function DetailContent({ merchant, security, actions }) {
+function DetailContent({ merchant, security, actions, actionsContext }) {
+  const {
+    canWrite,
+    canReadPhone,
+    openProfile,
+    phoneAction,
+    setPhoneAction,
+    phoneReason,
+    setPhoneReason,
+    phoneError,
+    phoneResult,
+    setPhoneError,
+    setPhoneResult,
+    phoneBusy,
+    revealPhone,
+    phoneReasonError,
+    profileAction,
+    setProfileAction,
+    profileForm,
+    setProfileForm,
+    profileError,
+    profileBusy,
+    saveProfile,
+  } = actionsContext
   const active = merchant.is_active ? 'active' : 'suspended'
   const businesses = merchant.businesses || []
   const identities = merchant.whatsapp_identities || []
@@ -257,6 +369,18 @@ function DetailContent({ merchant, security, actions }) {
             <span className={`admin-status-pill admin-status-pill--${merchantStatusTone(active)}`}>
               {merchantStatusLabel(active)}
             </span>
+            <div className="admin-row-actions">
+              {canWrite ? (
+                <button type="button" className="admin-btn admin-btn--ghost admin-btn--sm" onClick={openProfile}>
+                  Modifier le profil
+                </button>
+              ) : null}
+              {canReadPhone ? (
+                <button type="button" className="admin-btn admin-btn--ghost admin-btn--sm" onClick={() => { setPhoneResult(null); setPhoneError(null); setPhoneReason(''); setPhoneAction(true) }}>
+                  Voir le numéro
+                </button>
+              ) : null}
+            </div>
           </header>
           <dl className="admin-kv admin-kv--detail">
             <div><dt>Nom affiché</dt><dd>{merchant.display_name || '—'}</dd></div>
@@ -273,9 +397,17 @@ function DetailContent({ merchant, security, actions }) {
               </dd>
             </div>
           </dl>
-          <p className="admin-card__lead">
-            Le numéro complet n’est pas exposé par cette fiche. Aucune action PII n’est disponible ici.
-          </p>
+          {phoneResult ? (
+            <dl className="admin-kv admin-kv--detail">
+              <div><dt>Téléphone complet</dt><dd>{phoneResult.phone_number || '—'}</dd></div>
+              <div><dt>Téléphone canonicalisé</dt><dd>{phoneResult.phone_e164 || '—'}</dd></div>
+              <div><dt>Identités WhatsApp</dt><dd>{formatNumber((phoneResult.whatsapp_identities || []).length)}</dd></div>
+            </dl>
+          ) : (
+            <p className="admin-card__lead">
+              Le numéro complet n’est affiché qu’après une consultation autorisée, avec motif et journalisation.
+            </p>
+          )}
         </div>
 
         <div className="admin-card">
@@ -351,6 +483,45 @@ function DetailContent({ merchant, security, actions }) {
           fields={[{ key: 'actor_role', label: 'Acteur' }]}
         />
       </section>
+
+      <AdminActionDialog
+        open={Boolean(phoneAction)}
+        title="Consulter le numéro complet"
+        description="Cette consultation sensible est réservée aux administrateurs autorisés et sera journalisée."
+        confirmLabel="Consulter le numéro"
+        canConfirm={!phoneReasonError()}
+        pending={phoneBusy}
+        error={phoneError || phoneReasonError()}
+        onCancel={() => setPhoneAction(false)}
+        onConfirm={revealPhone}
+      >
+        <label className="admin-field">
+          <span className="admin-field__label">Motif administratif</span>
+          <textarea className="admin-input admin-textarea" rows={3} value={phoneReason} onChange={(e) => setPhoneReason(e.target.value)} required />
+          <span className="admin-field__hint">Au moins 15 caractères significatifs.</span>
+        </label>
+      </AdminActionDialog>
+
+      <AdminActionDialog
+        open={Boolean(profileAction)}
+        title="Modifier le profil administratif"
+        description="Seules les informations autorisées par l’API peuvent être modifiées. L’action est journalisée."
+        confirmLabel="Enregistrer"
+        canConfirm={Boolean(profileForm.display_name.trim() || profileForm.preferred_locale.trim())}
+        pending={profileBusy}
+        error={profileError}
+        onCancel={() => setProfileAction(false)}
+        onConfirm={saveProfile}
+      >
+        <label className="admin-field">
+          <span className="admin-field__label">Nom affiché</span>
+          <input className="admin-input" value={profileForm.display_name} onChange={(e) => setProfileForm((current) => ({ ...current, display_name: e.target.value }))} />
+        </label>
+        <label className="admin-field">
+          <span className="admin-field__label">Langue préférée (code)</span>
+          <input className="admin-input" placeholder="fr, en, mina…" value={profileForm.preferred_locale} onChange={(e) => setProfileForm((current) => ({ ...current, preferred_locale: e.target.value }))} />
+        </label>
+      </AdminActionDialog>
     </>
   )
 }

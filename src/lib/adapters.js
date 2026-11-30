@@ -10,9 +10,10 @@ const TX_TYPE_MAP = {
   expense: 'expense',
   stock_purchase: 'expense',
   supplier_payment: 'expense',
-  personal_withdrawal: 'expense',
+  personal_withdrawal: 'withdrawal',
   customer_repayment: 'repayment',
   internal_transfer: 'transfer',
+  owner_contribution: 'contribution',
   cash_balance_declaration: 'adjustment',
   mobile_money_balance_declaration: 'adjustment',
 }
@@ -35,8 +36,10 @@ export const TX_TYPE_LABELS = {
   expense: 'Dépense',
   repayment: 'Remboursement',
   credit: 'Crédit',
+  withdrawal: 'Retrait personnel',
   transfer: 'Transfert',
   adjustment: 'Mise à jour de solde',
+  contribution: 'Apport du propriétaire',
 }
 
 export const STATUS_LABELS = {
@@ -69,9 +72,14 @@ export function adaptTransaction(tx) {
     amount: toInt(tx.amount),
     status: TX_STATUS_MAP[tx.status] || tx.status,
     backendType: tx.type,
+    // Type backend conservé tel quel : expense, stock_purchase, supplier_payment,
+    // personal_withdrawal, internal_transfer, etc. Le champ `type` reste le type
+    // d'affichage historique pour ne pas casser les vues existantes.
+    financialType: tx.type || null,
     category: tx.category || null,
     saleId: tx.sale_id || null,
     receivableId: tx.related_receivable_id || null,
+    reversalOfId: tx.reversal_of_id || null,
     occurredAt: tx.occurred_at,
   }
 }

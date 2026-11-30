@@ -6,6 +6,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
 
+from app.ai.assistant_language import normalize_preferred_locale
 from app.api.deps import get_current_admin_user, get_db, require_admin_permission
 from app.core.rbac import Permission
 from app.services.admin_permission_service import has_admin_permission
@@ -191,8 +192,16 @@ def update_merchant_profile(
         user.display_name = payload.display_name.strip()
         changes["display_name"] = user.display_name
     if payload.preferred_locale is not None:
-        user.preferred_locale = payload.preferred_locale.strip()
-        changes["preferred_locale"] = user.preferred_locale
+        # Même normalisation que l'API marchand : une valeur inconnue ne doit
+        # pas être persistée puis interprétée silencieusement comme du français.
+        locale = normalize_preferred_locale(payload.preferred_locale)
+        if locale is None:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Unsupported locale. Use fr, en, ewe or mina.",
+            )
+        user.preferred_locale = locale
+        changes["preferred_locale"] = locale
     if not changes:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="No allowed field to update")
     record_audit(

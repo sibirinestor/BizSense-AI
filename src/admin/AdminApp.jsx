@@ -1,18 +1,27 @@
 import { useEffect } from 'react'
 import { AdminAuthProvider } from './auth/AdminAuthContext.jsx'
 import { AdminProtectedRoute } from './components/AdminProtectedRoute.jsx'
-import { AdminPlaceholder } from './components/AdminPlaceholder.jsx'
 import { AdminShell } from './components/AdminShell.jsx'
+import AdminAI from './pages/AdminAI.jsx'
 import AdminAuditLogs from './pages/AdminAuditLogs.jsx'
+import AdminBusinesses from './pages/AdminBusinesses.jsx'
 import AdminDashboard from './pages/AdminDashboard.jsx'
+import AdminFinancial from './pages/AdminFinancial.jsx'
 import AdminForbidden from './pages/AdminForbidden.jsx'
+import AdminIncidents from './pages/AdminIncidents.jsx'
 import AdminIntegrations from './pages/AdminIntegrations.jsx'
+import AdminLanguages from './pages/AdminLanguages.jsx'
 import AdminLogin from './pages/AdminLogin.jsx'
 import AdminMerchantDetail from './pages/AdminMerchantDetail.jsx'
 import AdminMerchants from './pages/AdminMerchants.jsx'
+import AdminMonitoring from './pages/AdminMonitoring.jsx'
 import AdminNotFound from './pages/AdminNotFound.jsx'
+import AdminReports from './pages/AdminReports.jsx'
 import AdminRoles from './pages/AdminRoles.jsx'
 import AdminSettings from './pages/AdminSettings.jsx'
+import AdminSubscriptions from './pages/AdminSubscriptions.jsx'
+import AdminSupport from './pages/AdminSupport.jsx'
+import AdminTransactionDetail from './pages/AdminTransactionDetail.jsx'
 import AdminTransactions from './pages/AdminTransactions.jsx'
 import AdminWhatsApp from './pages/AdminWhatsApp.jsx'
 import { matchAdminRoute } from './router/adminRoutes.js'
@@ -74,13 +83,32 @@ function AdminRoutes() {
     )
   }
 
+  if (route.page === 'transaction-detail') {
+    return (
+      <AdminProtectedRoute permission={route.permission}>
+        <AdminShell>
+          <AdminTransactionDetail transactionId={route.param.value} />
+        </AdminShell>
+      </AdminProtectedRoute>
+    )
+  }
+
   const dataPages = {
+    businesses: AdminBusinesses,
     transactions: AdminTransactions,
     whatsapp: AdminWhatsApp,
     integrations: AdminIntegrations,
     audit: AdminAuditLogs,
     roles: AdminRoles,
     settings: AdminSettings,
+    financial: AdminFinancial,
+    ai: AdminAI,
+    languages: AdminLanguages,
+    incidents: AdminIncidents,
+    monitoring: AdminMonitoring,
+    support: AdminSupport,
+    reports: AdminReports,
+    subscriptions: AdminSubscriptions,
   }
   if (route.kind === 'page' && dataPages[route.page]) {
     const Page = dataPages[route.page]
@@ -88,17 +116,6 @@ function AdminRoutes() {
       <AdminProtectedRoute permission={route.permission}>
         <AdminShell>
           <Page />
-        </AdminShell>
-      </AdminProtectedRoute>
-    )
-  }
-
-  if (route.kind === 'page') {
-    // Modules prévus mais non développés : ouverts sur l’espace d’administration.
-    return (
-      <AdminProtectedRoute permission={route.permission}>
-        <AdminShell>
-          <AdminPlaceholder route={route} />
         </AdminShell>
       </AdminProtectedRoute>
     )

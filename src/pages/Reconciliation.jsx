@@ -5,11 +5,12 @@ import { ArchivedState } from '../components/Archived.jsx'
 import { useStore } from '../lib/store.jsx'
 import { isoDate } from '../lib/metrics.js'
 import { formatDateShort, formatFCFA, formatNumber, formatSigned, formatWeekdayLong, qualityLabel } from '../lib/format.js'
+import { MOBILE_MONEY_SHORT } from '../lib/mobileMoney.js'
 
 const WALLETS = [
   { key: 'cash', label: 'Espèces' },
-  { key: 'tmoney', label: 'TMoney' },
-  { key: 'flooz', label: 'Flooz' },
+  { key: 'tmoney', label: 'T-Money / Mixx by Yas' },
+  { key: 'flooz', label: 'Flooz (Moov Money)' },
 ]
 
 const STEPS = ['Compter l’argent', 'Vérifier les écarts', 'Confirmer et enregistrer']
@@ -84,7 +85,7 @@ export default function Reconciliation() {
       if (!existing.has('mobile_money')) {
         await createFinancialAccount({
           account_type: 'mobile_money',
-          name: 'Mobile Money',
+          name: MOBILE_MONEY_SHORT,
           opening_balance: 0,
           currency: 'XOF',
         })
@@ -115,6 +116,11 @@ export default function Reconciliation() {
       setLiveAmounts((prev) => ({ ...prev, [account.id]: '' }))
       setLiveNotes((prev) => ({ ...prev, [account.id]: '' }))
       setLiveFeedback({ accountId: account.id, difference: close.difference })
+      await fetchWeeklySummary().catch(() => {
+        setLiveError(
+          'La clôture est enregistrée, mais le résumé de la semaine n’a pas pu être actualisé.',
+        )
+      })
     } catch (error) {
       setLiveError(error.message || 'La clôture n’a pas pu être enregistrée.')
     } finally {
@@ -156,48 +162,61 @@ export default function Reconciliation() {
             Ce que votre caisse devrait contenir.
           </h2>
           <p className="card-sub">
-            Solde de départ + ventes encaissées + remboursements reçus − dépenses − frais Mobile
-            Money − retraits personnels = argent attendu. Les ventes à crédit n’ajoutent rien à la
+            Argent attendu cumulé = solde de départ + variation de la période. Le détail des flux
+            de la semaine est donné à titre informatif. Les ventes à crédit n’ajoutent rien à la
             caisse et les transferts internes ne changent pas le total.
           </p>
           {weeklySummary && (
-            <div className="compare" style={{ marginTop: 12 }}>
-              <div className="compare__row">
-                <span>Solde de départ de la semaine</span>
-                <span className="compare__value num">
-                  {formatFCFA(weeklySummary.opening_balance_total)}
-                </span>
+            <>
+              <div className="compare" style={{ marginTop: 12 }}>
+                <div className="compare__row">
+                  <span>Solde de départ de la semaine</span>
+                  <span className="compare__value num">
+                    {formatFCFA(weeklySummary.opening_balance_total)}
+                  </span>
+                </div>
+                <div className="compare__row">
+                  <span>Variation attendue de la période</span>
+                  <span className="compare__value num">
+                    {formatFCFA(weeklySummary.expected_cash_period_delta ?? 0)}
+                  </span>
+                </div>
+                <div className="compare__row compare__row--total">
+                  <span>Argent attendu (cumulé)</span>
+                  <span className="compare__value num">
+                    {formatFCFA(weeklySummary.expected_cash_total)}
+                  </span>
+                </div>
+                <div className="compare__row">
+                  <span>Qualité du suivi</span>
+                  <span className="compare__value">{qualityLabel(weeklySummary.quality.status)}</span>
+                </div>
               </div>
-              <div className="compare__row">
-                <span>Ventes encaissées + remboursements</span>
-                <span className="compare__value num">
-                  {formatFCFA(
-                    weeklySummary.collected_sales_total +
-                      weeklySummary.repayments_received_total,
-                  )}
-                </span>
-              </div>
-              <div className="compare__row">
-                <span>Dépenses + frais MoMo + retraits</span>
-                <span className="compare__value num">
-                  {formatFCFA(
-                    weeklySummary.expenses_total +
-                      weeklySummary.mobile_money_fees_total +
-                      weeklySummary.personal_withdrawals_total,
-                  )}
-                </span>
-              </div>
-              <div className="compare__row compare__row--total">
-                <span>Argent attendu</span>
-                <span className="compare__value num">
-                  {formatFCFA(weeklySummary.expected_cash_total)}
-                </span>
-              </div>
-              <div className="compare__row">
-                <span>Qualité du suivi</span>
-                <span className="compare__value">{qualityLabel(weeklySummary.quality.status)}</span>
-              </div>
-            </div>
+              <details className="mt-gap">
+                <summary className="btn--link">Détail des flux de la semaine</summary>
+                <div className="compare">
+                  <div className="compare__row">
+                    <span>Ventes encaissées + remboursements</span>
+                    <span className="compare__value num">
+                      {formatFCFA(
+                        weeklySummary.collected_sales_total +
+                          weeklySummary.repayments_received_total,
+                      )}
+                    </span>
+                  </div>
+                  <div className="compare__row">
+                    <span>Dépenses + frais {MOBILE_MONEY_SHORT} + retraits</span>
+                    <span className="compare__value num">
+                      {formatFCFA(
+                        weeklySummary.expenses_total +
+                          weeklySummary.mobile_money_fees_total +
+                          weeklySummary.personal_withdrawals_total,
+                      )}
+                    </span>
+                  </div>
+                </div>
+              </details>
+            </>
           )}
         </section>
 
@@ -225,7 +244,7 @@ export default function Reconciliation() {
               Préparez votre caisse.
             </h2>
             <p className="card-sub">
-              Une caisse en espèces et un compte Mobile Money suffisent pour démarrer. Votre premier
+              Une caisse en espèces et un compte Flooz ou T-Money suffisent pour démarrer. Votre premier
               comptage fixera le solde de départ, et l’écart sera conservé dans l’historique.
             </p>
             {liveError && (
@@ -295,7 +314,7 @@ export default function Reconciliation() {
                           <td>
                             <div className="cell-strong">{account.name}</div>
                             <div className="cell-sub">
-                              {account.accountType === 'cash' ? 'Espèces' : 'Mobile Money'}
+                              {account.accountType === 'cash' ? 'Espèces' : MOBILE_MONEY_SHORT}
                               {closedToday ? ' · clôturé aujourd’hui' : ''}
                             </div>
                           </td>
@@ -567,7 +586,8 @@ export default function Reconciliation() {
                   Dernière clôture · {formatDateShort(lastClose.date)} 2026
                 </h2>
                 <p className="card-sub">
-                  Espèces {formatFCFA(lastClose.cash)} · Mobile Money {formatFCFA(lastClose.mobile)}
+                  Espèces {formatFCFA(lastClose.cash)} · Flooz + T-Money{' '}
+                  {formatFCFA(lastClose.mobile)}
                 </p>
               </div>
               <span className={`badge ${lastClose.balanced ? 'badge--ok' : 'badge--warn'}`}>

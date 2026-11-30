@@ -2,6 +2,7 @@ import secrets
 from functools import lru_cache
 from pathlib import Path
 
+from pydantic import model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -45,9 +46,34 @@ class Settings(BaseSettings):
     # v21.0 cesse d'être servie par Meta le 21/01/2027.
     whatsapp_api_version: str = "v26.0"
     # Numéro Business affichable (chiffres), pour construire le lien wa.me.
+    # WHATSAPP_BUSINESS_PHONE_NUMBER est l'alias officiel demandé ; le champ
+    # historique whatsapp_display_phone_number reste supporté.
+    whatsapp_business_phone_number: str = ""
     whatsapp_display_phone_number: str = ""
+    whatsapp_business_account_id: str = ""
     whatsapp_graph_base_url: str = "https://graph.facebook.com"
     whatsapp_timeout_seconds: float = 15.0
+
+    # Alias officiels de la mission Meta. Les noms WHATSAPP_* restent la
+    # référence interne et sont conservés pour ne pas casser les déploiements
+    # existants. Les valeurs META_* ne remplacent un champ que s'il est vide.
+    meta_whatsapp_access_token: str = ""
+    meta_whatsapp_phone_number_id: str = ""
+    meta_whatsapp_business_account_id: str = ""
+    meta_whatsapp_app_secret: str = ""
+    meta_whatsapp_verify_token: str = ""
+    meta_graph_api_version: str = ""
+
+    # Retries sortants : uniquement 429/5xx et erreurs de connexion sûres.
+    # Un timeout de lecture n'est jamais rejoué (le message a pu être accepté).
+    whatsapp_max_attempts: int = 3
+    whatsapp_retry_backoff_seconds: float = 0.5
+    whatsapp_retry_max_backoff_seconds: float = 4.0
+    # Fenêtre de service client Meta. Les réponses réactives sont dedans ; un
+    # envoi proactif hors fenêtre doit passer par un template approuvé.
+    whatsapp_customer_service_window_hours: int = 24
+    # Limite locale de protection du webhook (par IP, par minute).
+    whatsapp_webhook_rate_limit_per_minute: int = 600
 
     # Legacy AI flag (Phase 4). Kept for compatibility; it is not used by the
     # dedicated financial-analysis provider below.
@@ -69,8 +95,11 @@ class Settings(BaseSettings):
     rodium_json_mode: bool = True
     rodium_token_parameter: str = "max_tokens"  # max_tokens | max_completion_tokens
 
-    # Modèle rapide RodiumAI : compréhension des messages et transcription.
+    # Modèle rapide RodiumAI : compréhension des messages (LLM).
     rodium_fast_model: str = "google/gemini-3.8-flash"
+    # Modèle STT dédié via RodiumAI. Identifiant vérifié dans le catalogue public
+    # le 2026-11-30. Ne pas utiliser le modèle de génération pour la transcription.
+    rodium_stt_model: str = "google/gemini-3.5-transcribe"
     rodium_fast_timeout_seconds: float = 25.0
     rodium_fast_max_output_tokens: int = 4000
     # Mesuré sur gemini-3.8-flash : ~3 s au lieu de 5 à 23 s. Vide = non envoyé.
@@ -86,6 +115,23 @@ class Settings(BaseSettings):
     sale_extraction_model: str = "gpt-4o-mini"
     sale_extraction_timeout_seconds: float = 20.0
 
+    # Passerelle IA centralisée. La liste blanche est vide par défaut : aucune
+    # nouvelle restriction ne s'applique aux configurations explicites déjà
+    # en place. Format : ``provider_access:model`` séparés par des virgules.
+    ai_gateway_allowed_models: str = ""
+    # 0 = aucune borne. Au-delà, une entrée trop volumineuse est refusée avant
+    # tout appel réseau (aucun contenu n'est journalisé).
+    ai_gateway_max_input_chars: int = 0
+    # Période calendaire des quotas : début de mois dans ce fuseau, converti en
+    # UTC. Le plafond application est la ligne AIQuota(merchant_id="",
+    # feature="__all__"), réservée par la passerelle en PLUS du quota
+    # (marchand, fonctionnalité) avant tout appel réseau. Aucun réglage inactif.
+    ai_quota_timezone: str = "UTC"
+    # Timeouts par fonctionnalité (aucun timeout global de 30 s) :
+    #   analyze_financial_snapshot -> rodium_timeout_seconds (90)
+    #   understand_message / extract_sale -> rodium_fast_timeout_seconds (25)
+    #   transcribe_audio -> transcription_timeout_seconds (60)
+
     stt_provider: str = "mock"
     stt_api_key: str = ""
 
@@ -96,6 +142,9 @@ class Settings(BaseSettings):
     transcription_model: str = "gpt-4o-mini-transcribe"
     transcription_max_bytes: int = 10 * 1024 * 1024  # 10 MB
     transcription_max_duration_seconds: int = 300  # 5 min
+    # Délai d'une transcription, lu par la passerelle pour transcribe_audio et
+    # passé explicitement aux deux branches du fournisseur de transcription.
+    transcription_timeout_seconds: float = 60.0
     transcription_allowed_mime_types: str = "audio/ogg,audio/mpeg,audio/mp4,audio/wav,audio/webm,audio/m4a,audio/x-m4a"
 
     # Auth (Task 2 - dashboard/API access)
@@ -104,8 +153,16 @@ class Settings(BaseSettings):
     auth_secret_key: str = ""
     auth_algorithm: str = "HS256"
     auth_access_token_expire_minutes: int = 60 * 24
+    # Les sessions d'administration sont plus courtes que celles des
+    # commerçants : le back-office donne accès à toutes les données.
+    admin_access_token_expire_minutes: int = 8 * 60
     auth_login_max_attempts: int = 30
     auth_login_window_seconds: int = 300
+    # En production, un compte plateforme sans MFA ne reçoit qu'un jeton
+    # d'enrôlement restreint, jamais une session administrative complète.
+    admin_mfa_required_in_production: bool = True
+    admin_mfa_enrollment_ttl_minutes: int = 10
+    admin_mfa_activation_ttl_minutes: int = 10
     verification_token_ttl_hours: int = 24
     password_reset_token_ttl_minutes: int = 30
 
@@ -132,6 +189,9 @@ class Settings(BaseSettings):
     frontend_app_url: str = "http://localhost:5173"
     # Affiché publiquement sur /privacy (URL exigée par Meta).
     privacy_contact_email: str = ""
+    # Ligne d'assistance humaine, distincte du numéro WhatsApp du bot.
+    # Vide par défaut : aucun numéro fictif n'est publié.
+    support_phone: str = ""
 
     # Comma-separated list. Wildcards are refused by the CORS middleware configuration.
     cors_origins: str = "http://localhost:5173,http://127.0.0.1:5173,http://localhost:3000"
@@ -140,6 +200,36 @@ class Settings(BaseSettings):
     # Doit correspondre au proxy réel de l'hébergeur : sinon tous les clients
     # partagent l'adresse du proxy et les limiteurs par IP deviennent globaux.
     forwarded_allow_ips: str = "127.0.0.1"
+    # Secret partagé avec la Function Cloudflare Pages qui relaie l'API.
+    # Obligatoire en production : il empêche l'appel direct du backend public
+    # et rend inexploitable l'usurpation de X-Forwarded-For.
+    proxy_shared_secret: str = ""
+
+    @model_validator(mode="after")
+    def _apply_meta_whatsapp_aliases(self) -> "Settings":
+        aliases = {
+            "whatsapp_access_token": self.meta_whatsapp_access_token,
+            "whatsapp_phone_number_id": self.meta_whatsapp_phone_number_id,
+            "whatsapp_business_account_id": self.meta_whatsapp_business_account_id,
+            "whatsapp_app_secret": self.meta_whatsapp_app_secret,
+            "whatsapp_verify_token": self.meta_whatsapp_verify_token,
+            "whatsapp_api_version": self.meta_graph_api_version,
+        }
+        for field, alias_value in aliases.items():
+            current = (getattr(self, field) or "").strip()
+            replacement = (alias_value or "").strip()
+            if not current and replacement:
+                setattr(self, field, replacement)
+        return self
+
+    @property
+    def whatsapp_cloud_configured(self) -> bool:
+        """Présence des trois secrets indispensables, sans exposer leurs valeurs."""
+        return bool(
+            (self.whatsapp_access_token or "").strip()
+            and (self.whatsapp_phone_number_id or "").strip()
+            and (self.whatsapp_app_secret or "").strip()
+        )
 
     @property
     def cors_origin_list(self) -> list[str]:

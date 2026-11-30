@@ -125,6 +125,17 @@ def _detect_payment_method(text: str) -> PaymentMethod:
 
 def _detect_category(text: str, tx_type: TransactionType) -> str | None:
     category_map = [
+        (
+            "frais_mobile_money",
+            [
+                "frais momo",
+                "frais mobile money",
+                "frais de retrait mobile money",
+                "frais de transfert mobile money",
+                "commission momo",
+                "commission mobile money",
+            ],
+        ),
         ("transport", ["transport", "taxi", "moto", "carburant", "essence", "gasoil"]),
         ("loyer", ["loyer"]),
         ("electricite", ["electricite", "courant", "energie"]),
@@ -360,11 +371,63 @@ def _looks_like_stock_purchase(text: str) -> bool:
 
 
 def _looks_like_personal_withdrawal(text: str) -> bool:
-    return _contains_any(text, ["retrait personnel", "pour moi", "usage personnel", "j'ai retire", "j ai retire", "retrait pour moi"])
+    if _contains_any(
+        text,
+        [
+            "retrait personnel",
+            "pour moi",
+            "usage personnel",
+            "j'ai retire",
+            "j ai retire",
+            "retrait pour moi",
+            "besoins personnels",
+            "pour mes besoins",
+            "depenses personnelles",
+            "dépenses personnelles",
+        ],
+    ):
+        return True
+    # « J'ai pris 5 000 dans la caisse pour mes besoins personnels » :
+    # l'argent sort de la caisse pour le commerçant, pas pour le commerce.
+    return "caisse" in text and (
+        "j'ai pris" in text or "j ai pris" in text or "j'ai pri" in text
+    ) and ("personnel" in text or "pour moi" in text)
+
+
+def _looks_like_owner_contribution(text: str) -> bool:
+    return _contains_any(
+        text,
+        [
+            "apport",
+            "apport proprietaire",
+            "apport propriétaire",
+            "apport de capital",
+            "mise de fonds",
+            "j'ai fait un apport",
+            "j ai fait un apport",
+        ],
+    )
 
 
 def _looks_like_sale(text: str) -> bool:
-    return _contains_any(text, ["vendu", "vente", "j'ai vendu", "j ai vendu", "encaisse", "encaissement"])
+    # « J'ai reçu 20 000 sur TMoney » décrit un encaissement de vente. Les
+    # remboursements et les ventes à crédit sont détectés avant, donc ce motif
+    # ne les capture pas.
+    return _contains_any(
+        text,
+        [
+            "vendu",
+            "vente",
+            "j'ai vendu",
+            "j ai vendu",
+            "encaisse",
+            "encaissement",
+            "recu",
+            "reçu",
+            "recois",
+            "reçois",
+        ],
+    )
 
 
 def _looks_like_expense(text: str) -> bool:
@@ -384,6 +447,8 @@ def _detect_transaction_type(text: str, payment_method: PaymentMethod) -> Transa
         return TransactionType.STOCK_PURCHASE
     if _looks_like_personal_withdrawal(text):
         return TransactionType.PERSONAL_WITHDRAWAL
+    if _looks_like_owner_contribution(text):
+        return TransactionType.OWNER_CONTRIBUTION
     if _looks_like_sale(text):
         if payment_method == PaymentMethod.MOBILE_MONEY:
             return TransactionType.MOBILE_MONEY_SALE

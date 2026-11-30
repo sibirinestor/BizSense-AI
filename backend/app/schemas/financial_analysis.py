@@ -69,12 +69,17 @@ class SnapshotTransaction(SnapshotSchema):
     description: str | None = Field(default=None, max_length=160)
 
 
+# Convention « agrégat net signé » : les totaux monétaires de flux sont la
+# somme des montants signés de la période. Une écriture de reversal qui annule
+# une opération née avant la période rend donc l'agrégat négatif ; ce n'est pas
+# une donnée corrompue. Les compteurs, les montants bruts, les soldes déclarés
+# et les créances restent, eux, strictement positifs ou nuls.
 class SnapshotTransactionTypeAggregate(SnapshotSchema):
     type: TransactionType
     count: int = Field(ge=0)
     gross_amount: int = Field(ge=0)
-    inflow_total: int = Field(ge=0)
-    outflow_total: int = Field(ge=0)
+    inflow_total: int
+    outflow_total: int
     unassigned_count: int = Field(ge=0)
     non_reconcilable_count: int = Field(ge=0)
 
@@ -82,25 +87,26 @@ class SnapshotTransactionTypeAggregate(SnapshotSchema):
 class SnapshotDay(SnapshotSchema):
     date: date
     transaction_count: int = Field(ge=0)
-    inflow_total: int = Field(ge=0)
-    outflow_total: int = Field(ge=0)
+    inflow_total: int
+    outflow_total: int
     net_treasury_delta: int
 
 
 class SnapshotActivity(SnapshotSchema):
     transaction_count: int = Field(ge=0)
-    cash_sales_total: int = Field(ge=0)
-    mobile_money_sales_total: int = Field(ge=0)
-    credit_sales_total: int = Field(ge=0)
-    sales_total: int = Field(ge=0)
-    repayments_total: int = Field(ge=0)
-    expense_total: int = Field(ge=0)
-    stock_purchase_total: int = Field(ge=0)
-    supplier_payment_total: int = Field(ge=0)
-    personal_withdrawal_total: int = Field(ge=0)
-    internal_transfer_total: int = Field(ge=0)
-    inflow_total: int = Field(ge=0)
-    outflow_total: int = Field(ge=0)
+    cash_sales_total: int
+    mobile_money_sales_total: int
+    credit_sales_total: int
+    sales_total: int
+    repayments_total: int
+    expense_total: int
+    stock_purchase_total: int
+    supplier_payment_total: int
+    personal_withdrawal_total: int
+    owner_contribution_total: int = 0
+    internal_transfer_total: int
+    inflow_total: int
+    outflow_total: int
     net_treasury_delta: int
     by_type: list[SnapshotTransactionTypeAggregate] = Field(default_factory=list)
     daily: list[SnapshotDay] = Field(default_factory=list)

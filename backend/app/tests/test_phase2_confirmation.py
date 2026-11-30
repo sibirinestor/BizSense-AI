@@ -176,7 +176,7 @@ def test_db_failure_during_confirmation_rolls_back(db_session, monkeypatch):
     pending = create_pending_confirmation(db_session, business_id=business.id, conversation_id=conv.id, payload=payload, now=NOW)
     db_session.commit()
 
-    original_apply = __import__("app.services.confirmation_service", fromlist=["_apply_operation_to_accounts"])._apply_operation_to_accounts
+    original_apply = __import__("app.services.confirmation_service", fromlist=["apply_operation_to_accounts"]).apply_operation_to_accounts
     calls = {"n": 0}
 
     def failing_apply(*args, **kwargs):
@@ -185,7 +185,7 @@ def test_db_failure_during_confirmation_rolls_back(db_session, monkeypatch):
             raise RuntimeError("simulated db failure")
         return original_apply(*args, **kwargs)
 
-    monkeypatch.setattr("app.services.confirmation_service._apply_operation_to_accounts", failing_apply)
+    monkeypatch.setattr("app.services.confirmation_service.apply_operation_to_accounts", failing_apply)
 
     with pytest.raises(RuntimeError):
         confirm_pending(db_session, pending=pending, now=NOW + timedelta(minutes=1))

@@ -3,6 +3,7 @@ import json
 import logging
 import re
 import socket
+from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from urllib.parse import urljoin, urlsplit
@@ -12,6 +13,7 @@ import httpx
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app.ai.assistant_language import handle_language_command, normalize_locale
 from app.ai.message_rewriter import build_message_rewriter, may_contain_amount
 from app.ai.sale_extraction import (
     SaleExtractionError,
@@ -34,7 +36,15 @@ from app.models.enums import (
 from app.models.finance import PendingConfirmation, Transaction
 from app.models.merchant import Business, User
 from app.schemas.conversation import SimulatedInboundMessage
+from app.services.admin_pii import mask_phone_value
 from app.schemas.transaction import PendingConfirmationPayload, TransactionCancellation
+from app.services.ai_gateway.context import (
+    AIContext,
+    bind_ai_db,
+    reset_ai_context,
+    reset_ai_db,
+    set_ai_context,
+)
 from app.services.audit_service import record_audit
 from app.services.confirmation_service import (
     apply_correction,
@@ -85,6 +95,47 @@ from app.services.whatsapp_link_service import (
 from app.transcription.base import AudioTranscriptionProvider, TranscriptionError
 
 logger = logging.getLogger(__name__)
+
+
+@contextmanager
+def _bound_ai_call(
+    db: Session,
+    *,
+    feature: str,
+    call_type: str = "llm",
+    merchant_id: str | None = None,
+    user_id: str | None = None,
+    channel: str | None = None,
+    correlation_id: str | None = None,
+    source_message_id: str | None = None,
+):
+    """Liez la session et le contexte IA autour d'un appel provider.
+
+    Les adaptateurs n'ont pas de paramètre ``db`` : la passerelle lit la session
+    et les métadonnées depuis les contextvars. Les jetons sont restaurés dans un
+    ``finally`` pour que deux tours concurrents ne partagent jamais le même
+    contexte, y compris quand le provider lève une exception.
+    """
+    db_token = bind_ai_db(db)
+    context_token = None
+    try:
+        context_token = set_ai_context(
+            AIContext(
+                merchant_id=merchant_id,
+                user_id=user_id,
+                feature=feature,
+                call_type=call_type,
+                channel=channel,
+                correlation_id=correlation_id,
+                source_message_id=source_message_id,
+            )
+        )
+        yield
+    finally:
+        if context_token is not None:
+            reset_ai_context(context_token)
+        reset_ai_db(db_token)
+
 
 WELCOME_MESSAGE = (
     "Bonjour 👋 Bienvenue chez BizSense AI.\n\n"
@@ -235,6 +286,40 @@ THANKS_MESSAGE = (
     "« menu » affiche les options, « aide » la liste complète."
 )
 
+HELP_MESSAGE_EN = (
+    "Here is what I can do 👇\n\n"
+    "• Record a sale: « I sold 5,000 cash »\n"
+    "• Record an expense: « I paid 1,500 for transport »\n"
+    "• Record a customer credit: « Kossi owes me 10,000 »\n"
+    "• Record a repayment: « Kossi repaid me 5,000 »\n"
+    "• Check your figures: sales, expenses and balance\n\n"
+    "Financial previews and confirmations remain in French until English is fully validated.\n"
+    "Type « menu » for options or « help » at any time."
+)
+
+GREETING_MESSAGE_EN = (
+    "Hello 👋 What would you like to record today?\n\n"
+    "For example: « I sold 5,000 cash » or « How much did I sell this week? ».\n"
+    "Type « menu » for options or « help » for examples."
+)
+
+THANKS_MESSAGE_EN = (
+    "You're welcome 🙌 To record something else, just write it. "
+    "« menu » shows the options, « help » shows the full list."
+)
+
+MENU_MESSAGE_EN = (
+    "What would you like to do? Reply with a number 👇\n\n"
+    "1. Record a sale\n"
+    "2. Record an expense\n"
+    "3. Record a customer credit\n"
+    "4. Record a repayment\n"
+    "5. Check my figures\n"
+    "6. Cancel the last transaction\n"
+    "7. Help and examples\n\n"
+    "Financial previews remain in French until English is fully validated."
+)
+
 CANCEL_NO_PENDING_MESSAGE = (
     "Il n'y a aucune opération en attente à annuler. "
     "Tu peux m'envoyer une vente, une dépense, un crédit ou une question sur ton commerce."
@@ -294,23 +379,25 @@ def _interactive_action(text: str) -> tuple[str, str] | None:
     return match.group(2), _ACTION_TO_TEXT[match.group(3).lower()]
 
 
-def _small_talk_reply(text: str) -> str | None:
+def _small_talk_reply(text: str, *, locale: str = "fr") -> str | None:
     """Réponses conversationnelles déterministes, hors opération financière.
 
     Uniquement sur un message entier : « merci, j'ai vendu 5 000 » continue donc
-    vers l'extraction normale au lieu d'être avalé par le small talk.
+    vers l'extraction normale au lieu d'être avalé par le small talk. L'anglais
+    ne couvre que cette couche d'aide : les aperçus financiers restent français.
     """
     cleaned = (text or "").strip()
     if not cleaned:
         return None
+    english = normalize_locale(locale) == "en"
     if _MENU_ONLY_RE.fullmatch(cleaned):
-        return MENU_MESSAGE
+        return MENU_MESSAGE_EN if english else MENU_MESSAGE
     if _HELP_ONLY_RE.fullmatch(cleaned):
-        return HELP_MESSAGE
+        return HELP_MESSAGE_EN if english else HELP_MESSAGE
     if _THANKS_ONLY_RE.fullmatch(cleaned):
-        return THANKS_MESSAGE
+        return THANKS_MESSAGE_EN if english else THANKS_MESSAGE
     if _GREETING_ONLY_AGAIN_RE.fullmatch(cleaned):
-        return GREETING_MESSAGE
+        return GREETING_MESSAGE_EN if english else GREETING_MESSAGE
     if _CANCEL_ALONE_RE.fullmatch(cleaned):
         return CANCEL_NO_PENDING_MESSAGE
     return None
@@ -512,10 +599,18 @@ async def _reply_with_buttons(
 
 
 async def _send_menu(
-    db: Session, provider: MessagingProvider, conversation: Conversation, to: str
+    db: Session,
+    provider: MessagingProvider,
+    conversation: Conversation,
+    to: str,
+    *,
+    locale: str = "fr",
 ) -> Message:
-    if not getattr(provider, "supports_interactive", False):
-        return await _reply(db, provider, conversation, to, MENU_MESSAGE)
+    # La liste interactive est encore française. Pour l'anglais, on envoie le
+    # menu texte traduit plutôt qu'un mélange de langues dans les boutons.
+    if not getattr(provider, "supports_interactive", False) or normalize_locale(locale) == "en":
+        body = MENU_MESSAGE_EN if normalize_locale(locale) == "en" else MENU_MESSAGE
+        return await _reply(db, provider, conversation, to, body)
     return await _reply_interactive(
         db,
         provider,
@@ -555,8 +650,25 @@ def _merge_clarification_answer(source_text: str, answer: str, payload: PendingC
     return f"{source_text}. Précision: {clean}".strip()
 
 
+_CONSULTATION_START_RE = re.compile(
+    r"^\s*(combien|pourquoi|quel|quelle|quels|quelles|comment|est-ce|peux-tu|"
+    r"tu peux|fais|fais-moi|donne|donne-moi|montre|montre-moi|r[ée]sume)\b",
+    re.IGNORECASE,
+)
+
+
+def _looks_like_consultation(text: str) -> bool:
+    cleaned = (text or "").strip()
+    if not cleaned:
+        return False
+    return "?" in cleaned or bool(_CONSULTATION_START_RE.search(cleaned))
+
+
 def _is_confirmation(text: str) -> bool:
-    return text.strip().lower() in {"1", "confirmer", "confirm", "oui", "ok"}
+    # « yes » est ajouté pour que l'anglais de base puisse confirmer un aperçu
+    # existant sans traduire implicitement une opération. « thanks » n'est
+    # jamais une confirmation.
+    return text.strip().lower() in {"1", "confirmer", "confirm", "oui", "ok", "yes"}
 
 
 def _is_correction(text: str) -> bool:
@@ -564,7 +676,7 @@ def _is_correction(text: str) -> bool:
 
 
 def _is_cancellation(text: str) -> bool:
-    return text.strip().lower() in {"3", "annuler", "cancel", "non"}
+    return text.strip().lower() in {"3", "annuler", "cancel", "non", "no"}
 
 
 CANCELLATION_PENDING_KIND = "transaction_cancellation"
@@ -724,7 +836,12 @@ async def _handle_cancellation_confirmation(
 
 
 async def _handle_awaiting_confirmation(
-    db: Session, provider: MessagingProvider, conversation: Conversation, wa_id: str, text: str
+    db: Session,
+    provider: MessagingProvider,
+    conversation: Conversation,
+    wa_id: str,
+    text: str,
+    locale: str = "fr",
 ) -> tuple[list[Message], ConversationState]:
     pending = get_active_pending_confirmation(db, conversation.id)
     if pending is None:
@@ -755,6 +872,22 @@ async def _handle_awaiting_confirmation(
         result = cancel_pending(db, pending=pending)
         msg = await _reply(db, provider, conversation, wa_id, result.message)
         return [msg], result.new_state
+
+    # Une question de consultation reste une question, même si une opération
+    # attend une confirmation : on l'annule et on répond aux chiffres, sans
+    # jamais écrire l'opération en attente.
+    if _looks_like_consultation(text):
+        cancel_pending(db, pending=pending)
+        answer = answer_business_question(
+            db, business_id=conversation.business_id, text=text, locale=locale
+        )
+        body = (
+            f"J'ai annulé l'opération en attente pour répondre à ta question.\n\n{answer}"
+            if answer
+            else "J'ai annulé l'opération en attente. Reprécise-la si tu veux l'enregistrer."
+        )
+        msg = await _reply(db, provider, conversation, wa_id, body)
+        return [msg], ConversationState.IDLE
 
     # If the user sent a new financial-looking message while a confirmation is pending,
     # do not create a parallel pending operation silently. Ask them to resolve current first.
@@ -805,7 +938,13 @@ async def _handle_correction(
 
 
 async def _handle_clarification(
-    db: Session, provider: MessagingProvider, conversation: Conversation, wa_id: str, text: str, inbound: Message
+    db: Session,
+    provider: MessagingProvider,
+    conversation: Conversation,
+    wa_id: str,
+    text: str,
+    inbound: Message,
+    locale: str = "fr",
 ) -> tuple[list[Message], ConversationState]:
     pending = get_active_pending_confirmation(db, conversation.id)
     if pending is not None:
@@ -835,6 +974,21 @@ async def _handle_clarification(
     settings = get_settings()
     extractor = get_transaction_extractor(settings.default_timezone)
 
+    # Une question de consultation pendant une clarification ne répond pas à la
+    # question posée : on abandonne l'opération en attente et on répond aux
+    # chiffres, au lieu de fusionner la question dans la description.
+    if pending is not None and _looks_like_consultation(text):
+        cancel_pending(db, pending=pending)
+        answer = answer_business_question(
+            db, business_id=conversation.business_id, text=text, locale=locale
+        )
+        body = answer or (
+            "J'ai annulé l'opération en attente. Reprécise-la si tu veux "
+            "l'enregistrer."
+        )
+        msg = await _reply(db, provider, conversation, wa_id, body)
+        return [msg], ConversationState.IDLE
+
     merged_text = text
     if pending is not None:
         # Une nouvelle opération complète abandonne la clarification précédente
@@ -863,6 +1017,9 @@ async def _handle_new_sale_attempt(
     text: str,
     inbound: Message,
     sale_extraction_provider: SaleExtractionProvider | None,
+    user: User | None = None,
+    channel: str | None = None,
+    correlation_id: str | None = None,
 ) -> tuple[list[Message], ConversationState] | None:
     """Try the conversational sale draft. Returns None when this is not a sale."""
 
@@ -870,7 +1027,17 @@ async def _handle_new_sale_attempt(
         return None
 
     try:
-        extraction = await sale_extraction_provider.extract_sale(text)
+        with _bound_ai_call(
+            db,
+            feature="extract_sale",
+            call_type="llm",
+            merchant_id=conversation.business_id,
+            user_id=user.id if user else None,
+            channel=channel or conversation.channel,
+            correlation_id=correlation_id,
+            source_message_id=inbound.id,
+        ):
+            extraction = await sale_extraction_provider.extract_sale(text)
     except SaleExtractionUnavailable:
         logger.warning("Sale extraction provider unavailable")
         msg = await _reply(db, provider, conversation, wa_id, SALE_AI_UNAVAILABLE_MESSAGE)
@@ -1155,6 +1322,12 @@ async def _transcribe_audio_message(
     transcription_provider: AudioTranscriptionProvider | None,
     *,
     audio_bytes_override: bytes | None = None,
+    language: str = "fr",
+    db: Session | None = None,
+    merchant_id: str | None = None,
+    user_id: str | None = None,
+    channel: str | None = None,
+    correlation_id: str | None = None,
 ) -> tuple[str | None, str | None]:
     """Returns (transcribed_text, error_message_for_user)."""
     if transcription_provider is None:
@@ -1182,12 +1355,24 @@ async def _transcribe_audio_message(
         return None, AUDIO_TRANSCRIPTION_ERROR_MESSAGE
 
     try:
-        result = await transcription_provider.transcribe(
-            audio_bytes=audio_bytes,
-            mime_type=payload.media_mime_type,
-            filename=payload.media_id or "audio",
-            language="fr",
-        )
+        # Indice de langue : uniquement fr/en, car le Mina n'est pas validé.
+        # Le provider reste libre d'ignorer cet indice.
+        hint = language if language in {"fr", "en"} else "fr"
+        with _bound_ai_call(
+            db,
+            feature="transcribe_audio",
+            call_type="stt",
+            merchant_id=merchant_id,
+            user_id=user_id,
+            channel=channel,
+            correlation_id=correlation_id,
+        ):
+            result = await transcription_provider.transcribe(
+                audio_bytes=audio_bytes,
+                mime_type=payload.media_mime_type,
+                filename=payload.media_id or "audio",
+                language=hint,
+            )
     except TranscriptionError:
         return None, AUDIO_TRANSCRIPTION_ERROR_MESSAGE
     except Exception:
@@ -1209,6 +1394,7 @@ async def _handle_turn(
     inbound: Message,
     sale_extraction_provider: SaleExtractionProvider | None,
     financial_analysis_provider=None,
+    user: User | None = None,
 ) -> tuple[list[Message], ConversationState]:
     previous_state = conversation.state
     active_pending = get_active_pending_confirmation(db, conversation.id)
@@ -1218,6 +1404,30 @@ async def _handle_turn(
         ConversationState.AWAITING_SALE_CONFIRMATION,
         ConversationState.AWAITING_SALE_CORRECTION,
     }
+    response_locale = normalize_locale(user.preferred_locale if user else None)
+    if response_locale is None:
+        # Langue par défaut réellement administrée, limitée aux langues dont le
+        # parcours est disponible (fr prioritaire, en partiel).
+        try:
+            from app.services.platform_settings_service import get_runtime_settings
+
+            configured = normalize_locale(
+                str(get_runtime_settings().get("default.locale") or "fr")
+            )
+        except Exception:  # pragma: no cover - repli sûr
+            configured = None
+        response_locale = configured if configured in {"fr", "en"} else "fr"
+    correlation_id = inbound.external_message_id or inbound.id
+
+    # Commande de langue : elle ne doit jamais confirmer, annuler ou créer une
+    # opération. Si un aperçu attend une réponse, son état est conservé.
+    language_reply = handle_language_command(db, user=user, text=text)
+    if language_reply is not None:
+        kept_state = previous_state if active_pending is not None else ConversationState.IDLE
+        if active_pending is None:
+            set_conversation_state(db, conversation, kept_state)
+        msg = await _reply(db, provider, conversation, wa_id, language_reply)
+        return [msg], kept_state
 
     if active_pending is None and previous_state in sale_states:
         # Never let an old "1" confirm an expired or cancelled sale.
@@ -1296,11 +1506,15 @@ async def _handle_turn(
         msg = await _reply(db, provider, conversation, wa_id, result.message)
         return [msg], result.new_state
     if previous_state == ConversationState.AWAITING_TRANSACTION_CONFIRMATION and active_pending is not None:
-        return await _handle_awaiting_confirmation(db, provider, conversation, wa_id, text)
+        return await _handle_awaiting_confirmation(
+            db, provider, conversation, wa_id, text, locale=response_locale
+        )
     if previous_state == ConversationState.AWAITING_TRANSACTION_CORRECTION and active_pending is not None:
         return await _handle_correction(db, provider, conversation, wa_id, text)
     if previous_state == ConversationState.AWAITING_CLARIFICATION and active_pending is not None:
-        return await _handle_clarification(db, provider, conversation, wa_id, text, inbound)
+        return await _handle_clarification(
+            db, provider, conversation, wa_id, text, inbound, locale=response_locale
+        )
 
     if _is_cancel_last_request(text):
         return await _start_cancellation_confirmation(
@@ -1310,10 +1524,12 @@ async def _handle_turn(
     # Small talk (salutation, remerciement, aide) et « annuler » sans opération
     # en attente : répondre utilement au lieu du fallback générique. Le message
     # doit correspondre en entier pour ne jamais intercepter une opération.
-    small_talk = _small_talk_reply(text)
+    small_talk = _small_talk_reply(text, locale=response_locale)
     if small_talk is not None:
-        if small_talk == MENU_MESSAGE:
-            msg = await _send_menu(db, provider, conversation, wa_id)
+        if small_talk in {MENU_MESSAGE, MENU_MESSAGE_EN}:
+            msg = await _send_menu(
+                db, provider, conversation, wa_id, locale=response_locale
+            )
         else:
             msg = await _reply(db, provider, conversation, wa_id, small_talk)
         return [msg], ConversationState.IDLE
@@ -1332,7 +1548,13 @@ async def _handle_turn(
                 db, provider, conversation, wa_id, "annuler la dernière opération"
             )
         if digit == "7":
-            msg = await _reply(db, provider, conversation, wa_id, HELP_MESSAGE)
+            msg = await _reply(
+                db,
+                provider,
+                conversation,
+                wa_id,
+                HELP_MESSAGE_EN if response_locale == "en" else HELP_MESSAGE,
+            )
             return [msg], ConversationState.IDLE
         guide = MENU_CHOICE_GUIDES.get(digit)
         if guide is not None:
@@ -1355,6 +1577,7 @@ async def _handle_turn(
         business_id=conversation.business_id,
         text=text,
         provider=financial_analysis_provider,
+        locale=response_locale,
     )
     if ai_answer:
         msg = await _reply(db, provider, conversation, wa_id, ai_answer)
@@ -1363,7 +1586,9 @@ async def _handle_turn(
     # Les questions de consultation sont répondues avec les chiffres backend,
     # avant toute tentative d'extraction financière (sinon « Combien ai-je
     # vendu ? » serait pris pour une opération).
-    answer = answer_business_question(db, business_id=conversation.business_id, text=text)
+    answer = answer_business_question(
+        db, business_id=conversation.business_id, text=text, locale=response_locale
+    )
     if answer:
         msg = await _reply(db, provider, conversation, wa_id, answer)
         return [msg], ConversationState.IDLE
@@ -1376,6 +1601,9 @@ async def _handle_turn(
         text,
         inbound,
         sale_extraction_provider,
+        user=user,
+        channel=conversation.channel,
+        correlation_id=correlation_id,
     )
     if sale_outcome is not None:
         return sale_outcome
@@ -1387,7 +1615,20 @@ async def _handle_turn(
     # puis les mêmes règles (et la confirmation) s'appliquent à la reformulation.
     if not extraction.operations and may_contain_amount(text):
         rewriter = build_message_rewriter(settings)
-        rewritten = await rewriter.rewrite(text) if rewriter is not None else None
+        if rewriter is not None:
+            with _bound_ai_call(
+                db,
+                feature="understand_message",
+                call_type="llm",
+                merchant_id=conversation.business_id,
+                user_id=user.id if user else None,
+                channel=conversation.channel,
+                correlation_id=correlation_id,
+                source_message_id=inbound.id,
+            ):
+                rewritten = await rewriter.rewrite(text)
+        else:
+            rewritten = None
         if rewritten:
             candidate = extractor.extract(rewritten)
             if candidate.operations:
@@ -1450,6 +1691,10 @@ async def process_inbound_message(
                     payload,
                     transcription_provider,
                     audio_bytes_override=audio_bytes_override,
+                    language="fr",
+                    db=db,
+                    channel=channel,
+                    correlation_id=payload.external_message_id,
                 )
                 if audio_error:
                     await _send_plain(provider, wa_id, audio_error)
@@ -1552,7 +1797,7 @@ async def process_inbound_message(
             logger.warning(
                 "Inbound WhatsApp blocked for inactive account: user_id=%s wa_id=%s",
                 _user.id,
-                wa_id,
+                mask_phone_value(wa_id),
             )
             reply = await _reply(
                 db,
@@ -1633,6 +1878,16 @@ async def process_inbound_message(
                     payload,
                     transcription_provider,
                     audio_bytes_override=audio_bytes_override,
+                    language=(
+                        normalize_locale(_user.preferred_locale)
+                        if _user and normalize_locale(_user.preferred_locale) in {"fr", "en"}
+                        else "fr"
+                    ),
+                    db=db,
+                    merchant_id=conversation.business_id,
+                    user_id=_user.id if _user else None,
+                    channel=conversation.channel,
+                    correlation_id=inbound.external_message_id or inbound.id,
                 )
                 if audio_error:
                     reply = await _reply(db, provider, conversation, wa_id, audio_error)
@@ -1651,6 +1906,7 @@ async def process_inbound_message(
                     inbound=inbound,
                     sale_extraction_provider=sale_extraction_provider,
                     financial_analysis_provider=financial_analysis_provider,
+                    user=_user,
                 )
                 outbound_messages.extend(turn_messages)
 

@@ -74,6 +74,11 @@ export function normalizeTransaction(row, index = 0) {
     business_name: requiredString(row, 'business_name', { nullable: true }),
     channel: requiredString(row, 'channel'),
     reference: requiredString(row, 'reference', { nullable: true }),
+    reversal_of_id: requiredString(row, 'reversal_of_id', { nullable: true }),
+    customer_id: requiredString(row, 'customer_id', { nullable: true }),
+    related_receivable_id: requiredString(row, 'related_receivable_id', { nullable: true }),
+    sale_id: requiredString(row, 'sale_id', { nullable: true }),
+    idempotency_key: requiredString(row, 'idempotency_key', { nullable: true }),
   }
 }
 

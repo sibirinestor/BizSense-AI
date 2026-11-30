@@ -1,11 +1,12 @@
-from fastapi import APIRouter, Depends, HTTPException, Request, status
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
 from sqlalchemy.orm import Session
 
 from app.api.deps import get_db, require_permission
+from app.api.pagination import page_limit, page_offset
 from app.core.rbac import Permission
 from app.models.merchant import User
 from app.schemas.receivable import CustomerCreate, CustomerRead
-from app.services.authorization_service import get_user_business_ids, require_business_access
+from app.services.authorization_service import resolve_business_id
 from app.services.receivable_service import (
     ReceivableServiceError,
     create_customer,
@@ -15,24 +16,26 @@ from app.services.receivable_service import (
 router = APIRouter(prefix="/api/customers", tags=["customers"])
 
 
-def _resolve_business_id(db: Session, current_user: User, business_id: str | None) -> str:
-    if business_id:
-        require_business_access(db, current_user, business_id)
-        return business_id
-    business_ids = get_user_business_ids(db, current_user)
-    if not business_ids:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Business not found")
-    return business_ids[0]
-
-
 @router.get("", response_model=list[CustomerRead])
 def list_customer_endpoint(
     business_id: str | None = None,
+    search: str | None = Query(
+        default=None,
+        max_length=160,
+        description="Filtre insensible à la casse sur le nom du client.",
+    ),
+    limit: int = Depends(page_limit),
+    offset: int = Depends(page_offset),
     db: Session = Depends(get_db),
     current_user: User = Depends(require_permission(Permission.FINANCE_READ)),
 ) -> list[CustomerRead]:
-    resolved = _resolve_business_id(db, current_user, business_id)
-    return [CustomerRead.model_validate(c) for c in list_customers(db, business_id=resolved)]
+    resolved = resolve_business_id(db, current_user, business_id)
+    return [
+        CustomerRead.model_validate(c)
+        for c in list_customers(
+            db, business_id=resolved, search=search, limit=limit, offset=offset
+        )
+    ]
 
 
 @router.post("", response_model=CustomerRead, status_code=status.HTTP_201_CREATED)
@@ -43,7 +46,7 @@ def create_customer_endpoint(
     db: Session = Depends(get_db),
     current_user: User = Depends(require_permission(Permission.FINANCE_WRITE)),
 ) -> CustomerRead:
-    resolved = _resolve_business_id(db, current_user, business_id)
+    resolved = resolve_business_id(db, current_user, business_id)
     try:
         customer = create_customer(
             db, business_id=resolved, payload=payload, actor=current_user, request=request

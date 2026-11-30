@@ -29,6 +29,7 @@ export default function Insights() {
     refresh,
     closes,
     analyses,
+    weeklySummary,
     runAnalysis,
     fetchWeeklySummary,
   } = store
@@ -36,15 +37,14 @@ export default function Insights() {
   const [analysisBusy, setAnalysisBusy] = useState(false)
   const [analysisError, setAnalysisError] = useState('')
   const [analysisResult, setAnalysisResult] = useState(null)
-  const [weekly, setWeekly] = useState(null)
   const [weeklyError, setWeeklyError] = useState('')
 
   useEffect(() => {
     if (!isLive) return undefined
     let active = true
     fetchWeeklySummary()
-      .then((summary) => {
-        if (active) setWeekly(summary)
+      .then(() => {
+        if (active) setWeeklyError('')
       })
       .catch((error) => {
         if (active) setWeeklyError(error.message || 'Résumé indisponible.')
@@ -53,6 +53,7 @@ export default function Insights() {
       active = false
     }
   }, [isLive, fetchWeeklySummary])
+  const weekly = weeklySummary
   const credits = creditsStats(store)
   const series = dailySeries(store)
   const { navigate } = useRouter()
