@@ -31,11 +31,13 @@ def _now():
     return datetime.now(timezone.utc)
 
 
-def _account(db, *, business_id: str, opening_balance: int = 5000):
+def _account(
+    db, *, business_id: str, opening_balance: int = 5000, account_type: str = "cash"
+):
     a = FinancialAccount(
         business_id=business_id,
-        name="Caisse cash",
-        account_type="cash",
+        name="Caisse cash" if account_type == "cash" else "Mobile Money",
+        account_type=account_type,
         currency="XOF",
         opening_balance=opening_balance,
         current_balance=opening_balance,
@@ -252,7 +254,12 @@ def test_same_key_different_close_rejected(db_session, auth_context):
     _, close1 = _seed_balanced(db_session, business_id=auth_context["business_id"])
     # second close on different date
     close2_date = date.today() - timedelta(days=1)
-    account2 = _account(db_session, business_id=auth_context["business_id"], opening_balance=1000)
+    account2 = _account(
+        db_session,
+        business_id=auth_context["business_id"],
+        opening_balance=1000,
+        account_type="mobile_money",
+    )
     _tx(db_session, business_id=auth_context["business_id"], account_id=account2.id, amount=500, occurred_at=datetime.combine(close2_date, time(9, 0), tzinfo=timezone.utc))
     close2 = _close(db_session, business_id=auth_context["business_id"], account_id=account2.id, close_date=close2_date, theoretical=1500, declared=1500)
     db_session.commit()

@@ -34,6 +34,15 @@ tmp/
 *.db-wal
 *.db-shm
 
+# Sauvegardes de base : contiennent des données personnelles, jamais publiées
+backups/
+*.dump
+*.sql.gz
+
+# Artefacts de capture et verrous bureautiques
+e2e/artifacts/
+docs/.~lock.*
+
 # OS / editor
 .idea/
 .DS_Store

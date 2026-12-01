@@ -16,9 +16,16 @@ from sqlalchemy.orm import Session
 from app.api.deps import get_db, get_phone_verification_provider
 from app.core.client_ip import resolve_client_ip
 from app.core.config import get_settings, phone_code_exposure_allowed
-from app.core.rate_limit import LoginRateLimiter
+from app.core.rate_limit import RateLimitUnavailable, SharedRateLimiter
 from app.messaging.base import MessagingProvider
-from app.services.login_otp_service import DELIVERY_FAILED, send_login_otp
+from app.messaging.simulated import SimulatedWhatsAppProvider
+from app.services import otp_service
+from app.services.otp_service import (
+    CHANNEL_WHATSAPP,
+    PURPOSE_LOGIN,
+    OtpError,
+)
+from app.services.verification_delivery import deliver_whatsapp_otp
 from app.services.whatsapp_access_service import AccessLinkError, exchange_access_link
 
 logger = logging.getLogger(__name__)
@@ -27,7 +34,7 @@ router = APIRouter(prefix="/api/onboarding", tags=["onboarding"])
 
 # Un lien est déjà un secret aléatoire : ce limiteur borne seulement l'abus
 # d'échanges et de renvois de codes depuis une même IP.
-access_exchange_limiter = LoginRateLimiter(max_attempts=10, window_seconds=3600)
+access_exchange_limiter = SharedRateLimiter(max_attempts=10, window_seconds=3600, prefix="onboarding-access")
 
 GENERIC_ACCESS_LINK_MESSAGE = "Lien d'accès invalide ou expiré."
 
@@ -62,12 +69,19 @@ async def exchange_access(
     """Consomme un lien d'accès et envoie un code de connexion sur WhatsApp."""
     settings = get_settings()
     limiter_key = f"access-exchange:{_client_ip(request)}"
-    if access_exchange_limiter.is_blocked(limiter_key):
+    try:
+        blocked = access_exchange_limiter.consume(limiter_key)
+    except RateLimitUnavailable as exc:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Service temporairement indisponible.",
+        ) from exc
+    if blocked:
         raise HTTPException(
             status_code=status.HTTP_429_TOO_MANY_REQUESTS,
             detail="Trop de tentatives. Réessayez plus tard.",
+            headers={"Retry-After": str(access_exchange_limiter.window_seconds)},
         )
-    access_exchange_limiter.record_failure(limiter_key)
 
     try:
         target = exchange_access_link(db, token=payload.token)
@@ -81,29 +95,57 @@ async def exchange_access(
     # d'OTP ne doit jamais rendre le lien rejouable.
     db.commit()
 
-    delivery = await send_login_otp(db, user=target.user, provider=provider)
-    if delivery.status == DELIVERY_FAILED:
-        # Le lien est consommé. Réponse générique : aucun état de compte n'est
-        # révélé, et le code peut être redemandé depuis la page de connexion.
-        logger.info("Access link exchanged but OTP delivery failed (user=%s)", target.user.id)
-        return {
-            "status": "accepted",
-            "message": (
-                "Lien accepté. Si aucun code n'arrive, demandez-en un nouveau "
-                "depuis la page de connexion."
-            ),
-        }
-
-    response: dict = {
-        "status": delivery.status,
-        "phone_number": target.phone_e164,
-        "phone_masked": _mask_phone(target.phone_e164),
-        "expires_in": delivery.expires_in,
+    generic_failure = {
+        "status": "accepted",
         "message": (
-            "Un code de connexion vient d'être envoyé sur WhatsApp. "
-            "Le lien seul ne connecte pas : saisissez ce code."
+            "Lien accepté. Si aucun code n'arrive, demandez-en un nouveau "
+            "depuis la page de connexion."
         ),
     }
-    if phone_code_exposure_allowed(settings) and delivery.code:
-        response["code"] = delivery.code
+    try:
+        issued = otp_service.request_otp(
+            db,
+            user=target.user,
+            channel=CHANNEL_WHATSAPP,
+            purpose=PURPOSE_LOGIN,
+            destination=target.phone_e164,
+            ip=_client_ip(request),
+        )
+    except OtpError:
+        # Lien consommé, aucun état de compte révélé. Le titulaire peut
+        # redemander un code depuis la page de connexion.
+        db.rollback()
+        return generic_failure
+
+    try:
+        await deliver_whatsapp_otp(
+            issued,
+            destination=target.phone_e164 or "",
+            provider=provider,
+            settings=settings,
+        )
+    except Exception:  # noqa: BLE001 - aucun détail fournisseur ne doit fuiter
+        otp_service.cancel_otp(
+            db, verification_id=issued.verification_id, user_id=target.user.id
+        )
+        db.commit()
+        logger.info("Access link exchanged but OTP delivery failed (user=%s)", target.user.id)
+        return generic_failure
+
+    db.commit()
+    # Minimisation : le numéro complet n'est jamais renvoyé au navigateur.
+    # Le titulaire du lien connaît son numéro et le saisit dans le formulaire.
+    masked = _mask_phone(target.phone_e164 or "")
+    simulated = isinstance(provider, SimulatedWhatsAppProvider)
+    response: dict = {
+        "status": "simulated" if simulated else "sent",
+        "phone_masked": masked,
+        "expires_in": issued.expires_in,
+        "message": (
+            f"Un code de connexion vient d'être envoyé sur WhatsApp au numéro {masked}. "
+            "Saisissez votre numéro complet, puis ce code."
+        ),
+    }
+    if phone_code_exposure_allowed(settings) and issued.code:
+        response["code"] = issued.code
     return response

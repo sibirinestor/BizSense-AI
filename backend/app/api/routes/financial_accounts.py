@@ -13,7 +13,7 @@ from app.schemas.financial_account import (
     FinancialAccountUpdate,
     account_read,
 )
-from app.services.authorization_service import get_user_business_ids, require_business_access
+from app.services.authorization_service import require_business_access, resolve_business_id
 from app.services.financial_account_service import (
     AccountServiceError,
     create_account,
@@ -25,16 +25,6 @@ from app.services.financial_account_service import (
 )
 
 router = APIRouter(prefix="/api/financial-accounts", tags=["financial-accounts"])
-
-
-def _resolve_business_id(db: Session, current_user: User, business_id: str | None) -> str:
-    if business_id:
-        require_business_access(db, current_user, business_id)
-        return business_id
-    business_ids = get_user_business_ids(db, current_user)
-    if not business_ids:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Business not found")
-    return business_ids[0]
 
 
 def _account_or_404(db: Session, current_user: User, account_id: str) -> FinancialAccount:
@@ -51,7 +41,7 @@ def list_financial_accounts(
     db: Session = Depends(get_db),
     current_user: User = Depends(require_permission(Permission.FINANCE_READ)),
 ) -> list[FinancialAccountRead]:
-    resolved = _resolve_business_id(db, current_user, business_id)
+    resolved = resolve_business_id(db, current_user, business_id)
     accounts = db.execute(
         select(FinancialAccount)
         .where(FinancialAccount.business_id == resolved)
@@ -69,7 +59,7 @@ def create_financial_account(
     db: Session = Depends(get_db),
     current_user: User = Depends(require_permission(Permission.FINANCE_WRITE)),
 ) -> FinancialAccountRead:
-    resolved = _resolve_business_id(db, current_user, business_id)
+    resolved = resolve_business_id(db, current_user, business_id)
     try:
         account = create_account(
             db, business_id=resolved, payload=payload, actor=current_user, request=request

@@ -151,8 +151,12 @@ def test_resend_known_and_unknown_emails_have_same_production_response(
     reg = _register(raw_client, email="enum@example.com")
     assert reg.status_code == 200
 
+    secret = "proxy-shared-secret-production-123456"
     monkeypatch.setenv("APP_ENV", "production")
+    monkeypatch.setenv("PROXY_SHARED_SECRET", secret)
+    monkeypatch.setenv("AUTH_SECRET_KEY", "a-very-strong-production-secret-key-123456")
     get_settings.cache_clear()
+    raw_client.headers["X-BizSense-Proxy-Secret"] = secret
     try:
         auth_routes._resend_verification_last_sent.clear()
         known = raw_client.post(
@@ -164,7 +168,10 @@ def test_resend_known_and_unknown_emails_have_same_production_response(
         assert known.status_code == unknown.status_code == 200
         assert known.json() == unknown.json() == {"status": "ok"}
     finally:
+        raw_client.headers.pop("X-BizSense-Proxy-Secret", None)
         monkeypatch.setenv("APP_ENV", "test")
+        monkeypatch.delenv("PROXY_SHARED_SECRET", raising=False)
+        monkeypatch.delenv("AUTH_SECRET_KEY", raising=False)
         get_settings.cache_clear()
 
 

@@ -1,0 +1,234 @@
+/* ------------------------------------------------------------------
+   BizSense AI — jetons de marque officiels (direction « Le carnet »)
+   Version 1.1 — novembre 2026
+
+   Source unique pour la couleur, la typographie, le rythme et les formes.
+   Deux couches :
+     • --bs-*  : palette brute et échelle (privée, sans conflit applicatif)
+     • --bg-*, --text-*, --brand-*, --status-*, --radius-*, --space-*
+               : couche sémantique publique à utiliser dans les composants.
+   Toutes les paires texte/fond documentées passent WCAG AA (voir charte.html).
+   ------------------------------------------------------------------ */
+
+:root {
+  /* ---------- Palette : vert forêt (confiance, croissance) ---------- */
+  --bs-forest-950: #06231d;
+  --bs-forest-900: #0b3a30; /* marque principale */
+  --bs-forest-800: #0f4a3d;
+  --bs-forest-700: #14594b; /* actions */
+  --bs-forest-600: #1b6b5a; /* focus, survols */
+  --bs-forest-500: #2a8170;
+  --bs-forest-300: #8fbdb0;
+  --bs-forest-200: #c9ded6;
+  --bs-forest-100: #e4eee9;
+  --bs-forest-050: #f0f6f2;
+
+  /* ---------- Palette : ivoire (clarté, accessibilité) ---------- */
+  --bs-ivory-050: #fffdf8; /* cartes */
+  --bs-ivory-100: #fbf7ee; /* surfaces douces */
+  --bs-ivory-200: #f6f1e6; /* fond général */
+  --bs-ivory-300: #ede5d5;
+  --bs-ivory-400: #ded4bf; /* filets */
+  --bs-ivory-500: #c9bea6;
+
+  /* ---------- Palette : lime (accent — jamais en texte sur clair) ---------- */
+  --bs-lime-100: #f3fcd4;
+  --bs-lime-200: #eafbb0;
+  --bs-lime-400: #d9f65e; /* accent de marque */
+  --bs-lime-500: #c9ef3f;
+
+  /* ---------- Palette : encre (lisibilité) ---------- */
+  --bs-ink-900: #0e2a24; /* texte principal */
+  --bs-ink-700: #29443d; /* texte secondaire */
+  --bs-ink-500: #5b6f68; /* texte atténué : 5,27:1 sur ivoire-050 */
+  --bs-ink-400: #8a9a94; /* décoration seule — pas de texte */
+
+  /* ---------- Couleurs sémantiques ---------- */
+  --bs-success-ink: #17573f;
+  --bs-success-bg: #e4f0e7;
+  --bs-warning-ink: #8a5a2b;
+  --bs-warning-bg: #fbeed7;
+  --bs-danger-ink: #a5472a;
+  --bs-danger-bg: #fbe7c8;
+
+  /* ---------- Rôles de surface et de texte ---------- */
+  --bs-bg: var(--bs-ivory-200);
+  --bs-surface: var(--bs-ivory-050);
+  --bs-surface-soft: var(--bs-ivory-100);
+  --bs-surface-sunk: var(--bs-ivory-300);
+  --bs-line: var(--bs-ivory-400);
+  --bs-line-soft: var(--bs-ivory-300);
+  --bs-line-strong: var(--bs-ivory-500);
+
+  --bs-text: var(--bs-ink-900);
+  --bs-text-2: var(--bs-ink-700);
+  --bs-text-muted: var(--bs-ink-500);
+  --bs-on-dark: var(--bs-ivory-050);
+  --bs-on-dark-muted: var(--bs-forest-300);
+  --bs-on-accent: var(--bs-forest-900); /* texte sur lime */
+
+  --bs-action: var(--bs-forest-900);
+  --bs-action-hover: var(--bs-forest-800);
+  --bs-action-on-dark: var(--bs-lime-400);
+  --bs-highlight: var(--bs-lime-400);
+  --bs-focus: var(--bs-forest-600);
+
+  /* ---------- Typographie ---------- */
+  --bs-font-display: 'Prompt', 'Plus Jakarta Sans', system-ui, sans-serif;
+  --bs-font-ui: 'Manrope', 'Plus Jakarta Sans', system-ui, sans-serif;
+  --bs-font-numeric: 'Manrope', system-ui, sans-serif;
+
+  --bs-fs-display: clamp(2.75rem, 5vw, 3.5rem); /* 44 → 56 */
+  --bs-fs-h1: clamp(2rem, 3.4vw, 2.5rem); /* 32 → 40 */
+  --bs-fs-h2: clamp(1.5rem, 2.4vw, 1.875rem); /* 24 → 30 */
+  --bs-fs-h3: 1.375rem; /* 22 */
+  --bs-fs-title: 1.0625rem; /* 17 — titre de composant */
+  --bs-fs-body: 0.9375rem; /* 15 */
+  --bs-fs-small: 0.8125rem; /* 13 */
+  --bs-fs-micro: 0.6875rem; /* 11 — majuscules espacées */
+  --bs-fs-data: clamp(1.75rem, 2.6vw, 2.125rem); /* chiffres mis en avant */
+
+  --bs-lh-tight: 1.06;
+  --bs-lh-heading: 1.15;
+  --bs-lh-body: 1.65;
+  --bs-tracking-display: -0.04em;
+  --bs-tracking-heading: -0.025em;
+  --bs-tracking-micro: 0.12em;
+
+  --bs-weight-regular: 400;
+  --bs-weight-medium: 500;
+  --bs-weight-semibold: 600;
+  --bs-weight-bold: 700;
+
+  /* ---------- Rythme (base 4 px) ---------- */
+  --bs-space-1: 4px;
+  --bs-space-2: 8px;
+  --bs-space-3: 12px;
+  --bs-space-4: 16px;
+  --bs-space-5: 20px;
+  --bs-space-6: 24px;
+  --bs-space-8: 32px;
+  --bs-space-10: 40px;
+  --bs-space-12: 48px;
+  --bs-space-16: 64px;
+  --bs-space-20: 80px;
+
+  /* ---------- Rayons et ombres ---------- */
+  --bs-radius-xs: 8px;
+  --bs-radius-sm: 12px;
+  --bs-radius-md: 16px;
+  --bs-radius-lg: 20px;
+  --bs-radius-xl: 28px;
+  --bs-radius-pill: 999px;
+
+  --bs-shadow-card: 0 1px 2px rgba(11, 58, 48, 0.05);
+  --bs-shadow-raised: 0 12px 32px -20px rgba(11, 58, 48, 0.35), 0 2px 6px rgba(11, 58, 48, 0.05);
+  --bs-shadow-modal: 0 40px 90px -40px rgba(6, 35, 29, 0.45);
+
+  /* ---------- Mouvement ---------- */
+  --bs-duration-fast: 140ms;
+  --bs-duration-base: 200ms;
+  --bs-ease: cubic-bezier(0.2, 0.8, 0.3, 1);
+
+  /* ---------- Layout ---------- */
+  --bs-content-max: 1200px;
+  --bs-focus-ring: 0 0 0 2px var(--bs-bg), 0 0 0 4px var(--bs-focus);
+}
+
+/* ------------------------------------------------------------------
+   Couche sémantique publique — à utiliser dans les composants.
+   Ne jamais employer une couleur brute (--bs-*) directement en interface.
+   ------------------------------------------------------------------ */
+:root {
+  /* Fonds */
+  --bg-base: var(--bs-ivory-200);
+  --bg-surface: var(--bs-ivory-050);
+  --bg-surface-soft: var(--bs-ivory-100);
+  --bg-sunken: var(--bs-ivory-300);
+  --bg-inverse: var(--bs-forest-900);
+
+  /* Textes */
+  --text-primary: var(--bs-ink-900);
+  --text-secondary: var(--bs-ink-700);
+  --text-muted: var(--bs-ink-500);
+  --text-on-brand: var(--bs-ivory-050);
+  --text-on-accent: var(--bs-forest-900);
+
+  /* Marque */
+  --brand-primary: var(--bs-forest-900);
+  --brand-hover: var(--bs-forest-800);
+  --brand-secondary: var(--bs-forest-700);
+  --brand-accent: var(--bs-lime-400);
+  --brand-focus: var(--bs-forest-600);
+
+  /* États sémantiques (encre + fond) */
+  --status-success: var(--bs-success-ink);
+  --status-success-bg: var(--bs-success-bg);
+  --status-warning: var(--bs-warning-ink);
+  --status-warning-bg: var(--bs-warning-bg);
+  --status-danger: var(--bs-danger-ink);
+  --status-danger-bg: var(--bs-danger-bg);
+
+  /* Formes et rythme — alias publics */
+  --radius-xs: var(--bs-radius-xs);
+  --radius-sm: var(--bs-radius-sm);
+  --radius-md: var(--bs-radius-md);
+  --radius-lg: var(--bs-radius-lg);
+  --radius-pill: var(--bs-radius-pill);
+
+  --space-1: var(--bs-space-1);
+  --space-2: var(--bs-space-2);
+  --space-3: var(--bs-space-3);
+  --space-4: var(--bs-space-4);
+  --space-5: var(--bs-space-5);
+  --space-6: var(--bs-space-6);
+  --space-8: var(--bs-space-8);
+  --space-10: var(--bs-space-10);
+  --space-12: var(--bs-space-12);
+  --space-16: var(--bs-space-16);
+  --space-20: var(--bs-space-20);
+
+  /* Accessibilité et interaction */
+  --touch-min: 44px;              /* cible tactile minimale, WCAG 2.5.5 */
+  --icon-stroke: 1.7;             /* trait des icônes sur grille 24 */
+  --focus-width: 2px;
+  --focus-offset: 2px;
+  --state-disabled-bg: var(--bs-forest-100);   /* au lieu d'une opacité, qui cassait le contraste */
+  --state-disabled-text: var(--bs-ink-700);    /* 8,90:1 sur --state-disabled-bg */
+  --state-active-scale: 0.97;
+}
+
+/* ---------- Utilitaires de marque (optionnels) ---------- */
+
+.bs-numeric {
+  font-family: var(--bs-font-numeric);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.02em;
+}
+
+.bs-eyebrow {
+  font-family: var(--bs-font-ui);
+  font-size: var(--bs-fs-micro);
+  font-weight: var(--bs-weight-bold);
+  letter-spacing: var(--bs-tracking-micro);
+  text-transform: uppercase;
+  color: var(--bs-text-muted);
+}
+
+.bs-focus:focus-visible {
+  outline: none;
+  box-shadow: var(--bs-focus-ring);
+}
+
+/* Cible tactile minimale : à appliquer à tout élément cliquable. */
+.bs-touch {
+  min-width: var(--touch-min);
+  min-height: var(--touch-min);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --bs-duration-fast: 0.001ms;
+    --bs-duration-base: 0.001ms;
+  }
+}

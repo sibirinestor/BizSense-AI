@@ -54,8 +54,16 @@ export const ADMIN_DASHBOARD_PATH = adminPath('dashboard')
 export const ADMIN_FORBIDDEN_PATH = adminPath('forbidden')
 export const ADMIN_MERCHANTS_PATH = adminPath('merchants')
 export const ADMIN_MERCHANT_DETAIL_PREFIX = `${ADMIN_MERCHANTS_PATH}/`
+export const ADMIN_TRANSACTIONS_PATH = adminPath('transactions')
+export const ADMIN_TRANSACTION_DETAIL_PREFIX = `${ADMIN_TRANSACTIONS_PATH}/`
 
 export const ADMIN_DATA_ROUTES = Object.freeze([
+  {
+    path: adminPath('businesses'),
+    page: 'businesses',
+    title: 'Entreprises',
+    permission: 'admin:business:read',
+  },
   {
     path: adminPath('transactions'),
     page: 'transactions',
@@ -92,6 +100,54 @@ export const ADMIN_DATA_ROUTES = Object.freeze([
     title: 'Paramètres',
     permission: 'admin:settings:read',
   },
+  {
+    path: adminPath('financial'),
+    page: 'financial',
+    title: 'Activité financière',
+    permission: 'admin:transaction:read',
+  },
+  {
+    path: adminPath('ai'),
+    page: 'ai',
+    title: 'Supervision IA',
+    permission: 'admin:dashboard:read',
+  },
+  {
+    path: adminPath('languages'),
+    page: 'languages',
+    title: 'Langues',
+    permission: 'admin:dashboard:read',
+  },
+  {
+    path: adminPath('incidents'),
+    page: 'incidents',
+    title: 'Alertes et incidents',
+    permission: 'admin:audit:read',
+  },
+  {
+    path: adminPath('monitoring'),
+    page: 'monitoring',
+    title: 'Infrastructure',
+    permission: 'admin:integration:read',
+  },
+  {
+    path: adminPath('support'),
+    page: 'support',
+    title: 'Support',
+    permission: 'admin:user:read',
+  },
+  {
+    path: adminPath('reports'),
+    page: 'reports',
+    title: 'Rapports',
+    permission: 'admin:dashboard:read',
+  },
+  {
+    path: adminPath('subscriptions'),
+    page: 'subscriptions',
+    title: 'Abonnements',
+    permission: 'admin:settings:read',
+  },
 ])
 
 export const ADMIN_PLACEHOLDER_ROUTES = Object.freeze([])
@@ -108,6 +164,15 @@ const ROUTE_TITLES = Object.freeze({
   [adminPath('audit-logs')]: 'Journaux d’audit',
   [adminPath('roles')]: 'Rôles et permissions',
   [adminPath('settings')]: 'Paramètres',
+  [adminPath('businesses')]: 'Entreprises',
+  [adminPath('financial')]: 'Activité financière',
+  [adminPath('ai')]: 'Supervision IA',
+  [adminPath('languages')]: 'Langues',
+  [adminPath('incidents')]: 'Alertes et incidents',
+  [adminPath('monitoring')]: 'Infrastructure',
+  [adminPath('support')]: 'Support',
+  [adminPath('reports')]: 'Rapports',
+  [adminPath('subscriptions')]: 'Abonnements',
 })
 
 export function normalizeAdminPathname(pathname) {
@@ -205,6 +270,24 @@ export function matchAdminRoute(pathname) {
           permission: 'admin:user:read',
           placeholder: false,
           param: { name: 'user_id', value: userId },
+        }
+      }
+    }
+  }
+
+  if (path.startsWith(ADMIN_TRANSACTION_DETAIL_PREFIX)) {
+    const rawId = path.slice(ADMIN_TRANSACTION_DETAIL_PREFIX.length)
+    if (rawId && !rawId.includes('/')) {
+      const transactionId = decodeURIComponentSafe(rawId)
+      if (transactionId && /^[A-Za-z0-9_-]+$/.test(transactionId)) {
+        return {
+          kind: 'page',
+          page: 'transaction-detail',
+          path,
+          title: 'Détail de la transaction',
+          permission: 'admin:transaction:read',
+          placeholder: false,
+          param: { name: 'transaction_id', value: transactionId },
         }
       }
     }

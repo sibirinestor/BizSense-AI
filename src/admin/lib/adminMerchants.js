@@ -198,7 +198,12 @@ export function merchantRoleLabel(role) {
 }
 
 export function formatMerchantDate(iso) {
-  return iso ? formatDateShort(iso) : '—'
+  if (!iso || typeof iso !== 'string') return '—'
+  // Le backend peut renvoyer un horodatage ISO ou un datetime SQLite
+  // (« 2026-11-28 05:17:41 »). On ne garde que la partie date.
+  const datePart = iso.slice(0, 10)
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(datePart)) return '—'
+  return formatDateShort(datePart)
 }
 
 const MERCHANT_QUERY_KEYS = Object.freeze([

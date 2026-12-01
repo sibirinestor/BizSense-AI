@@ -4,8 +4,10 @@ from datetime import datetime, timezone
 
 from fastapi import Request
 from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
+from app.core.time_utils import as_utc
 from app.models.accounting import AccountBalanceDeclaration
 from app.models.merchant import FinancialAccount, User
 from app.schemas.financial_account import BalanceDeclarationCreate, FinancialAccountCreate, FinancialAccountUpdate
@@ -15,14 +17,6 @@ from app.services.financial_integrity import compute_account_balances
 
 def utcnow() -> datetime:
     return datetime.now(timezone.utc)
-
-
-def as_utc(value: datetime | None) -> datetime | None:
-    if value is None:
-        return None
-    if value.tzinfo is None:
-        return value.replace(tzinfo=timezone.utc)
-    return value.astimezone(timezone.utc)
 
 
 class AccountServiceError(ValueError):
@@ -80,8 +74,16 @@ def create_account(
         opening_balance_effective_at=as_utc(payload.opening_balance_effective_at),
         current_balance=payload.opening_balance,
     )
-    db.add(account)
-    db.flush()
+    try:
+        with db.begin_nested():
+            db.add(account)
+            db.flush()
+    except IntegrityError as exc:
+        # Deux créations simultanées : la contrainte unique a tranché.
+        raise AccountServiceError(
+            f"Un compte {payload.account_type} existe déjà pour ce commerce.",
+            status_code=409,
+        ) from exc
 
     record_audit(
         db,

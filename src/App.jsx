@@ -166,9 +166,7 @@ function AdminBoot() {
   return (
     <div className="admin-boot" role="status" aria-live="polite" aria-busy="true">
       <div className="admin-boot__card">
-        <span className="admin-boot__mark" aria-hidden="true">
-          b.
-        </span>
+        <img className="admin-boot__mark" src="/brand/bizsense-symbole.svg" alt="BizSense AI" />
         <span className="admin-spinner" aria-hidden="true" />
         <p>Chargement de l’administration…</p>
       </div>

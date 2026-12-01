@@ -8,6 +8,7 @@ from app.models.conversation import Conversation, Message
 from app.models.enums import ConversationState, MessageDirection, MessageStatus, MessageType
 from app.models.merchant import Business, User, WhatsAppIdentity
 from app.core.phone import canonicalize_phone_number, legacy_normalize_phone_number, phone_lookup_candidates
+from app.services.authorization_service import get_user_business_ids
 from app.services.identity_service import (
     IdentityConflict,
     ensure_identity_e164,
@@ -212,11 +213,8 @@ def get_or_create_merchant(
     if wa_id_e164 and not e164_claimed:
         ensure_user_phone_e164(db, user, wa_id_e164)
 
-    business = db.execute(
-        select(Business)
-        .where(Business.owner_user_id == user.id)
-        .order_by(Business.created_at.asc())
-    ).scalars().first()
+    business_ids = get_user_business_ids(db, user)
+    business = db.get(Business, business_ids[0]) if business_ids else None
     if business is None:
         business = Business(
             owner_user_id=user.id,

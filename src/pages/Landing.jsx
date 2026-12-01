@@ -1,70 +1,71 @@
 import { useEffect, useState } from 'react'
 import { Icon, Logo } from '../components/Icon.jsx'
 import { useStore } from '../lib/store.jsx'
-import { PRIVACY_URL, TERMS_URL, whatsappLink } from '../lib/siteConfig.js'
+import {
+  CONTACT_EMAIL,
+  PRIVACY_URL,
+  SUPPORT_PHONE,
+  SUPPORT_PHONE_DISPLAY,
+  TERMS_URL,
+  WHATSAPP_CONFIGURED,
+  WHATSAPP_NUMBER_DISPLAY,
+  mailtoLink,
+  supportPhoneLink,
+  whatsappLink,
+} from '../lib/siteConfig.js'
 
 const NAV_LINKS = [
   { href: '#fonctionnalites', label: 'Fonctionnalités' },
-  { href: '#fonctionnement', label: 'Comment ça marche' },
+  { href: '#fonctionnement', label: 'Fonctionnement' },
+  { href: '#securite', label: 'Sécurité' },
   { href: '#a-propos', label: 'À propos' },
 ]
 
 const HERO_PROOF = [
-  'Sans installation',
-  'Confirmation avant enregistrement',
+  'Sur WhatsApp ou dans l’espace Web',
+  'Confirmation avant chaque enregistrement',
   'Données séparées par commerce',
 ]
 
-const STATS = [
+const BENEFITS = [
   {
-    value: '0',
-    label: 'application à installer',
     icon: 'whatsapp',
-    note: 'Vous restez sur WhatsApp.',
+    title: 'Sur WhatsApp ou sur le Web',
+    text: 'Vous enregistrez là où vous êtes, vous consultez les chiffres quand vous en avez besoin.',
   },
   {
-    value: '1',
-    label: 'confirmation avant chaque écriture',
     icon: 'check',
-    note: 'Rien ne passe sans votre accord.',
+    title: 'Confirmation avant enregistrement',
+    text: 'L’assistant reformule l’opération et attend votre accord.',
   },
   {
-    value: '2',
-    label: 'interfaces, un seul compte',
-    icon: 'overview',
-    note: 'WhatsApp au quotidien, le Web pour comprendre.',
+    icon: 'shield',
+    title: 'Données séparées par commerce',
+    text: 'Chaque commerce n’accède qu’à ses propres opérations et à ses propres soldes.',
   },
   {
-    value: '7 j',
-    label: 'pour comprendre où va votre argent',
-    icon: 'sparkle',
-    note: 'Notre promesse, dès la première semaine.',
+    icon: 'reconcile',
+    title: 'Corrections traçables',
+    text: 'Une correction ou une annulation conserve la trace du changement.',
   },
-]
-
-const PROOF = [
-  { icon: 'whatsapp', text: 'Sur le WhatsApp que vous utilisez déjà' },
-  { icon: 'check', text: 'Rien n’est enregistré sans votre accord' },
-  { icon: 'shield', text: 'Chaque commerce ne voit que ses données' },
-  { icon: 'store', text: 'Conçu pour le commerce de proximité' },
 ]
 
 const PROBLEMS = [
   {
-    title: 'L’argent est dispersé',
-    text: 'Espèces, Mobile Money, crédits clients : chaque poche raconte une histoire différente.',
+    title: 'L’argent est réparti entre plusieurs poches',
+    text: 'Espèces en caisse, solde Flooz, solde T-Money : chaque compte a son montant, et le total de ce qui est réellement disponible n’apparaît nulle part.',
   },
   {
     title: 'Les dépenses sortent de la mémoire',
-    text: 'Transport, électricité, réassort : sans trace, elles disparaissent du calcul.',
+    text: 'Transport, électricité, réassort, petites avances : sans trace écrite, ces sorties ne sont plus comptées au moment de faire les comptes.',
   },
   {
-    title: 'Les crédits vivent dans un cahier',
-    text: 'Qui doit quoi ? Depuis quand ? Les relances deviennent approximatives.',
+    title: 'Les crédits accordés sont suivis de loin',
+    text: 'Un carnet, quelques notes, un souvenir. Le reste dû devient approximatif et les relances arrivent souvent trop tard.',
   },
   {
-    title: 'Le solde réel reste flou',
-    text: 'L’argent attendu n’est pas toujours celui que l’on peut réellement utiliser.',
+    title: 'L’écart apparaît seulement à la clôture',
+    text: 'Le solde attendu et l’argent compté ne coïncident pas toujours, sans explication claire sur ce qui a manqué ou été oublié.',
   },
 ]
 
@@ -73,8 +74,8 @@ const STEPS = [
     number: '01',
     icon: 'whatsapp',
     kicker: 'Sur WhatsApp',
-    title: 'Enregistrez',
-    text: 'Écrivez ou envoyez un vocal : une vente, une dépense, un crédit. Comme vous parlez déjà à vos clients.',
+    title: 'Vous décrivez l’opération',
+    text: 'Une phrase suffit, comme vous l’expliqueriez à un employé : le montant, la nature de l’opération et le moyen de paiement.',
     image: '/media/step-enregistrer.jpg',
     alt: 'Commerçante à son étal, un produit à la main, dans un marché animé.',
   },
@@ -82,8 +83,8 @@ const STEPS = [
     number: '02',
     icon: 'check',
     kicker: 'Avant l’écriture',
-    title: 'Confirmez',
-    text: 'BizSense reformule l’opération et vous demande validation. Rien n’est enregistré tant que vous n’avez pas dit oui.',
+    title: 'L’assistant reformule et vous confirmez',
+    text: 'BizSense AI reprend le montant, la catégorie et le compte concerné. Rien n’est enregistré sans votre accord, et une correction reste possible après coup.',
     image: '/media/step-confirmer.jpg',
     alt: 'Commerçante souriante à son étal, dans un marché de quartier.',
   },
@@ -91,72 +92,64 @@ const STEPS = [
     number: '03',
     icon: 'overview',
     kicker: 'Sur le Web',
-    title: 'Consultez',
-    text: 'Retrouvez vos soldes, vos crédits et vos rapports quand vous en avez besoin, depuis votre espace commerçant.',
+    title: 'L’opération rejoint votre suivi',
+    text: 'Le solde du compte concerné est recalculé. L’opération apparaît dans le journal et dans les rapports de la période.',
     image: '/media/step-consulter.jpg',
     alt: 'Commerçant dans une boutique de quartier colorée, entouré de ses produits.',
   },
 ]
 
-const FEATURES = [
+const FEATURE_GROUPS = [
   {
-    icon: 'transactions',
-    title: 'Ventes',
-    text: 'Chaque vente, en espèces ou en Mobile Money, avec son détail.',
+    title: 'Enregistrer les opérations',
+    items: [
+      { title: 'Vente comptoir', text: 'Espèces, Mobile Money ou crédit client.' },
+      { title: 'Dépense et achat de stock', text: 'Paiement fournisseur et sorties du quotidien.' },
+      { title: 'Retrait et transfert interne', text: 'Déplacement d’argent entre vos comptes.' },
+    ],
   },
   {
-    icon: 'arrowUpRight',
-    title: 'Dépenses',
-    text: 'Transport, réassort, électricité : chaque sortie garde sa trace.',
+    title: 'Suivre les mouvements',
+    items: [
+      { title: 'Journal des opérations', text: 'Historique lisible, filtres par compte et par période.' },
+      { title: 'Corrections et annulations', text: 'Chaque changement est conservé dans l’historique.' },
+      { title: 'Créances clients', text: 'Reste dû, remboursements partiels et retards.' },
+    ],
   },
   {
-    icon: 'users',
-    title: 'Crédits clients',
-    text: 'Ce que chaque client doit et les remboursements reçus.',
+    title: 'Comprendre les soldes',
+    items: [
+      { title: 'Soldes recalculés', text: 'Caisse, Flooz et T-Money suivis séparément.' },
+      { title: 'Déclaration du solde compté', text: 'Ce que vous avez réellement en main, saisi par vous.' },
+      { title: 'Clôture quotidienne', text: 'Écart chiffré entre le solde attendu et le solde compté.' },
+    ],
   },
   {
-    icon: 'store',
-    title: 'Caisse & Mobile Money',
-    text: 'La caisse en espèces et le solde Mobile Money, suivis séparément.',
-  },
-  {
-    icon: 'reconcile',
-    title: 'Clôture',
-    text: 'Le solde attendu, le solde compté et l’écart expliqué.',
-  },
-  {
-    icon: 'overview',
-    title: 'Catalogue',
-    text: 'Vos produits et vos catégories, au même endroit que vos opérations.',
-  },
-  {
-    icon: 'reports',
-    title: 'Rapports',
-    text: 'La semaine et le mois : ventes, dépenses, résultat, jours forts.',
-  },
-  {
-    icon: 'sparkle',
-    title: 'Analyse financière',
-    text: 'Des explications claires sur ce qui fait bouger votre trésorerie.',
+    title: 'Consulter les rapports',
+    items: [
+      { title: 'Résumé hebdomadaire', text: 'Entrées, sorties, argent attendu et solde déclaré.' },
+      { title: 'Analyse de la clôture', text: 'Faits vérifiés et questions de contrôle, lorsque l’analyse est configurée.' },
+      { title: 'Catalogue du commerce', text: 'Produits et catégories, au même endroit que les opérations.' },
+    ],
   },
 ]
 
 const TRUST = [
   {
     title: 'Confirmation avant enregistrement',
-    text: 'L’assistant reformule. Vous validez. Aucune opération ne passe sans votre accord.',
+    text: 'L’assistant reformule l’opération et attend votre accord. Aucune écriture ne passe sans validation.',
   },
   {
-    title: 'Données privées',
-    text: 'Vos informations ne sont ni vendues ni utilisées à des fins publicitaires.',
-  },
-  {
-    title: 'Accès sécurisé',
-    text: 'Connexion par e-mail et mot de passe. Chaque commerce ne voit que ses propres données.',
+    title: 'Données séparées par commerce',
+    text: 'Chaque commerce n’accède qu’à ses propres opérations et à ses propres soldes, avec un contrôle côté serveur.',
   },
   {
     title: 'Corrections traçables',
-    text: 'Les modifications et annulations sont journalisées pour garder un historique fiable.',
+    text: 'Une correction ou une annulation conserve la trace du montant, de la catégorie et de la date du changement.',
+  },
+  {
+    title: 'Accès vérifiés',
+    text: 'Numéro WhatsApp ou adresse e-mail : un compte n’est activé qu’après vérification du code reçu.',
   },
 ]
 
@@ -173,7 +166,7 @@ function ChatCard({ label, className = '', children }) {
   return (
     <article className={`lp-chat ${className}`.trim()} aria-label={`Exemple de conversation : ${label}`}>
       <header className="lp-chat__head">
-        <span className="lp-chat__avatar" aria-hidden="true">b.</span>
+        <img className="lp-chat__avatar" src="/brand/bizsense-symbole.svg" alt="" aria-hidden="true" />
         <div>
           <p className="lp-chat__name">BizSense AI</p>
           <p className="lp-chat__role">Assistant WhatsApp</p>
@@ -201,6 +194,40 @@ function Bubble({ from = 'merchant', children }) {
         {from === 'merchant' && <Icon name="checkDouble" size={10} strokeWidth={2.4} />}
       </span>
     </p>
+  )
+}
+
+function WhatsAppButton({ className, children, message }) {
+  const href = whatsappLink(message)
+  if (!href) {
+    return (
+      <span className={`${className} lp-is-unavailable`.trim()} aria-disabled="true">
+        {children}
+      </span>
+    )
+  }
+  return (
+    <a className={className} href={href} target="_blank" rel="noreferrer">
+      {children}
+    </a>
+  )
+}
+
+function LandingImage({ src, alt, width, height, loading = 'lazy', priority = false, className }) {
+  const webp = src.replace(/\.(jpe?g|png)$/i, '.webp')
+  return (
+    <picture>
+      <source type="image/webp" srcSet={webp} />
+      <img
+        src={src}
+        alt={alt}
+        width={width}
+        height={height}
+        loading={priority ? 'eager' : loading}
+        {...(priority ? { fetchpriority: 'high' } : {})}
+        className={className}
+      />
+    </picture>
   )
 }
 
@@ -232,6 +259,40 @@ export default function Landing() {
     }
   }, [menuOpen])
 
+  useEffect(() => {
+    if (typeof window === 'undefined') return undefined
+    const previousRestoration = window.history.scrollRestoration
+    window.history.scrollRestoration = 'manual'
+
+    const landingAnchors = new Set([
+      '#accueil',
+      '#contenu',
+      '#fonctionnement',
+      '#a-propos',
+      '#fonctionnalites',
+      '#securite',
+    ])
+    const hash = window.location.hash
+
+    let secondFrame = 0
+    const firstFrame = window.requestAnimationFrame(() => {
+      secondFrame = window.requestAnimationFrame(() => {
+        const target = landingAnchors.has(hash) ? document.querySelector(hash) : null
+        if (target) {
+          target.scrollIntoView({ block: 'start' })
+        } else {
+          window.scrollTo(0, 0)
+        }
+      })
+    })
+
+    return () => {
+      window.cancelAnimationFrame(firstFrame)
+      window.cancelAnimationFrame(secondFrame)
+      window.history.scrollRestoration = previousRestoration
+    }
+  }, [])
+
   const closeMenu = () => setMenuOpen(false)
 
   function startDemo() {
@@ -255,10 +316,14 @@ export default function Landing() {
           </p>
           <div className="lp-topbar__links">
             <a href="#connexion">Espace commerçant</a>
-            <a href={whatsappLink()} target="_blank" rel="noreferrer">
-              WhatsApp
-              <Icon name="arrowUpRight" size={12} />
-            </a>
+            {WHATSAPP_CONFIGURED ? (
+              <a href={whatsappLink()} target="_blank" rel="noreferrer">
+                Assistant WhatsApp
+                <Icon name="arrowUpRight" size={12} />
+              </a>
+            ) : (
+              <span className="lp-topbar__pending">Numéro WhatsApp officiel bientôt disponible</span>
+            )}
           </div>
         </div>
       </div>
@@ -282,27 +347,39 @@ export default function Landing() {
             <a href="#connexion" onClick={closeMenu}>
               Connexion
             </a>
-            <a
-              className="lp-btn lp-btn--green lp-nav__cta"
-              href={whatsappLink()}
-              target="_blank"
-              rel="noreferrer"
-            >
-              Commencer sur WhatsApp
-              <Icon name="arrowUpRight" size={14} />
-            </a>
+            {WHATSAPP_CONFIGURED ? (
+              <WhatsAppButton className="lp-btn lp-btn--green lp-nav__cta">
+                Discuter avec BizSense AI sur WhatsApp
+                <Icon name="arrowUpRight" size={14} />
+              </WhatsAppButton>
+            ) : (
+              <button
+                type="button"
+                className="lp-btn lp-btn--green lp-nav__cta"
+                onClick={startDemo}
+              >
+                Voir la démonstration
+                <Icon name="arrowRight" size={14} />
+              </button>
+            )}
           </nav>
 
           <div className="lp-nav__actions">
-            <a
-              className="lp-nav__quick"
-              href={whatsappLink()}
-              target="_blank"
-              rel="noreferrer"
-              aria-label="Commencer sur WhatsApp"
-            >
-              <Icon name="whatsapp" size={19} />
-            </a>
+            {WHATSAPP_CONFIGURED ? (
+              <a
+                className="lp-nav__quick"
+                href={whatsappLink()}
+                target="_blank"
+                rel="noreferrer"
+                aria-label="Discuter avec BizSense AI sur WhatsApp"
+              >
+                <Icon name="whatsapp" size={19} />
+              </a>
+            ) : (
+              <a className="lp-nav__quick" href="#fonctionnalites" aria-label="Voir les fonctionnalités">
+                <Icon name="sparkle" size={19} />
+              </a>
+            )}
             <button
               type="button"
               className="lp-nav__toggle"
@@ -321,11 +398,12 @@ export default function Landing() {
         {/* Hero */}
         <section className="lp-hero" aria-labelledby="lp-hero-title">
           <div className="lp-hero__media">
-            <img
+            <LandingImage
               src="/media/hero-commercant.jpg"
               alt="Commerçant dans sa boutique, un téléphone à la main, entouré de ses produits."
               width="1400"
               height="2100"
+              priority
             />
           </div>
           <div className="lp-hero__scrim" aria-hidden="true" />
@@ -338,34 +416,33 @@ export default function Landing() {
               </p>
 
               <h1 className="lp-hero__title" id="lp-hero-title">
-                <span>Comprenez enfin</span>
-                <span className="lp-hero__accent">où va l’argent</span>
-                <span>de votre commerce.</span>
+                <span>Gardez</span>
+                <span className="lp-hero__accent">le contrôle</span>
+                <span>sur les finances de votre commerce.</span>
               </h1>
 
               <p className="lp-hero__lead">
-                Suivez vos ventes, dépenses et crédits directement depuis WhatsApp. BizSense AI
-                transforme vos opérations confirmées en chiffres clairs, sans tableur.
+                BizSense AI vous aide à suivre vos ventes, dépenses, crédits et soldes, puis à
+                comprendre les écarts entre l’argent attendu et celui réellement disponible.
+              </p>
+
+              <p className="lp-hero__fact">
+                Conçu pour les commerces de Lomé et du Togo, à partir de leurs moyens de paiement
+                réels.
               </p>
 
               <div className="lp-hero__actions">
-                <a
-                  className="lp-btn lp-btn--lime lp-btn--lg"
-                  href={whatsappLink()}
-                  target="_blank"
-                  rel="noreferrer"
-                >
-                  <Icon name="whatsapp" size={18} />
-                  Commencer sur WhatsApp
-                </a>
                 <button
                   type="button"
-                  className="lp-btn lp-btn--outline-light lp-btn--lg"
+                  className="lp-btn lp-btn--lime lp-btn--lg"
                   onClick={startDemo}
                 >
-                  Voir la démonstration
+                  Découvrir BizSense AI
                   <Icon name="arrowRight" size={16} />
                 </button>
+                <a className="lp-btn lp-btn--outline-light lp-btn--lg" href="#connexion">
+                  Accéder à mon espace
+                </a>
               </div>
 
               <ul className="lp-hero__proof" aria-label="Points clés">
@@ -385,56 +462,38 @@ export default function Landing() {
                 <Icon name="check" size={14} strokeWidth={2.6} />
               </span>
               <div>
-                <strong>Vente enregistrée</strong>
+                <strong>Vente enregistrée · exemple</strong>
                 <span>12 500 FCFA · Épicerie</span>
               </div>
             </div>
 
             <figure className="lp-hero__phone">
               <span className="lp-hero__phone-notch" aria-hidden="true" />
-              <img
+              <LandingImage
                 src="/media/landing-mobile.png"
-                alt="Aperçu de la Vue d’ensemble de BizSense AI sur mobile."
+                alt="Aperçu de la Vue d’ensemble de BizSense AI sur mobile, avec des données de démonstration."
                 width="860"
                 height="1864"
               />
             </figure>
           </div>
 
-          <p className="lp-hero__caption">
-            Photo d’illustration · Aperçu du produit avec des données de démonstration
-          </p>
         </section>
 
-        {/* Chiffres clés */}
-        <section className="lp-stats" aria-label="Le service en chiffres">
+        {/* Bénéfices concrets */}
+        <section className="lp-stats lp-benefits" aria-label="Ce que vous gagnez">
           <div className="lp-wrap">
-            <div className="lp-stats__grid">
-              {STATS.map((stat) => (
-                <article key={stat.label} className="lp-stat">
-                  <span className="lp-stat__icon" aria-hidden="true">
-                    <Icon name={stat.icon} size={17} />
+            <div className="lp-stats__grid lp-benefits__grid">
+              {BENEFITS.map((item) => (
+                <article key={item.title} className="lp-benefit">
+                  <span className="lp-benefit__icon" aria-hidden="true">
+                    <Icon name={item.icon} size={18} />
                   </span>
-                  <p className="lp-stat__value">{stat.value}</p>
-                  <p className="lp-stat__label">{stat.label}</p>
-                  <p className="lp-stat__note">{stat.note}</p>
+                  <h2 className="lp-benefit__title">{item.title}</h2>
+                  <p className="lp-benefit__text">{item.text}</p>
                 </article>
               ))}
             </div>
-          </div>
-        </section>
-
-        {/* Preuves factuelles */}
-        <section className="lp-proof" aria-label="Points clés du service">
-          <div className="lp-wrap lp-proof__grid">
-            {PROOF.map((item) => (
-              <p key={item.text} className="lp-proof__item">
-                <span className="lp-proof__icon" aria-hidden="true">
-                  <Icon name={item.icon} size={15} />
-                </span>
-                {item.text}
-              </p>
-            ))}
           </div>
         </section>
 
@@ -445,12 +504,14 @@ export default function Landing() {
               <div>
                 <Kicker>Le quotidien</Kicker>
                 <h2 className="lp-h2" id="lp-problem-title">
-                  Le problème n’est pas de vendre. C’est de savoir ce qui reste.
+                  Vendre ne suffit pas. Il faut aussi savoir ce qu’il reste.
                 </h2>
               </div>
               <p className="lp-lead">
-                Entre la caisse, le Mobile Money, les dépenses et les crédits, les chiffres se
-                dispersent. À la fin de la journée, personne ne sait vraiment ce qui a été gagné.
+                Dans un commerce de proximité, l’argent ne circule pas dans un seul endroit. Entre
+                la caisse, les comptes Mobile Money, les dépenses du jour et les crédits accordés
+                aux clients, les chiffres se dispersent. À la fin de la journée, il reste une
+                question simple : combien est réellement disponible ?
               </p>
             </div>
 
@@ -475,11 +536,12 @@ export default function Landing() {
               <div>
                 <Kicker>Comment ça marche</Kicker>
                 <h2 className="lp-h2" id="lp-how-title">
-                  De la parole au chiffre, en trois temps.
+                  Une opération, du message au chiffre.
                 </h2>
               </div>
               <p className="lp-lead">
-                Vous gardez WhatsApp. Le Web ne remplace rien : il complète.
+                Le parcours est le même à chaque fois. Vous décrivez, l’assistant reformule, vous
+                confirmez, puis l’opération rejoint votre suivi financier.
               </p>
             </div>
 
@@ -487,12 +549,11 @@ export default function Landing() {
               {STEPS.map((step) => (
                 <li key={step.number} className="lp-step">
                   <div className="lp-step__media">
-                    <img
+                    <LandingImage
                       src={step.image}
                       alt={step.alt}
                       width="1000"
                       height="1500"
-                      loading="lazy"
                     />
                     <span className="lp-step__num" aria-hidden="true">{step.number}</span>
                     <span className="lp-step__icon" aria-hidden="true">
@@ -508,11 +569,6 @@ export default function Landing() {
               ))}
             </ol>
 
-            <p className="lp-how__note">
-              <Icon name="whatsapp" size={15} />
-              Aucune nouvelle application à installer : vous utilisez le WhatsApp que vous
-              connaissez déjà.
-            </p>
           </div>
         </section>
 
@@ -523,29 +579,29 @@ export default function Landing() {
               <div>
                 <Kicker tone="light">La réponse</Kicker>
                 <h2 className="lp-h2" id="lp-solution-title">
-                  Trois messages. Trois opérations comprises.
+                  Un seul endroit pour les opérations du commerce.
                 </h2>
               </div>
               <p className="lp-lead">
-                Pas de formulaire à remplir. Vous écrivez comme vous parlez. BizSense reformule,
-                vous confirmez.
+                BizSense AI rassemble les mouvements de votre commerce et recalcule les soldes à
+                partir de ce qui a été enregistré. Vous n’avez pas à tenir un second cahier à côté.
+              </p>
+              <p className="lp-demo-notice">
+                <Icon name="help" size={14} />
+                Exemple de conversation — données de démonstration.
               </p>
             </div>
 
             <div className="lp-chat-grid">
               <div className="lp-chat-column">
-                <ChatCard label="Vente" className="lp-chat--lead">
+                <ChatCard label="Exemple de conversation" className="lp-chat--lead">
                   <Bubble>Vente de 12 500 FCFA de riz, payée en espèces.</Bubble>
                   <Bubble from="assistant">
-                    J’ai compris : vente de 12 500 FCFA en espèces. Je l’enregistre ?
+                    J’ai compris cette vente. Je l’enregistre ?
                   </Bubble>
                   <Bubble>Oui.</Bubble>
                   <Bubble from="assistant">
-                    C’est noté. La vente est enregistrée dans votre caisse.
-                  </Bubble>
-                  <Bubble>Et le total de la journée ?</Bubble>
-                  <Bubble from="assistant">
-                    Aujourd’hui : 51 ventes, 12 dépenses. Solde en espèces : 260 000 FCFA.
+                    Vente enregistrée. Le solde espèces de cet exemple passe à 260 000 FCFA.
                   </Bubble>
                 </ChatCard>
 
@@ -561,44 +617,56 @@ export default function Landing() {
                       <dd>12 500 FCFA</dd>
                     </div>
                     <div>
+                      <dt>Catégorie</dt>
+                      <dd>Épicerie</dd>
+                    </div>
+                    <div>
                       <dt>Paiement</dt>
                       <dd>Espèces</dd>
                     </div>
-                    <div>
-                      <dt>Solde caisse</dt>
-                      <dd>260 000 FCFA</dd>
-                    </div>
                   </dl>
                 </div>
+
+                <p className="lp-demo-footnote">
+                  Montants et conversation fictifs, utilisés pour illustrer le fonctionnement.
+                </p>
               </div>
 
-              <div className="lp-chat-stack">
-                <ChatCard label="Dépense">
-                  <Bubble>Dépense de 4 000 FCFA pour le transport.</Bubble>
-                  <Bubble from="assistant">
-                    Dépense de 4 000 FCFA, transport. Je l’enregistre ?
-                  </Bubble>
-                  <Bubble>Oui.</Bubble>
-                  <Bubble from="assistant">Enregistrée. Vos dépenses du jour sont à jour.</Bubble>
-                </ChatCard>
-
-                <ChatCard label="Crédit client">
-                  <Bubble>Awa prend 8 000 FCFA de marchandises à crédit.</Bubble>
-                  <Bubble from="assistant">
-                    Crédit de 8 000 FCFA pour Awa. Je l’enregistre ?
-                  </Bubble>
-                  <Bubble>Oui.</Bubble>
-                  <Bubble from="assistant">
-                    Noté. Awa doit 8 000 FCFA. Son remboursement pourra être suivi ici.
-                  </Bubble>
-                </ChatCard>
+              <div className="lp-solution-list">
+                <h3>Ce que BizSense AI enregistre et suit</h3>
+                <dl>
+                  <div>
+                    <dt>Ventes</dt>
+                    <dd>En espèces, en Flooz ou en T-Money, ou accordées à crédit.</dd>
+                  </div>
+                  <div>
+                    <dt>Dépenses</dt>
+                    <dd>Stock, fournisseur, transport et frais du quotidien.</dd>
+                  </div>
+                  <div>
+                    <dt>Crédits clients</dt>
+                    <dd>Montant dû, remboursements partiels et retards.</dd>
+                  </div>
+                  <div>
+                    <dt>Remboursements</dt>
+                    <dd>La créance diminue sans gonfler les ventes du jour.</dd>
+                  </div>
+                  <div>
+                    <dt>Espèces et Mobile Money</dt>
+                    <dd>Soldes distincts, transferts internes neutres pour le total.</dd>
+                  </div>
+                  <div>
+                    <dt>Clôture de caisse</dt>
+                    <dd>Le solde compté est comparé au solde attendu.</dd>
+                  </div>
+                  <div>
+                    <dt>Rapports</dt>
+                    <dd>Ventes, dépenses, remboursements et écarts de la période.</dd>
+                  </div>
+                </dl>
               </div>
             </div>
 
-            <p className="lp-caption lp-caption--light">
-              Exemples de conversation · montants illustratifs. Chaque opération est confirmée
-              avant d’être enregistrée.
-            </p>
           </div>
         </section>
 
@@ -606,13 +674,13 @@ export default function Landing() {
         <section className="lp-section lp-channels" aria-labelledby="lp-channels-title">
           <div className="lp-wrap">
             <div className="lp-head lp-head--center">
-              <Kicker>Deux interfaces, un seul compte</Kicker>
+              <Kicker>Un seul commerce, deux accès</Kicker>
               <h2 className="lp-h2" id="lp-channels-title">
-                Le quotidien sur WhatsApp. La vue d’ensemble sur le Web.
+                WhatsApp au quotidien, l’espace Web pour prendre du recul.
               </h2>
               <p className="lp-lead">
-                Un même compte, les mêmes données. Ce que vous confirmez sur WhatsApp apparaît
-                dans votre espace Web.
+                Les deux canaux travaillent sur le même commerce. Vous enregistrez là où vous êtes,
+                vous consultez les chiffres quand vous en avez besoin.
               </p>
             </div>
 
@@ -625,7 +693,7 @@ export default function Landing() {
                     Sur WhatsApp
                   </span>
                 </header>
-                <h3>Pour enregistrer, sans quitter la conversation.</h3>
+                <h3>Enregistrer sans quitter la conversation.</h3>
                 <ul>
                   <li>
                     <Icon name="check" size={13} strokeWidth={2.4} />
@@ -633,20 +701,19 @@ export default function Landing() {
                   </li>
                   <li>
                     <Icon name="check" size={13} strokeWidth={2.4} />
-                    Messages écrits ou vocaux
+                    Messages écrits, reformulés puis confirmés
                   </li>
                   <li>
                     <Icon name="check" size={13} strokeWidth={2.4} />
-                    Confirmation avant chaque enregistrement
+                    Messages vocaux transcrits lorsqu’une transcription est configurée
                   </li>
                 </ul>
                 <div className="lp-channel__media lp-channel__media--phone">
-                  <img
+                  <LandingImage
                     src="/media/landing-whatsapp.png"
                     alt="Aperçu de l’assistant WhatsApp BizSense AI et d’une vente en attente de confirmation."
                     width="796"
                     height="886"
-                    loading="lazy"
                   />
                 </div>
               </article>
@@ -659,11 +726,11 @@ export default function Landing() {
                     Sur le Web
                   </span>
                 </header>
-                <h3>Pour comprendre, comparer et préparer.</h3>
+                <h3>Consulter, corriger et clôturer.</h3>
                 <ul>
                   <li>
                     <Icon name="check" size={13} strokeWidth={2.4} />
-                    Soldes, opérations et clients
+                    Soldes, journal des opérations et créances
                   </li>
                   <li>
                     <Icon name="check" size={13} strokeWidth={2.4} />
@@ -671,7 +738,7 @@ export default function Landing() {
                   </li>
                   <li>
                     <Icon name="check" size={13} strokeWidth={2.4} />
-                    Rapports et analyse financière
+                    Rapports et analyse de la clôture
                   </li>
                 </ul>
                 <div className="lp-channel__media lp-channel__media--browser">
@@ -680,19 +747,20 @@ export default function Landing() {
                     <span />
                     <span />
                   </div>
-                  <img
+                  <LandingImage
                     src="/media/landing-web.png"
                     alt="Aperçu du tableau de bord Web BizSense AI avec les soldes et les opérations de la semaine."
                     width="2160"
                     height="1440"
-                    loading="lazy"
                   />
                 </div>
               </article>
             </div>
 
-            <p className="lp-caption">
-              Aperçus du produit avec des données de démonstration.
+            <p className="lp-pwa-note">
+              <strong>Application installable (PWA) — en préparation.</strong> Une saisie textuelle
+              et vocale est prévue. Aucune fiabilité n’est annoncée pour la reconnaissance de l’éwé
+              ou du mina : elle dépendra des tests menés sur le terrain.
             </p>
           </div>
         </section>
@@ -702,21 +770,19 @@ export default function Landing() {
           <div className="lp-wrap lp-about__grid">
             <div className="lp-about__media">
               <figure className="lp-about__main">
-                <img
+                <LandingImage
                   src="/media/about-commercante.jpg"
                   alt="Jeune commerçante souriante derrière un étal de fruits et légumes."
                   width="1200"
                   height="1800"
-                  loading="lazy"
                 />
               </figure>
               <figure className="lp-about__inset">
-                <img
+                <LandingImage
                   src="/media/mobile-money.jpg"
-                  alt="Point de vente Mobile Money dans la rue, sous un parasol."
+                  alt="Point de vente Mobile Money (Flooz, T-Money) dans la rue, sous un parasol."
                   width="1000"
                   height="1500"
-                  loading="lazy"
                 />
               </figure>
               <div className="lp-about__badge">
@@ -733,17 +799,17 @@ export default function Landing() {
             <div className="lp-about__copy">
               <Kicker>À propos</Kicker>
               <h2 className="lp-h2" id="lp-about-title">
-                Un outil qui part de votre réalité, pas d’un tableur.
+                Un outil construit à partir du commerce tel qu’il se pratique ici.
               </h2>
               <p>
-                BizSense AI est conçu pour les petits commerces de Lomé et du Togo. Nous partons
-                d’un principe simple : la gestion financière doit s’adapter à votre façon de
-                travailler, pas l’inverse.
+                BizSense AI est conçu pour les petits commerces de Lomé et du Togo. La gestion
+                financière doit s’adapter à votre façon de travailler : les paiements en espèces,
+                les transferts Flooz et T-Money, les crédits accordés à des clients que vous
+                connaissez.
               </p>
               <p>
-                C’est pourquoi l’assistant vit dans WhatsApp, l’outil que vous utilisez déjà pour
-                parler à vos clients. Le site Web prend le relais pour la vue d’ensemble, les
-                détails et les rapports.
+                L’assistant prend place là où vous écrivez déjà à vos clients. L’espace Web complète
+                ce geste quotidien pour la consultation, la clôture et les rapports.
               </p>
 
               <div className="lp-about__pillars">
@@ -759,13 +825,13 @@ export default function Landing() {
                     <Icon name="overview" size={18} />
                   </span>
                   <h3>La vue d’ensemble</h3>
-                  <p>Retrouvez vos soldes, vos rapports et vos analyses sur le Web.</p>
+                  <p>Consultez vos soldes, vos rapports et vos analyses sur le Web.</p>
                 </div>
               </div>
 
               <div className="lp-promise">
                 <span className="lp-promise__label">Notre promesse</span>
-                <p>Comprendre mon argent en une semaine.</p>
+                <p>BizSense AI prépare l’opération, vous la validez, et chaque correction reste consultable.</p>
               </div>
             </div>
           </div>
@@ -782,31 +848,36 @@ export default function Landing() {
               <div>
                 <Kicker>Fonctionnalités</Kicker>
                 <h2 className="lp-h2" id="lp-features-title">
-                  Tout ce qui est nécessaire. Rien qui ne soit pas prêt.
+                  Les fonctions disponibles aujourd’hui.
                 </h2>
               </div>
               <p className="lp-lead">
-                Les fonctions ci-dessous sont disponibles aujourd’hui dans BizSense AI, dans
-                l’espace commerçant.
+                Quatre usages, un même historique. Toutes les fonctions ci-dessous sont accessibles
+                dans l’espace commerçant ; celles qui dépendent d’un service externe sont signalées.
               </p>
             </div>
 
-            <div className="lp-feature-grid">
-              {FEATURES.map((feature) => (
-                <article key={feature.title} className="lp-feature">
-                  <span className="lp-feature__icon" aria-hidden="true">
-                    <Icon name={feature.icon} size={20} />
-                  </span>
-                  <h3>{feature.title}</h3>
-                  <p>{feature.text}</p>
+            <div className="lp-feature-groups">
+              {FEATURE_GROUPS.map((group) => (
+                <article key={group.title} className="lp-feature-group">
+                  <h3>{group.title}</h3>
+                  <ul>
+                    {group.items.map((item) => (
+                      <li key={item.title}>
+                        <strong>{item.title}</strong>
+                        <span>{item.text}</span>
+                      </li>
+                    ))}
+                  </ul>
                 </article>
               ))}
             </div>
+
           </div>
         </section>
 
         {/* Confiance */}
-        <section className="lp-section lp-trust" aria-labelledby="lp-trust-title">
+        <section className="lp-section lp-trust" id="securite" aria-labelledby="lp-trust-title">
           <div className="lp-wrap lp-trust__grid">
             <div className="lp-trust__intro">
               <span className="lp-trust__seal" aria-hidden="true">
@@ -814,11 +885,11 @@ export default function Landing() {
               </span>
               <Kicker>Confiance et sécurité</Kicker>
               <h2 className="lp-h2" id="lp-trust-title">
-                Vous gardez le contrôle, à chaque étape.
+                Vous gardez la main sur chaque écriture.
               </h2>
               <p className="lp-lead">
-                BizSense AI ne décide pas à votre place. Il prépare, vous confirmez, et chaque
-                correction reste traçable.
+                BizSense AI ne décide pas à votre place. Il prépare l’opération, vous la validez,
+                et les changements ultérieurs restent consultables.
               </p>
               <a className="lp-text-link" href={PRIVACY_URL} target="_blank" rel="noreferrer">
                 Lire la politique de confidentialité
@@ -845,37 +916,35 @@ export default function Landing() {
         {/* CTA final */}
         <section className="lp-cta" aria-labelledby="lp-cta-title">
           <div className="lp-cta__media" aria-hidden="true">
-            <img src="/media/cta-marche.jpg" alt="" width="1800" height="2700" loading="lazy" />
+            <LandingImage src="/media/cta-marche.jpg" alt="" width="1800" height="2700" />
           </div>
           <div className="lp-cta__scrim" aria-hidden="true" />
 
           <div className="lp-wrap lp-cta__inner">
             <Kicker tone="light">Passer à la clarté</Kicker>
             <h2 className="lp-cta__title" id="lp-cta-title">
-              Votre commerce mérite une meilleure visibilité financière.
+              Commencez par regarder le produit fonctionner.
             </h2>
             <p className="lp-cta__lead">
-              Commencez par un message. BizSense AI reformule, vous gardez la main.
+              La démonstration ouvre l’espace commerçant avec des données fictives, sans création de
+              compte. Vous pouvez aussi écrire au numéro WhatsApp officiel.
             </p>
 
             <div className="lp-cta__actions">
-              <a
-                className="lp-btn lp-btn--lime lp-btn--lg"
-                href={whatsappLink()}
-                target="_blank"
-                rel="noreferrer"
-              >
-                <Icon name="whatsapp" size={18} />
-                Commencer sur WhatsApp
-              </a>
               <button
                 type="button"
-                className="lp-btn lp-btn--outline-light lp-btn--lg"
+                className="lp-btn lp-btn--lime lp-btn--lg"
                 onClick={startDemo}
               >
-                Voir la démonstration
+                Découvrir BizSense AI
                 <Icon name="arrowRight" size={16} />
               </button>
+              {WHATSAPP_CONFIGURED && (
+                <WhatsAppButton className="lp-btn lp-btn--outline-light lp-btn--lg">
+                  <Icon name="whatsapp" size={18} />
+                  Discuter avec BizSense AI sur WhatsApp
+                </WhatsAppButton>
+              )}
             </div>
 
             <p className="lp-cta__note">
@@ -892,21 +961,46 @@ export default function Landing() {
               <span className="lp-contact__icon" aria-hidden="true">
                 <Icon name="whatsapp" size={20} />
               </span>
-              <p className="lp-contact__label">WhatsApp</p>
-              <a href={whatsappLink()} target="_blank" rel="noreferrer">
-                Écrivez-nous
-                <Icon name="arrowUpRight" size={13} />
-              </a>
-              <p>Le compte officiel BizSense AI.</p>
+              <p className="lp-contact__label">Canal automatisé</p>
+              {WHATSAPP_CONFIGURED ? (
+                <a href={whatsappLink()} target="_blank" rel="noreferrer">
+                  Assistant WhatsApp
+                  <Icon name="arrowUpRight" size={13} />
+                </a>
+              ) : (
+                <p className="lp-contact__pending">Numéro WhatsApp officiel bientôt disponible.</p>
+              )}
+              <p>
+                {WHATSAPP_CONFIGURED
+                  ? `BizSense AI · ${WHATSAPP_NUMBER_DISPLAY}. Les réponses sont automatiques.`
+                  : 'Aucun numéro de test n’est publié.'}
+              </p>
             </div>
 
             <div className="lp-contact__item">
               <span className="lp-contact__icon" aria-hidden="true">
-                <Icon name="store" size={20} />
+                <Icon name="help" size={20} />
               </span>
-              <p className="lp-contact__label">Notre terrain</p>
-              <strong>Lomé, Togo</strong>
-              <p>Conçu pour le commerce de proximité.</p>
+              <p className="lp-contact__label">Assistance humaine</p>
+              {SUPPORT_PHONE ? (
+                <a href={supportPhoneLink()}>
+                  {SUPPORT_PHONE_DISPLAY}
+                  <Icon name="arrowUpRight" size={13} />
+                </a>
+              ) : (
+                <p className="lp-contact__pending">Numéro bientôt disponible.</p>
+              )}
+              <p>
+                {SUPPORT_PHONE
+                  ? 'Une personne de l’équipe BizSense AI, pour une question, un blocage ou un signalement.'
+                  : 'Le numéro d’assistance sera publié ici dès qu’il sera disponible. Aucun numéro fictif n’est affiché.'}
+              </p>
+              {!SUPPORT_PHONE && CONTACT_EMAIL && (
+                <a href={mailtoLink('Demande d’assistance BizSense AI')}>
+                  {CONTACT_EMAIL}
+                  <Icon name="arrowUpRight" size={13} />
+                </a>
+              )}
             </div>
 
             <div className="lp-contact__item">
@@ -924,6 +1018,7 @@ export default function Landing() {
         </section>
       </main>
 
+
       <footer className="lp-footer">
         <div className="lp-wrap">
           <div className="lp-footer__grid">
@@ -931,17 +1026,18 @@ export default function Landing() {
               <a href="#accueil" aria-label="BizSense AI, retour à l’accueil">
                 <Logo />
               </a>
-              <p>Comprendre son argent, simplement.</p>
+              <p>Suivi des ventes, dépenses, crédits et soldes des commerces de Lomé.</p>
               <span className="lp-footer__place">
                 <Icon name="store" size={14} />
-                Pensé pour les commerces de Lomé
+                Lomé, Togo
               </span>
             </div>
 
             <div className="lp-footer__col">
               <h3>Produit</h3>
               <a href="#fonctionnalites">Fonctionnalités</a>
-              <a href="#fonctionnement">Comment ça marche</a>
+              <a href="#fonctionnement">Fonctionnement</a>
+              <a href="#securite">Sécurité</a>
               <a href="#a-propos">À propos</a>
             </div>
 
@@ -956,17 +1052,35 @@ export default function Landing() {
 
             <div className="lp-footer__col">
               <h3>Contact</h3>
-              <a href={whatsappLink()} target="_blank" rel="noreferrer">
-                WhatsApp
-                <Icon name="arrowUpRight" size={12} />
-              </a>
-              <p>Une question ? Écrivez-nous directement sur WhatsApp.</p>
+              {WHATSAPP_CONFIGURED ? (
+                <a href={whatsappLink()} target="_blank" rel="noreferrer">
+                  Assistant WhatsApp
+                  <Icon name="arrowUpRight" size={12} />
+                </a>
+              ) : (
+                <p>Numéro WhatsApp officiel bientôt disponible.</p>
+              )}
+              <p>Canal automatisé · {WHATSAPP_NUMBER_DISPLAY}</p>
+              {SUPPORT_PHONE ? (
+                <a href={supportPhoneLink()}>
+                  Assistance · {SUPPORT_PHONE_DISPLAY}
+                  <Icon name="arrowUpRight" size={12} />
+                </a>
+              ) : (
+                <p>Assistance humaine : numéro bientôt disponible.</p>
+              )}
+              {CONTACT_EMAIL && (
+                <a href={mailtoLink('Question sur BizSense AI')}>{CONTACT_EMAIL}</a>
+              )}
             </div>
           </div>
 
           <div className="lp-footer__bottom">
             <p>© 2026 BizSense AI. Tous droits réservés.</p>
-            <p>Photos d’illustration : Pexels · WhatsApp est une marque de Meta Platforms, Inc.</p>
+            <p>
+              Photos d’illustration : Pexels ·
+              WhatsApp est une marque de Meta Platforms, Inc.
+            </p>
           </div>
         </div>
       </footer>

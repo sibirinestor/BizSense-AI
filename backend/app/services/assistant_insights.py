@@ -34,13 +34,26 @@ from app.services.weekly_summary_service import (
 
 _QUESTION_START = re.compile(
     r"^\s*(combien|pourquoi|quel|quelle|quels|quelles|comment|est-ce|peux-tu|tu peux|"
-    r"fais|fais-moi|donne|donne-moi|montre|montre-moi|r[ée]sume)\b",
+    r"fais|fais-moi|donne|donne-moi|montre|montre-moi|r[ée]sume|"
+    r"how|what|which|show|tell|give|list)\b",
     re.IGNORECASE,
 )
 _SALES = re.compile(r"\b(vendu|vente|ventes|chiffre d'affaires|chiffre d’affaires)\b", re.IGNORECASE)
 _EXPENSES = re.compile(r"\b(d[ée]pens[ée]s?|d[ée]caissements?)\b", re.IGNORECASE)
 _BALANCE = re.compile(r"\b(solde|argent|tr[ée]sorerie|caisse|mobile money|momo)\b", re.IGNORECASE)
 _WHY = re.compile(r"\b(pourquoi|explique|diminu|baiss|baisse)\b", re.IGNORECASE)
+_EN_SALES = re.compile(r"\b(sales?|sell|selling|sold|revenue|turnover)\b", re.IGNORECASE)
+_EN_EXPENSES = re.compile(r"\b(expenses?|spend|spent|spending|costs?)\b", re.IGNORECASE)
+_EN_BALANCE = re.compile(r"\b(balance|balances|cash|treasury|mobile money|momo)\b", re.IGNORECASE)
+_EN_WEEK = re.compile(r"\b(this week|week|weekly)\b", re.IGNORECASE)
+_EN_TODAY = re.compile(r"\b(today)\b", re.IGNORECASE)
+# « Combien devrais-je avoir actuellement ? » ne contient aucun des mots de
+# _BALANCE : on reconnaît explicitement la question du solde attendu.
+_EXPECTED_BALANCE = re.compile(
+    r"(devrais[- ]?je avoir|devrais avoir|combien (?:j'ai|me reste|il me reste)|"
+    r"argent attendu|solde attendu)",
+    re.IGNORECASE,
+)
 _WEEK = re.compile(r"\b(semaine|hebdo|r[ée]sum[ée]|bilan)\b", re.IGNORECASE)
 _TODAY = re.compile(r"\b(aujourd'hui|aujourd’hui|ce jour)\b", re.IGNORECASE)
 _AI_INTENT = re.compile(
@@ -120,7 +133,17 @@ def _format_period(start: date, end: date) -> str:
     return f"du {start.isoformat()} au {end.isoformat()}"
 
 
-def _answer_balance(db: Session, *, business_id: str) -> str | None:
+def _is_english(locale: str | None) -> bool:
+    return (locale or "fr").strip().lower().startswith("en")
+
+
+def _format_period_en(start: date, end: date) -> str:
+    if start == end:
+        return f"on {start.isoformat()}"
+    return f"from {start.isoformat()} to {end.isoformat()}"
+
+
+def _answer_balance(db: Session, *, business_id: str, locale: str = "fr") -> str | None:
     accounts = list(
         db.execute(
             select(FinancialAccount)
@@ -129,20 +152,32 @@ def _answer_balance(db: Session, *, business_id: str) -> str | None:
         ).scalars().all()
     )
     if not accounts:
+        if _is_english(locale):
+            return (
+                "No financial account is configured yet. "
+                "Create the cash and Mobile Money accounts to track balances."
+            )
         return (
             "Aucun compte financier n'est encore configuré. "
             "Créez la caisse et le Mobile Money pour suivre les soldes."
         )
     balances = get_account_balances(db, business_id)
-    lines = ["Voici vos soldes théoriques (calculés depuis les opérations confirmées) :"]
+    if _is_english(locale):
+        lines = ["Here are your theoretical balances (calculated from confirmed transactions):"]
+    else:
+        lines = ["Voici vos soldes théoriques (calculés depuis les opérations confirmées) :"]
     total = 0
     for account in accounts:
         amount = int(balances.get(account.id, account.opening_balance))
         total += amount
-        lines.append(f"• {account.name} : {format_fcfa(amount)}")
-    lines.append(f"Total : {format_fcfa(total)}.")
+        separator = ": " if _is_english(locale) else " : "
+        lines.append(f"• {account.name}{separator}{format_fcfa(amount)}")
+    total_label = "Total: " if _is_english(locale) else "Total : "
+    lines.append(f"{total_label}{format_fcfa(total)}.")
     lines.append(
-        "Ce sont des soldes théoriques : le solde réellement constaté reste celui de votre clôture."
+        "These are theoretical balances: the actual balance remains the one in your reconciliation."
+        if _is_english(locale)
+        else "Ce sont des soldes théoriques : le solde réellement constaté reste celui de votre clôture."
     )
     return "\n".join(lines)
 
@@ -277,17 +312,22 @@ async def answer_business_question_with_ai(
     text: str,
     today: date | None = None,
     provider=None,
+    locale: str = "fr",
 ) -> str | None:
     """Ajoute une interprétation RodiumAI aux questions qui la demandent.
 
     La réponse factuelle déterministe reste toujours la base. L'IA ne reçoit que
     le snapshot calculé par le backend et ses sorties sont validées avant envoi.
+    L'anglais n'utilise pas encore cette couche : ses réponses resteraient
+    partiellement françaises.
     """
     cleaned = (text or "").strip()
+    if _is_english(locale):
+        return None
     if not cleaned or not _AI_INTENT.search(cleaned):
         return None
 
-    base = answer_business_question(db, business_id=business_id, text=cleaned, today=today)
+    base = answer_business_question(db, business_id=business_id, text=cleaned, today=today, locale=locale)
 
     settings = get_settings()
     provider_name = (settings.financial_analysis_provider or "none").strip().lower()
@@ -342,9 +382,19 @@ async def answer_business_question_with_ai(
 
 
 def answer_business_question(
-    db: Session, *, business_id: str, text: str, today: date | None = None
+    db: Session,
+    *,
+    business_id: str,
+    text: str,
+    today: date | None = None,
+    locale: str = "fr",
 ) -> str | None:
-    """Retourne une réponse chiffrée, ou None si ce n'est pas une question gérée."""
+    """Retourne une réponse chiffrée, ou None si ce n'est pas une question gérée.
+
+    L'anglais est limité aux consultations en lecture seule (soldes, ventes,
+    dépenses). Les écritures, aperçus et confirmations restent français tant
+    que leur validation n'est pas terminée.
+    """
     cleaned = (text or "").strip()
     if not cleaned:
         return None
@@ -353,28 +403,52 @@ def answer_business_question(
         return None
 
     today = today or datetime.now(timezone.utc).date()
+    english = _is_english(locale)
+    sales_re = _EN_SALES if english else _SALES
+    expenses_re = _EN_EXPENSES if english else _EXPENSES
+    balance_re = _EN_BALANCE if english else _BALANCE
+    today_re = _EN_TODAY if english else _TODAY
+    week_re = _EN_WEEK if english else _WEEK
 
-    if _WHY.search(cleaned) and _BALANCE.search(cleaned):
+    # Les questions d'explication et le bilan hebdomadaire restent français :
+    # leur mise en forme n'est pas encore validée en anglais.
+    if not english and _WHY.search(cleaned) and _BALANCE.search(cleaned):
         return _answer_why(db, business_id=business_id, today=today)
 
-    if _BALANCE.search(cleaned) and not _SALES.search(cleaned) and not _EXPENSES.search(cleaned):
-        return _answer_balance(db, business_id=business_id)
+    if (
+        balance_re.search(cleaned)
+        or (not english and _EXPECTED_BALANCE.search(cleaned))
+    ) and not sales_re.search(cleaned) and not expenses_re.search(cleaned):
+        return _answer_balance(db, business_id=business_id, locale=locale)
 
-    if _WEEK.search(cleaned) and not _SALES.search(cleaned) and not _EXPENSES.search(cleaned):
+    if not english and week_re.search(cleaned) and not sales_re.search(cleaned) and not expenses_re.search(cleaned):
         start, end = week_bounds(today)
         summary = build_weekly_summary(db, business_id=business_id, week_start=start)
         from app.services.weekly_summary_service import summary_as_text
 
         return summary_as_text(summary)
 
-    if _SALES.search(cleaned):
-        if _TODAY.search(cleaned):
+    if sales_re.search(cleaned):
+        if today_re.search(cleaned):
             start = end = today
-            label = "aujourd'hui"
+            label = "today" if english else "aujourd'hui"
         else:
             start, end = week_bounds(today)
-            label = f"cette semaine ({_format_period(start, end)})"
+            label = (
+                f"this week ({_format_period_en(start, end)})"
+                if english
+                else f"cette semaine ({_format_period(start, end)})"
+            )
         totals = _period_totals(db, business_id=business_id, start=start, end=end)
+        if english:
+            return (
+                f"Sales recorded {label}: {format_fcfa(totals['sales'])}.\n"
+                f"• Cash: {format_fcfa(totals['cash_sales'])}\n"
+                f"• Mobile Money: {format_fcfa(totals['mobile_sales'])}\n"
+                f"• Credit: {format_fcfa(totals['credit_sales'])}\n"
+                f"Actual cash received (paid sales + repayments): {format_fcfa(totals['inflow'])}.\n"
+                "Revenue includes credit sales, which have not been received yet."
+            )
         return (
             f"Ventes enregistrées {label} : {format_fcfa(totals['sales'])}.\n"
             f"• Espèces : {format_fcfa(totals['cash_sales'])}\n"
@@ -384,15 +458,33 @@ def answer_business_question(
             "Le chiffre d'affaires inclut les ventes à crédit, qui ne sont pas encore de l'argent reçu."
         )
 
-    if _EXPENSES.search(cleaned):
-        if _TODAY.search(cleaned):
+    if expenses_re.search(cleaned):
+        if today_re.search(cleaned):
             start = end = today
-            label = "aujourd'hui"
+            label = "today" if english else "aujourd'hui"
         else:
             start, end = week_bounds(today)
-            label = f"cette semaine ({_format_period(start, end)})"
+            label = (
+                f"this week ({_format_period_en(start, end)})"
+                if english
+                else f"cette semaine ({_format_period(start, end)})"
+            )
         totals = _period_totals(db, business_id=business_id, start=start, end=end)
         top = _top_expense_categories(db, business_id=business_id, start=start, end=end)
+        if english:
+            lines = [
+                f"Expenses recorded {label}: {format_fcfa(totals['expenses'] + totals['stock'])}.",
+                f"• Operating expenses: {format_fcfa(totals['expenses'])}",
+                f"• Stock purchases: {format_fcfa(totals['stock'])}",
+                f"• Personal withdrawals: {format_fcfa(totals['withdrawals'])}",
+            ]
+            if top:
+                lines.append(
+                    "• Categories: "
+                    + ", ".join(f"{name} ({format_fcfa(amount)})" for name, amount in top)
+                    + "."
+                )
+            return "\n".join(lines)
         lines = [
             f"Dépenses enregistrées {label} : {format_fcfa(totals['expenses'] + totals['stock'])}.",
             f"• Dépenses courantes : {format_fcfa(totals['expenses'])}",

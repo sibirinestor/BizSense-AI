@@ -8,7 +8,7 @@ from app.models.audit import AuditLog
 from app.models.merchant import User
 from app.schemas.audit import AuditLogRead
 from app.services.audit_redaction import sanitize_audit_metadata
-from app.services.authorization_service import get_user_business_ids, require_business_access
+from app.services.authorization_service import scope_to_authorized_businesses
 
 router = APIRouter(prefix="/api/audit", tags=["audit"])
 
@@ -38,13 +38,13 @@ def list_audit_logs(
     db: Session = Depends(get_db),
     current_user: User = Depends(require_permission(Permission.AUDIT_READ)),
 ) -> list[AuditLogRead]:
-    stmt = select(AuditLog).order_by(AuditLog.created_at.desc()).limit(limit)
-    if business_id:
-        require_business_access(db, current_user, business_id)
-        stmt = stmt.where(AuditLog.business_id == business_id)
-    else:
-        business_ids = get_user_business_ids(db, current_user)
-        if not business_ids:
-            return []
-        stmt = stmt.where(AuditLog.business_id.in_(business_ids))
+    stmt = scope_to_authorized_businesses(
+        select(AuditLog).order_by(AuditLog.created_at.desc()).limit(limit),
+        model=AuditLog,
+        db=db,
+        user=current_user,
+        business_id=business_id,
+    )
+    if stmt is None:
+        return []
     return [_to_read(log) for log in db.execute(stmt).scalars().all()]

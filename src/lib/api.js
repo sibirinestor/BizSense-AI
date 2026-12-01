@@ -1,4 +1,9 @@
-import { createApiClient, createTokenStore, resolveBaseUrl } from './apiClient.js'
+import {
+  createApiClient,
+  createTokenStore,
+  hasSessionCookie,
+  resolveBaseUrl,
+} from './apiClient.js'
 
 const API_BASE = resolveBaseUrl(
   typeof import.meta !== 'undefined' && import.meta.env
@@ -6,7 +11,11 @@ const API_BASE = resolveBaseUrl(
     : undefined,
   typeof window !== 'undefined' ? window.location.hostname : undefined,
 )
-const tokenStore = createTokenStore()
+const browserCookieAuth = typeof document !== 'undefined'
+// En navigateur, la session vit exclusivement dans un cookie HttpOnly. Le
+// stockage de jeton n'est conservé que pour les contextes non navigables
+// (outils/API), afin de ne jamais réintroduire de jeton lisible par JavaScript.
+const tokenStore = createTokenStore(browserCookieAuth ? null : undefined)
 
 let unauthorizedHandler = null
 
@@ -26,9 +35,14 @@ export function clearToken() {
   tokenStore.clear()
 }
 
+export function hasSession() {
+  return browserCookieAuth ? hasSessionCookie() : Boolean(readToken())
+}
+
 export const api = createApiClient({
   baseUrl: API_BASE,
   getToken: readToken,
+  cookieAuth: browserCookieAuth,
   onUnauthorized: () => {
     if (unauthorizedHandler) unauthorizedHandler()
   },
@@ -64,8 +78,14 @@ export const authApi = {
     api.post('/api/auth/phone/change/confirm', { phone_number: phoneNumber, code }),
   changeEmail: (email, password) =>
     api.post('/api/auth/email/change', { email, password }),
+  confirmEmailChange: (email, code) =>
+    api.post('/api/auth/email/change/confirm', { email, code }),
   verify: (token) => api.post('/api/auth/verify', { token }),
   resendVerification: (email) => api.post('/api/auth/resend-verification', { email }),
+  // Vérification OTP commune (e-mail Resend + WhatsApp Meta). Canal explicite.
+  requestVerification: (payload) => api.post('/api/auth/verification/request', payload),
+  confirmVerification: (payload) => api.post('/api/auth/verification/confirm', payload),
+  resendVerificationOtp: (payload) => api.post('/api/auth/verification/resend', payload),
   forgotPassword: (email) => api.post('/api/auth/forgot-password', { email }),
   resetPassword: (token, newPassword) =>
     api.post('/api/auth/reset-password', { token, new_password: newPassword }),
@@ -143,6 +163,13 @@ export const receivablesApi = {
 
 export const customersApi = {
   list: (businessId) => api.get(`/api/customers${scope(businessId)}`),
+  // Recherche serveur : les listes sont paginées, chercher un client dans la
+  // seule première page recréerait un doublon au-delà de 200 clients.
+  search: (businessId, name) => {
+    const params = new URLSearchParams({ search: name || '', limit: '20' })
+    if (businessId) params.set('business_id', businessId)
+    return api.get(`/api/customers?${params.toString()}`)
+  },
   create: (businessId, payload) => api.post(`/api/customers${scope(businessId)}`, payload),
 }
 

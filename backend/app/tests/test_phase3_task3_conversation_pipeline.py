@@ -1,5 +1,3 @@
-import pytest
-
 from app.services.confirmation_service import confirm_pending
 from app.models.enums import PendingConfirmationStatus
 from app.models.finance import PendingConfirmation
@@ -146,16 +144,22 @@ def test_recording_failure_does_not_persist_partial_data(client, monkeypatch):
     _sim(client, number, "Vente 6000 cash")
 
     import app.services.confirmation_service as cs
-    original = cs._apply_operation_to_accounts
+    original = cs.apply_operation_to_accounts
 
     def boom(*args, **kwargs):
         raise RuntimeError("boom")
 
-    monkeypatch.setattr(cs, "_apply_operation_to_accounts", boom)
-    with pytest.raises(RuntimeError):
-        _sim(client, number, "1")
+    monkeypatch.setattr(cs, "apply_operation_to_accounts", boom)
+    # Depuis M3, l'erreur non gérée est convertie en 500 générique et corrélée.
+    failed = client.post(
+        "/api/simulate/whatsapp", json={"from_number": number, "text": "1"}
+    )
+    assert failed.status_code == 500
+    assert failed.json()["detail"] == "Internal server error"
+    assert failed.json()["request_id"] == failed.headers["X-Request-ID"]
+    assert "boom" not in failed.text
 
-    monkeypatch.setattr(cs, "_apply_operation_to_accounts", original)
+    monkeypatch.setattr(cs, "apply_operation_to_accounts", original)
     txs = client.get("/api/transactions").json()
     assert txs == []
 

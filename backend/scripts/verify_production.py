@@ -42,8 +42,8 @@ class Report:
         print(f"[SKIP] {label} — {reason}")
 
 
-def _get(client: httpx.Client, url: str) -> httpx.Response:
-    return client.get(url, timeout=TIMEOUT)
+def _get(client: httpx.Client, url: str, **kwargs) -> httpx.Response:
+    return client.get(url, timeout=TIMEOUT, **kwargs)
 
 
 def check_health(client: httpx.Client, base: str, report: Report) -> None:
@@ -68,15 +68,37 @@ def check_privacy(client: httpx.Client, base: str, report: Report) -> None:
         report.fail("contact de confidentialité", "aucun contact visible")
 
 
+SCHEMA_FAILURE_HINT = (
+    "révision Alembic en retard ou indéterminable — appliquer `python -m scripts.migrate`"
+)
+
+
 def check_readiness(client: httpx.Client, base: str, report: Report) -> None:
     response = _get(client, f"{base}/health/ready")
+    try:
+        body = response.json()
+    except ValueError:
+        body = {}
+    checks = body.get("checks") or {}
+
     if response.status_code != 200:
         report.fail("/health/ready", f"HTTP {response.status_code}")
+        # `schema` n'est pas un réglage : le signaler hors du bloc « config: ».
+        if checks.get("schema") is False:
+            report.fail("schéma de base", SCHEMA_FAILURE_HINT)
+        for name in body.get("missing") or []:
+            if name != "schema":
+                report.fail(f"config:{name}", "manquant")
         return
-    body = response.json()
-    checks = body.get("checks") or {}
+
     report.ok("/health/ready", f"statut {body.get('status')}")
     for name, ok in checks.items():
+        if name == "schema":
+            if ok:
+                report.ok("schéma de base", "à jour")
+            else:
+                report.fail("schéma de base", SCHEMA_FAILURE_HINT)
+            continue
         if ok:
             report.ok(f"config:{name}")
         else:

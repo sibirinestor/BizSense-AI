@@ -1,7 +1,5 @@
 import json
 
-import pytest
-
 from app.models.finance import PendingConfirmation, Transaction
 from app.services.message_processor import WELCOME_MESSAGE
 
@@ -183,7 +181,7 @@ def test_db_failure_during_recording_rolls_back(client, monkeypatch):
     bootstrap(client, number)
     send(client, number, "J'ai vendu 10 000 en cash et payé 2 000 de transport en cash")
 
-    original_apply = __import__("app.services.confirmation_service", fromlist=["_apply_operation_to_accounts"])._apply_operation_to_accounts
+    original_apply = __import__("app.services.confirmation_service", fromlist=["apply_operation_to_accounts"]).apply_operation_to_accounts
     calls = {"n": 0}
 
     def failing_apply(*args, **kwargs):
@@ -192,10 +190,17 @@ def test_db_failure_during_recording_rolls_back(client, monkeypatch):
             raise RuntimeError("simulated db failure")
         return original_apply(*args, **kwargs)
 
-    monkeypatch.setattr("app.services.confirmation_service._apply_operation_to_accounts", failing_apply)
+    monkeypatch.setattr("app.services.confirmation_service.apply_operation_to_accounts", failing_apply)
 
-    with pytest.raises(RuntimeError):
-        send(client, number, "1")
+    # Depuis M3, une exception non gérée renvoie une erreur générique 500
+    # corrélée par request ID au lieu de propager la trace au client.
+    failed = client.post(
+        "/api/simulate/whatsapp", json={"from_number": number, "text": "1"}
+    )
+    assert failed.status_code == 500
+    assert failed.json()["detail"] == "Internal server error"
+    assert failed.json()["request_id"] == failed.headers["X-Request-ID"]
+    assert "simulated db failure" not in failed.text
 
     assert client.get("/api/transactions").json() == []
     pendings = client.get("/api/pending-confirmations").json()

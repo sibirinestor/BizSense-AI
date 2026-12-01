@@ -183,7 +183,7 @@ export const seedCredits = [
     status: 'overdue',
     reminded: false,
     activity: [
-      { date: '2026-11-11', label: 'Remboursement · TMoney', amount: -3000 },
+      { date: '2026-11-11', label: 'Remboursement · T-Money / Mixx by Yas', amount: -3000 },
       { date: '2026-10-29', label: 'Produits frais à crédit', amount: 10500 },
     ],
   },

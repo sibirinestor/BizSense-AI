@@ -13,9 +13,11 @@ from app.models.audit import AuditLog
 from app.models.enums import PaymentMethod, TransactionStatus, TransactionType
 from app.models.finance import Transaction
 from app.models.merchant import FinancialAccount
+from app.services.activity_aggregator import ActivityTotals
 from app.services.completeness_rules import assess_completeness
 from app.services.financial_integrity import compute_account_balances
 from app.services.weekly_summary_service import (
+    _has_negative_net_total,
     _possible_causes_and_questions,
     week_bounds,
 )
@@ -201,6 +203,21 @@ def test_possible_causes_are_cautious_for_positive_negative_and_zero_gaps():
     zero, _ = _possible_causes_and_questions(
         gap_total=0, completeness="COMPLET", mobile_money_fee_total=0, uncategorized=0
     )
+    reversed_net, reversed_questions = _possible_causes_and_questions(
+        gap_total=-100,
+        completeness="COMPLET",
+        mobile_money_fee_total=0,
+        uncategorized=0,
+        has_negative_net_total=True,
+    )
+
+    # Un total net négatif est expliqué en premier, avant les causes génériques.
+    assert "annulation" in reversed_net[0].lower()
+    assert "antérieure" in reversed_net[0].lower()
+    assert "annulée" in reversed_questions[0].lower()
+    assert _has_negative_net_total(ActivityTotals(cash_sales_total=-1)) is True
+    assert _has_negative_net_total(ActivityTotals(expense_total=-1)) is True
+    assert _has_negative_net_total(ActivityTotals(cash_sales_total=0)) is False
 
     assert negative and all("peut" in cause.lower() for cause in negative)
     assert positive and all(

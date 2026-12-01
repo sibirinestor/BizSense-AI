@@ -37,6 +37,26 @@ export function resolveBaseUrl(raw, hostname) {
  * Stockage du jeton, isolé pour rester testable sans navigateur.
  * En production, un cookie httpOnly serait préférable au localStorage.
  */
+export function readCookie(name) {
+  if (typeof document === 'undefined' || !document.cookie) return null
+  const prefix = `${name}=`
+  for (const part of document.cookie.split(';')) {
+    const value = part.trim()
+    if (value.startsWith(prefix)) {
+      try {
+        return decodeURIComponent(value.slice(prefix.length))
+      } catch {
+        return null
+      }
+    }
+  }
+  return null
+}
+
+export function hasSessionCookie(admin = false) {
+  return readCookie(admin ? 'bizsense_admin_session_present' : 'bizsense_session_present') === '1'
+}
+
 export function createTokenStore(storage, key = 'bizsense.auth.token') {
   const target = storage || (typeof localStorage !== 'undefined' ? localStorage : null)
 
@@ -132,6 +152,8 @@ export function createApiClient({
   getToken = () => null,
   onUnauthorized = () => {},
   fetchImpl,
+  cookieAuth = false,
+  csrfCookie = 'bizsense_csrf',
 } = {}) {
   // Une base vide explicite signifie « même origine » (proxy Cloudflare).
   // Ne pas repasser par resolveBaseUrl('') sans hostname, qui choisit le
@@ -148,8 +170,15 @@ export function createApiClient({
       finalHeaders.set('Content-Type', 'application/json')
     }
 
-    const token = getToken()
+    const token = cookieAuth ? null : getToken()
     if (token) finalHeaders.set('Authorization', `Bearer ${token}`)
+    if (cookieAuth) {
+      finalHeaders.set('X-BizSense-Session-Mode', 'cookie')
+      if (!['GET', 'HEAD', 'OPTIONS'].includes(String(method).toUpperCase())) {
+        const csrf = readCookie(csrfCookie)
+        if (csrf) finalHeaders.set('X-CSRF-Token', csrf)
+      }
+    }
 
     let response
     try {
@@ -157,6 +186,7 @@ export function createApiClient({
         method,
         headers: finalHeaders,
         body: body === undefined || body === null ? undefined : isForm ? body : JSON.stringify(body),
+        credentials: cookieAuth ? 'include' : undefined,
         signal,
       })
     } catch (error) {
@@ -177,11 +207,15 @@ export function createApiClient({
     }
 
     if (response.status === 401) {
-      // Une session existante est purgée uniquement si un jeton était présent.
-      // Un échec de connexion ne doit pas être présenté comme une session expirée.
-      if (token) onUnauthorized()
+      // Une session existante est purgée uniquement si un jeton était présent
+      // ou si le navigateur utilise les cookies. Un échec de connexion ne doit
+      // pas être présenté comme une session expirée.
+      const isLogin = path.startsWith('/api/auth/login') || path.startsWith('/api/admin/auth/login')
+      if (token || (cookieAuth && !isLogin)) onUnauthorized()
       throw new ApiError(
-        token ? 'Session expirée. Veuillez vous reconnecter.' : extractMessage(data, 401),
+        token || (cookieAuth && !isLogin)
+          ? 'Session expirée. Veuillez vous reconnecter.'
+          : extractMessage(data, 401),
         { status: 401, data, isUnauthorized: true },
       )
     }

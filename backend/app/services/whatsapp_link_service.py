@@ -18,6 +18,7 @@ from sqlalchemy import delete, select, update
 from sqlalchemy.orm import Session
 
 from app.core.phone import canonicalize_phone_number, legacy_normalize_phone_number
+from app.core.time_utils import as_utc
 from app.models.merchant import Business, User, WhatsAppIdentity, WhatsAppLinkCode
 from app.services.audit_service import record_audit
 from app.services.conversation_service import SIMULATED_PHONE_NUMBER_ID
@@ -248,12 +249,6 @@ def create_link_code(
     return LinkCodeResult(code=code, expires_at=expires_at, business_id=business_id)
 
 
-def _as_utc(value: datetime | None) -> datetime | None:
-    if value is None:
-        return None
-    return value if value.tzinfo else value.replace(tzinfo=timezone.utc)
-
-
 def consume_link_code(
     db: Session,
     *,
@@ -282,7 +277,7 @@ def consume_link_code(
     if row is None:
         raise WhatsAppLinkError("Code de liaison invalide ou expiré.", status_code=400)
 
-    expires_at = _as_utc(row.expires_at)
+    expires_at = as_utc(row.expires_at)
     if expires_at is None or expires_at <= now_dt:
         row.used_at = now_dt
         db.flush()

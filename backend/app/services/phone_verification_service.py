@@ -23,6 +23,7 @@ from sqlalchemy import func, select, update
 from sqlalchemy.orm import Session
 
 from app.core.config import get_settings
+from app.core.time_utils import as_utc
 from app.models.identity_verification import PhoneVerificationCode
 from app.models.merchant import User
 from app.services.audit_service import record_audit
@@ -61,12 +62,6 @@ class IssuedCode:
 
 def utcnow() -> datetime:
     return datetime.now(timezone.utc)
-
-
-def _as_utc(value: datetime | None) -> datetime | None:
-    if value is None:
-        return None
-    return value if value.tzinfo else value.replace(tzinfo=timezone.utc)
 
 
 def normalize_code(value: str | None) -> str:
@@ -165,7 +160,7 @@ def issue_code(
         .order_by(PhoneVerificationCode.created_at.desc())
     ).scalars().first()
     if last is not None:
-        last_created = _as_utc(last.created_at)
+        last_created = as_utc(last.created_at)
         cooldown = timedelta(seconds=int(settings.phone_verification_resend_cooldown_seconds))
         if last_created is not None and now_dt - last_created < cooldown:
             raise PhoneVerificationError(
@@ -261,7 +256,7 @@ def consume_code(
     if row is None:
         raise PhoneVerificationError(GENERIC_INVALID_MESSAGE, status_code=400)
 
-    expires_at = _as_utc(row.expires_at)
+    expires_at = as_utc(row.expires_at)
     if expires_at is None or expires_at <= now_dt:
         row.used_at = now_dt
         db.flush()

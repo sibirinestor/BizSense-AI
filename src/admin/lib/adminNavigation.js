@@ -9,6 +9,15 @@ export const ADMIN_NAV_INTEGRATIONS_ICON = 'reconcile'
 export const ADMIN_NAV_AUDIT_ICON = 'reports'
 export const ADMIN_NAV_ROLES_ICON = 'shield'
 export const ADMIN_NAV_SETTINGS_ICON = 'settings'
+export const ADMIN_NAV_BUSINESSES_ICON = 'store'
+export const ADMIN_NAV_FINANCIAL_ICON = 'transactions'
+export const ADMIN_NAV_AI_ICON = 'sparkle'
+export const ADMIN_NAV_LANGUAGES_ICON = 'help'
+export const ADMIN_NAV_INCIDENTS_ICON = 'bell'
+export const ADMIN_NAV_MONITORING_ICON = 'reconcile'
+export const ADMIN_NAV_SUPPORT_ICON = 'users'
+export const ADMIN_NAV_REPORTS_ICON = 'reports'
+export const ADMIN_NAV_SUBSCRIPTIONS_ICON = 'overview'
 
 export const ADMIN_NAV_GROUPS = Object.freeze([
   {
@@ -44,6 +53,96 @@ export const ADMIN_NAV_GROUPS = Object.freeze([
         permission: 'admin:transaction:read',
         icon: ADMIN_NAV_TRANSACTIONS_ICON,
         group: 'Activité',
+      },
+      {
+        id: 'businesses',
+        path: adminPath('businesses'),
+        title: 'Entreprises',
+        permission: 'admin:business:read',
+        icon: ADMIN_NAV_BUSINESSES_ICON,
+        group: 'Activité',
+      },
+    ],
+  },
+  {
+    id: 'pilotage',
+    label: 'Pilotage',
+    items: [
+      {
+        id: 'financial',
+        path: adminPath('financial'),
+        title: 'Activité financière',
+        permission: 'admin:transaction:read',
+        icon: ADMIN_NAV_FINANCIAL_ICON,
+        group: 'Pilotage',
+      },
+      {
+        id: 'ai',
+        path: adminPath('ai'),
+        title: 'Supervision IA',
+        permission: 'admin:dashboard:read',
+        icon: ADMIN_NAV_AI_ICON,
+        group: 'Pilotage',
+      },
+      {
+        id: 'languages',
+        path: adminPath('languages'),
+        title: 'Langues',
+        permission: 'admin:dashboard:read',
+        icon: ADMIN_NAV_LANGUAGES_ICON,
+        group: 'Pilotage',
+      },
+      {
+        id: 'reports',
+        path: adminPath('reports'),
+        title: 'Rapports',
+        permission: 'admin:dashboard:read',
+        icon: ADMIN_NAV_REPORTS_ICON,
+        group: 'Pilotage',
+      },
+    ],
+  },
+  {
+    id: 'technique',
+    label: 'Technique',
+    items: [
+      {
+        id: 'monitoring',
+        path: adminPath('monitoring'),
+        title: 'Infrastructure',
+        permission: 'admin:integration:read',
+        icon: ADMIN_NAV_MONITORING_ICON,
+        group: 'Technique',
+      },
+      {
+        id: 'incidents',
+        path: adminPath('incidents'),
+        title: 'Alertes et incidents',
+        permission: 'admin:audit:read',
+        icon: ADMIN_NAV_INCIDENTS_ICON,
+        group: 'Technique',
+      },
+    ],
+  },
+  {
+    id: 'gestion',
+    label: 'Gestion',
+    items: [
+      {
+        id: 'support',
+        path: adminPath('support'),
+        title: 'Support',
+        permission: 'admin:user:read',
+        icon: ADMIN_NAV_SUPPORT_ICON,
+        group: 'Gestion',
+      },
+      {
+        id: 'subscriptions',
+        path: adminPath('subscriptions'),
+        title: 'Abonnements',
+        permission: 'admin:settings:read',
+        icon: ADMIN_NAV_SUBSCRIPTIONS_ICON,
+        group: 'Gestion',
       },
     ],
   },

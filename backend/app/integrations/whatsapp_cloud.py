@@ -7,9 +7,11 @@ journaliser le jeton ni le contenu du message.
 
 from __future__ import annotations
 
+import asyncio
 import hashlib
 import hmac
 import logging
+from collections.abc import Awaitable, Callable
 from urllib.parse import urlparse
 
 import httpx
@@ -20,7 +22,42 @@ logger = logging.getLogger(__name__)
 
 
 class WhatsAppCloudError(RuntimeError):
-    pass
+    def __init__(
+        self,
+        message: str,
+        *,
+        status_code: int | None = None,
+        meta_code: int | None = None,
+    ) -> None:
+        super().__init__(message)
+        self.status_code = status_code
+        self.meta_code = meta_code
+
+
+# 429 et 5xx sont les seuls statuts rejoués. Les autres 4xx sont définitifs.
+_RETRYABLE_STATUS_CODES = frozenset({429, 500, 502, 503, 504})
+# Une erreur de connexion prouve qu'aucune requête n'a été acceptée. Un
+# ReadTimeout, lui, peut survenir après l'envoi : le rejouer créerait un doublon.
+_SAFE_NETWORK_RETRIES = (httpx.ConnectError, httpx.ConnectTimeout, httpx.PoolTimeout)
+
+_AUDIO_MIME_TYPES = frozenset(
+    {
+        "audio/aac",
+        "audio/amr",
+        "audio/m4a",
+        "audio/mp4",
+        "audio/mpeg",
+        "audio/ogg",
+        "audio/opus",
+        "audio/wav",
+        "audio/webm",
+        "audio/x-m4a",
+    }
+)
+
+
+def _normalize_mime(value: str | None) -> str:
+    return (value or "").split(";", 1)[0].strip().lower()
 
 
 def _meta_error_code(response: httpx.Response) -> int | None:
@@ -143,6 +180,10 @@ class WhatsAppCloudProvider(MessagingProvider):
         api_version: str = "v26.0",
         base_url: str = "https://graph.facebook.com",
         timeout_seconds: float = 15.0,
+        max_attempts: int = 3,
+        retry_backoff_seconds: float = 0.5,
+        retry_max_backoff_seconds: float = 4.0,
+        sleep: Callable[[float], Awaitable[None]] | None = None,
         transport: httpx.AsyncBaseTransport | None = None,
     ) -> None:
         if not access_token or not phone_number_id:
@@ -152,26 +193,77 @@ class WhatsAppCloudProvider(MessagingProvider):
         self.api_version = api_version.strip("/")
         self.base_url = base_url.rstrip("/")
         self.timeout_seconds = timeout_seconds
+        # Plafond volontaire : un webhook ne doit jamais attendre indéfiniment.
+        self.max_attempts = max(1, min(int(max_attempts), 5))
+        self.retry_backoff_seconds = max(0.0, float(retry_backoff_seconds))
+        self.retry_max_backoff_seconds = max(0.0, float(retry_max_backoff_seconds))
+        self._sleep = sleep or asyncio.sleep
         self._transport = transport
 
     def _client(self) -> httpx.AsyncClient:
         return httpx.AsyncClient(timeout=self.timeout_seconds, transport=self._transport)
 
+    def _retry_delay(self, attempt: int, response: httpx.Response | None = None) -> float:
+        delay = self.retry_backoff_seconds * (2 ** max(0, attempt - 1))
+        if response is not None:
+            retry_after = response.headers.get("retry-after")
+            if retry_after:
+                try:
+                    delay = max(delay, float(retry_after))
+                except ValueError:
+                    pass
+        return min(max(0.0, delay), self.retry_max_backoff_seconds)
+
+    async def _request_with_retries(
+        self,
+        client: httpx.AsyncClient,
+        method: str,
+        url: str,
+        **kwargs,
+    ) -> httpx.Response:
+        """Requête Graph avec retries contrôlés, sans doublon volontaire."""
+        last_error: Exception | None = None
+        for attempt in range(1, self.max_attempts + 1):
+            try:
+                response = await client.request(method, url, **kwargs)
+            except _SAFE_NETWORK_RETRIES as exc:
+                last_error = exc
+                if attempt >= self.max_attempts:
+                    break
+                await self._sleep(self._retry_delay(attempt))
+                continue
+            except httpx.HTTPError as exc:
+                # ReadTimeout / WriteError / RemoteProtocolError : le message a
+                # peut-être été accepté, on ne le rejoue pas.
+                raise WhatsAppCloudError("WhatsApp request failed (network).") from exc
+            if (
+                response.status_code in _RETRYABLE_STATUS_CODES
+                and attempt < self.max_attempts
+            ):
+                await self._sleep(self._retry_delay(attempt, response))
+                continue
+            return response
+        raise WhatsAppCloudError(
+            f"WhatsApp request failed after {self.max_attempts} attempts (network)."
+        ) from last_error
+
     async def _post_message(self, payload: dict) -> dict:
         url = f"{self.base_url}/{self.api_version}/{self.phone_number_id}/messages"
-        try:
-            async with self._client() as client:
-                response = await client.post(
-                    url,
-                    json=payload,
-                    headers={"Authorization": f"Bearer {self.access_token}"},
-                )
-        except httpx.HTTPError as exc:
-            raise WhatsAppCloudError("WhatsApp send failed (network).") from exc
+        async with self._client() as client:
+            response = await self._request_with_retries(
+                client,
+                "POST",
+                url,
+                json=payload,
+                headers={"Authorization": f"Bearer {self.access_token}"},
+            )
         if response.status_code >= 400:
+            meta_code = _meta_error_code(response)
             raise WhatsAppCloudError(
                 f"WhatsApp send failed ({response.status_code}, "
-                f"Meta code {_meta_error_code(response)})."
+                f"Meta code {meta_code}).",
+                status_code=response.status_code,
+                meta_code=meta_code,
             )
         try:
             data = response.json()
@@ -190,6 +282,109 @@ class WhatsAppCloudProvider(MessagingProvider):
             "to": to,
             "type": "text",
             "text": {"preview_url": False, "body": body[:4096]},
+        }
+        return await self._post_message(payload)
+
+    async def upload_media(
+        self,
+        *,
+        filename: str,
+        content: bytes,
+        mime_type: str,
+        max_bytes: int | None = None,
+    ) -> str:
+        """Téléverse un média audio et retourne son identifiant Meta.
+
+        La taille et le type sont validés avant tout appel réseau. Le fichier
+        n'est jamais journalisé.
+        """
+        if not content:
+            raise WhatsAppCloudError("WhatsApp media upload is empty.")
+        if max_bytes is not None and len(content) > max_bytes:
+            raise WhatsAppCloudError("WhatsApp media too large.")
+        normalized_mime = _normalize_mime(mime_type)
+        if normalized_mime not in _AUDIO_MIME_TYPES:
+            raise WhatsAppCloudError("WhatsApp audio MIME type is not supported.")
+
+        url = f"{self.base_url}/{self.api_version}/{self.phone_number_id}/media"
+        data = {"messaging_product": "whatsapp", "type": normalized_mime}
+        files = {"file": (filename or "audio", content, mime_type)}
+        async with self._client() as client:
+            response = await self._request_with_retries(
+                client,
+                "POST",
+                url,
+                data=data,
+                files=files,
+                headers={"Authorization": f"Bearer {self.access_token}"},
+            )
+        if response.status_code >= 400:
+            raise WhatsAppCloudError(
+                f"WhatsApp media upload failed ({response.status_code}).",
+                status_code=response.status_code,
+                meta_code=_meta_error_code(response),
+            )
+        try:
+            body = response.json()
+        except ValueError as exc:
+            raise WhatsAppCloudError("WhatsApp media upload response is invalid.") from exc
+        media_id = body.get("id") if isinstance(body, dict) else None
+        if not media_id:
+            raise WhatsAppCloudError("WhatsApp media upload returned no id.")
+        return str(media_id)
+
+    async def send_audio(
+        self,
+        to: str,
+        *,
+        media_id: str | None = None,
+        link: str | None = None,
+        voice: bool = False,
+        metadata: dict | None = None,
+    ) -> dict:
+        """Envoie un audio déjà téléversé (``media_id``) ou une URL HTTPS."""
+        if bool(media_id) == bool(link):
+            raise ValueError("Provide exactly one of media_id or link.")
+        if link:
+            parsed = urlparse(link)
+            if parsed.scheme != "https" or not parsed.netloc:
+                raise ValueError("WhatsApp audio link must be HTTPS.")
+        audio: dict = {"id": media_id} if media_id else {"link": link}
+        if voice:
+            audio["voice"] = True
+        payload = {
+            "messaging_product": "whatsapp",
+            "recipient_type": "individual",
+            "to": to,
+            "type": "audio",
+            "audio": audio,
+        }
+        return await self._post_message(payload)
+
+    async def send_template(
+        self,
+        to: str,
+        *,
+        name: str,
+        language_code: str = "fr",
+        components: list[dict] | None = None,
+        metadata: dict | None = None,
+    ) -> dict:
+        """Envoi hors fenêtre 24 h : template préalablement approuvé par Meta."""
+        if not (name or "").strip():
+            raise ValueError("A WhatsApp template name is required.")
+        template: dict = {
+            "name": name.strip(),
+            "language": {"code": (language_code or "fr").strip()},
+        }
+        if components:
+            template["components"] = components
+        payload = {
+            "messaging_product": "whatsapp",
+            "recipient_type": "individual",
+            "to": to,
+            "type": "template",
+            "template": template,
         }
         return await self._post_message(payload)
 
@@ -255,7 +450,9 @@ class WhatsAppCloudProvider(MessagingProvider):
         meta_url = f"{self.base_url}/{self.api_version}/{media_id}"
         try:
             async with self._client() as client:
-                meta_resp = await client.get(meta_url, headers=headers)
+                meta_resp = await self._request_with_retries(
+                    client, "GET", meta_url, headers=headers
+                )
                 if meta_resp.status_code >= 400:
                     raise WhatsAppCloudError(
                         f"WhatsApp media metadata failed ({meta_resp.status_code})."

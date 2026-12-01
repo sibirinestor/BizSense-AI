@@ -3,15 +3,28 @@ from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
+from sqlalchemy import text
 
 # Configure isolated SQLite DB before importing app modules that build engines.
 # BIZ_TEST_DB_PATH permet des exécutions concurrentes sans verrou partagé.
 TEST_DB_PATH = Path(
     os.environ.get("BIZ_TEST_DB_PATH", str(Path(__file__).resolve().parent / "test_bizsense.db"))
 )
-if TEST_DB_PATH.exists():
-    TEST_DB_PATH.unlink()
-os.environ["DATABASE_URL"] = f"sqlite:///{TEST_DB_PATH}"
+# Par défaut, la suite utilise SQLite pour rester rapide et isolée. Le job CI
+# PostgreSQL active explicitement ``BIZ_TEST_USE_POSTGRES=1`` pour faire tourner
+# les tests qui exigent de vraies transactions concurrentes.
+_USE_POSTGRES = os.environ.get("BIZ_TEST_USE_POSTGRES") == "1"
+if _USE_POSTGRES:
+    _postgres_url = os.environ.get("BIZSENSE_TEST_POSTGRES_URL")
+    if not _postgres_url:
+        raise RuntimeError(
+            "BIZ_TEST_USE_POSTGRES=1 requires BIZSENSE_TEST_POSTGRES_URL"
+        )
+    os.environ["DATABASE_URL"] = _postgres_url
+else:
+    if TEST_DB_PATH.exists():
+        TEST_DB_PATH.unlink()
+    os.environ["DATABASE_URL"] = f"sqlite:///{TEST_DB_PATH}"
 os.environ["WHATSAPP_PROVIDER"] = "simulated"
 # Identifiant factice pour les tests de supervision ; aucun appel réseau.
 os.environ["WHATSAPP_PHONE_NUMBER_ID"] = "1234567890"
@@ -37,12 +50,46 @@ from app.api.routes.auth import (  # noqa: E402
 from app.api.routes.onboarding import access_exchange_limiter  # noqa: E402
 from app.db.session import Base, SessionLocal, engine  # noqa: E402
 from app.main import app  # noqa: E402
+from app.services.schema_compat import expected_revision, reset_log_state  # noqa: E402
+
+
+def _stamp_schema_head() -> None:
+    """Aligne la base de test sur la tête Alembic du code.
+
+    ``create_all`` ne crée pas ``alembic_version``. Sans ce tampon, le contrôle
+    de compatibilité de ``/health/ready`` verrait une base non migrée et ferait
+    échouer tous les tests qui interrogent la readiness.
+
+    La table survit à ``drop_all`` (elle n'est pas dans les métadonnées) : on la
+    crée au besoin au lieu de la recréer à chaque test, et on ne la remplit que
+    si le test précédent a laissé une autre révision. Chaque test repart ainsi
+    d'un état connu, sans coût de DDL systématique.
+    """
+    head = expected_revision()
+    with engine.begin() as connection:
+        connection.exec_driver_sql(
+            "CREATE TABLE IF NOT EXISTS alembic_version ("
+            "version_num VARCHAR(128) NOT NULL PRIMARY KEY)"
+        )
+        current = connection.execute(text("SELECT version_num FROM alembic_version")).scalar()
+        if current == head:
+            return
+        connection.execute(text("DELETE FROM alembic_version"))
+        if head:
+            connection.execute(
+                text("INSERT INTO alembic_version (version_num) VALUES (:revision)"),
+                {"revision": head},
+            )
 
 
 @pytest.fixture(autouse=True)
 def clean_database():
     Base.metadata.drop_all(bind=engine)
     Base.metadata.create_all(bind=engine)
+    _stamp_schema_head()
+    # L'état de journalisation du contrôle de schéma est global au module : le
+    # réinitialiser évite qu'un test hérite d'une transition déjà consommée.
+    reset_log_state()
     _simulated_provider.clear()
     login_rate_limiter.clear()
     registration_limiter.clear()

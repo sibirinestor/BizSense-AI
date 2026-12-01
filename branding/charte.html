@@ -1,0 +1,1571 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#0B3A30">
+  <title>BizSense AI — Charte graphique · Édition 1.1</title>
+  <link rel="icon" href="logos/favicon.svg" type="image/svg+xml">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700;800&family=Prompt:wght@500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="tokens.css">
+  <style>
+    /* ==============================================================
+       BizSense AI — Document de marque, édition 1.1
+       Grille A4 · 18 mm de marge · 297 mm de hauteur
+       ============================================================== */
+    @page { size: A4; margin: 0; }
+    * { box-sizing: border-box; }
+    html { scroll-behavior: smooth; }
+    body {
+      margin: 0;
+      background: #e7e4dd;
+      color: var(--bs-text);
+      font-family: var(--bs-font-ui);
+      font-size: 11.5px;
+      line-height: 1.55;
+      -webkit-font-smoothing: antialiased;
+    }
+    h1,h2,h3,h4,p,figure,blockquote { margin: 0; }
+    ul,ol { margin: 0; padding: 0; list-style: none; }
+    a { color: inherit; text-decoration: none; }
+    img,svg { display: block; max-width: 100%; }
+    :focus-visible { outline: 2px solid var(--bs-focus); outline-offset: 3px; }
+    code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 0.92em; }
+
+    .book { width: min(210mm, 100%); margin: 24px auto 48px; }
+    @media screen and (min-width: 1180px) { .book { zoom: 1.22; margin: 32px auto 64px; } }
+    .page {
+      position: relative;
+      width: 100%;
+      min-height: 297mm;
+      padding: 19mm 18mm 17mm;
+      margin-bottom: 22px;
+      background: var(--bs-surface);
+      box-shadow: 0 12px 44px rgba(14, 42, 36, 0.14);
+      overflow: hidden;
+    }
+    .page--dark { background: var(--bs-forest-900); color: var(--bs-on-dark); }
+    .page--ivory { background: var(--bs-bg); }
+    .page__head {
+      display: flex; justify-content: space-between; gap: 16px;
+      font-size: 8px; font-weight: 700; letter-spacing: 0.16em;
+      text-transform: uppercase; color: var(--bs-text-muted);
+      border-bottom: 1px solid var(--bs-line); padding-bottom: 8px; margin-bottom: 26px;
+    }
+    .page--dark .page__head { color: var(--bs-on-dark-muted); border-color: rgba(255,255,255,.18); }
+    .page__head strong { color: var(--bs-forest-700); }
+    .page--dark .page__head strong { color: var(--bs-highlight); }
+    .page__foot {
+      position: absolute; left: 18mm; bottom: 11mm; right: 18mm;
+      display: flex; justify-content: space-between;
+      font-size: 8px; letter-spacing: 0.08em; color: var(--bs-text-muted);
+    }
+    .page--dark .page__foot { color: rgba(255,255,255,.72); }
+    .folio { font-family: var(--bs-font-display); font-weight: 600; }
+
+    .sec-head { display: flex; align-items: baseline; gap: 12px; margin-bottom: 6px; }
+    .sec-no { font-family: var(--bs-font-display); font-size: 11px; font-weight: 700; color: var(--bs-forest-600); letter-spacing: .08em; }
+    .sec-head h2 { font-family: var(--bs-font-display); font-size: 38px; line-height: 1.1; font-weight: 600; letter-spacing: -0.03em; }
+    .sec-sub { color: var(--bs-text-muted); font-size: 10px; max-width: 64ch; margin-bottom: 22px; }
+    .label { font-size: 9.5px; font-weight: 800; letter-spacing: 0.14em; text-transform: uppercase; color: var(--bs-text-muted); }
+    .label--light { color: var(--bs-forest-300); }
+    .fig { font-size: 9.5px; letter-spacing: .06em; color: var(--bs-text-muted); margin-top: 7px; }
+    .rule { height: 1px; background: var(--bs-line); margin: 18px 0; }
+    .grid { display: grid; gap: 14px; }
+    .g2 { grid-template-columns: repeat(2, minmax(0,1fr)); }
+    .g3 { grid-template-columns: repeat(3, minmax(0,1fr)); }
+    .g4 { grid-template-columns: repeat(4, minmax(0,1fr)); }
+    .grid > * { min-width: 0; }
+    .panel { background: var(--bs-ivory-100); border-radius: 12px; padding: 16px; }
+    .panel--forest { background: var(--bs-forest-050); }
+    .panel--line { border: 1px solid var(--bs-line); background: transparent; }
+    .panel h3 { font-family: var(--bs-font-display); font-size: 14px; font-weight: 600; margin-bottom: 8px; }
+    .muted { color: var(--bs-text-muted); }
+    .tiny { font-size: 10px; }
+    .num { font-variant-numeric: tabular-nums; letter-spacing: -0.02em; font-weight: 700; }
+    .tag { display: inline-block; padding: 3px 9px; border-radius: 999px; background: var(--bs-forest-100); color: var(--bs-forest-800); font-size: 8px; font-weight: 800; letter-spacing: .06em; text-transform: uppercase; }
+    .tag--lime { background: var(--bs-lime-400); color: var(--bs-forest-900); }
+    .callout { border-left: 3px solid var(--bs-lime-400); background: var(--bs-forest-900); color: var(--bs-on-dark); border-radius: 0 10px 10px 0; padding: 12px 14px; font-size: 10px; }
+    .callout b { color: var(--bs-highlight); }
+
+    /* ---------- Double page photo ---------- */
+    .page--split { padding: 0; display: grid; grid-template-columns: 52% 48%; background: var(--bs-forest-900); color: var(--bs-on-dark); }
+    .split__photo { height: 100%; overflow: hidden; }
+    .split__photo img { width: 100%; height: 100%; object-fit: cover; object-position: 68% center; }
+    .split__text { padding: 24mm 13mm 17mm; display: grid; grid-template-rows: auto 1fr auto; align-items: center; gap: 20px; }
+    .split__text .claim { font-family: var(--bs-font-display); font-size: 48px; line-height: 1.02; letter-spacing: -0.045em; font-weight: 600; }
+    .split__text p.body { font-size: 13px; line-height: 1.6; color: rgba(255,255,255,.82); max-width: 34ch; }
+    .split__text .fig { color: rgba(255,255,255,.72); }
+    .page--split .page__foot { left: auto; right: 13mm; color: rgba(255,255,255,.72); }
+
+    /* ---------- Couverture ---------- */
+    .cover { padding-top: 24mm; }
+    .cover__deco {
+      position: absolute; right: -12mm; bottom: -46mm;
+      font-family: var(--bs-font-display); font-size: 260px; font-weight: 700;
+      letter-spacing: -0.09em; line-height: 1; color: rgba(217,246,94,.06); pointer-events: none;
+    }
+    .cover__logo { width: 220px; margin-bottom: 60px; }
+    .cover h1 { font-family: var(--bs-font-display); font-size: 76px; line-height: 1; font-weight: 600; letter-spacing: -0.05em; }
+    .cover__edition { margin-top: 12px; font-size: 13px; color: var(--bs-on-dark-muted); }
+    .cover__claim { margin-top: 40px; max-width: 42ch; font-size: 16px; line-height: 1.5; color: var(--bs-on-dark); }
+    .cover__bar { width: 54px; height: 4px; background: var(--bs-highlight); margin-top: 24px; }
+    .cover__meta { position: absolute; left: 18mm; right: 18mm; bottom: 24mm; display: grid; grid-template-columns: repeat(4,1fr); gap: 14px; border-top: 1px solid rgba(255,255,255,.2); padding-top: 14px; }
+    .cover__meta div span { display: block; font-size: 9px; letter-spacing: .12em; text-transform: uppercase; color: rgba(255,255,255,.72); }
+    .cover__meta div strong { display: block; margin-top: 4px; font-size: 10px; font-weight: 600; color: var(--bs-on-dark); }
+
+    /* ---------- Sommaire ---------- */
+    .toc { display: grid; grid-template-columns: 1fr 1fr; gap: 0 26px; margin-top: 14px; }
+    .toc li { display: flex; align-items: baseline; gap: 8px; padding: 7px 0; border-bottom: 1px solid var(--bs-line); font-size: 9.5px; }
+    .toc li b { font-family: var(--bs-font-display); font-size: 9px; color: var(--bs-forest-600); width: 18px; flex: none; }
+    .toc li span { margin-left: auto; color: var(--bs-text-muted); font-size: 9px; }
+    .facts { display: grid; gap: 8px; margin-top: 6px; }
+    .fact { display: flex; gap: 10px; align-items: baseline; padding: 8px 10px; background: var(--bs-forest-050); border-radius: 8px; }
+    .fact b { font-family: var(--bs-font-display); font-size: 13px; color: var(--bs-forest-800); }
+    .fact span { font-size: 9px; color: var(--bs-text-2); }
+
+    /* ---------- Logo ---------- */
+    .stage { display: grid; place-items: center; min-height: 128px; background: var(--bs-ivory-100); border-radius: 12px; padding: 16px; }
+    .stage--dark { background: var(--bs-forest-900); }
+    .stage img { max-height: 76px; width: auto; }
+    .stage--tall img { max-height: 160px; }
+    .stage--small img { height: 16px; }
+    .stage--small span { font-size: 8px; color: var(--bs-text-muted); margin-top: 6px; }
+    .construction { display: grid; grid-template-columns: 190px 1fr; gap: 20px; align-items: center; }
+    .construction svg { width: 190px; height: 190px; }
+    .measure { display: grid; grid-template-columns: 1fr auto; gap: 4px 10px; font-size: 10px; padding: 5px 0; border-bottom: 1px solid var(--bs-line); }
+    .measure b { font-family: var(--bs-font-display); color: var(--bs-forest-800); font-size: 9px; }
+    .clearspace { position: relative; display: grid; place-items: center; padding: 44px 40px; background: var(--bs-ivory-100); border-radius: 12px; }
+    .clearspace::before { content:''; position:absolute; inset: 22px 20px; border: 1px dashed var(--bs-forest-300); border-radius: 8px; }
+    .clearspace img { position: relative; height: 52px; }
+    .clearspace span { position: absolute; top: 6px; right: 8px; font-size: 8px; color: var(--bs-forest-600); }
+    .misuse { display: grid; place-items: center; gap: 8px; padding: 14px 10px; background: var(--bs-ivory-100); border-radius: 10px; text-align: center; min-height: 122px; }
+    .misuse img { height: 46px; }
+    .misuse p { font-size: 9.5px; color: var(--bs-danger-ink); }
+    .misuse--stretch img { transform: scaleY(1.6); }
+    .misuse--rotate img { transform: rotate(-10deg); }
+    .misuse--shadow img { filter: drop-shadow(3px 4px 3px rgba(0,0,0,.45)); }
+    .misuse--hue img { filter: hue-rotate(150deg) saturate(2); }
+    .misuse--lime { background: var(--bs-lime-400); }
+    .misuse--text b { font-family: Georgia, serif; font-weight: 400; font-size: 34px; color: var(--bs-forest-900); }
+
+    /* ---------- Couleur ---------- */
+    .chip { height: 100px; border-radius: 10px; }
+    .swatch { border: 1px solid var(--bs-line); border-radius: 10px; overflow: hidden; background: var(--bs-surface); }
+    .swatch .body { padding: 10px 12px; }
+    .swatch b { display: block; font-size: 10px; }
+    .swatch .vals { font-size: 8px; color: var(--bs-text-muted); margin-top: 3px; font-variant-numeric: tabular-nums; }
+    .swatch .use { font-size: 8.5px; color: var(--bs-text-2); margin-top: 6px; }
+    .scale { display: flex; border-radius: 8px; overflow: hidden; }
+    .scale > div { flex: 1; min-width: 0; min-height: 48px; padding: 6px; display: flex; align-items: flex-end; font-size: 8px; }
+    .tone-row { display: grid; grid-template-columns: 90px 1fr; gap: 10px; align-items: center; margin-bottom: 8px; }
+    .tone-row > span { font-size: 9px; color: var(--bs-text-2); }
+    table.spec { width: 100%; border-collapse: collapse; font-size: 10.5px; }
+    table.spec th { text-align: left; font-size: 8px; letter-spacing: .1em; text-transform: uppercase; color: var(--bs-text-muted); padding: 0 8px 7px 0; border-bottom: 1px solid var(--bs-line); }
+    table.spec td { padding: 7px 8px 7px 0; border-bottom: 1px solid var(--bs-line-soft); }
+    table.spec td:last-child { text-align: right; }
+    table.spec--left td:last-child { text-align: left; }
+    table.spec--tight td, table.spec--tight th { padding-top: 5px; padding-bottom: 5px; }
+    .pass { color: var(--bs-success-ink); font-weight: 800; }
+    .fail { color: var(--bs-danger-ink); font-weight: 800; }
+
+    /* ---------- Typographie ---------- */
+    .specimen { font-family: var(--bs-font-display); font-size: 120px; line-height: .95; letter-spacing: -0.06em; color: var(--bs-forest-900); }
+    .specimen--ui { font-family: var(--bs-font-ui); }
+    .weight-row { display: flex; align-items: baseline; gap: 10px; padding: 6px 0; border-bottom: 1px solid var(--bs-line); }
+    .weight-row span { font-size: 8px; color: var(--bs-text-muted); width: 78px; }
+    .glyphs { font-size: 15px; line-height: 1.8; letter-spacing: .02em; word-break: break-word; }
+    .type-line { display: grid; grid-template-columns: 128px 1fr; gap: 12px; align-items: baseline; padding: 8px 0; border-bottom: 1px solid var(--bs-line); }
+    .type-line > span { font-size: 9px; color: var(--bs-text-muted); }
+    .type-line > div { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+    .numbers { display: flex; gap: 18px; flex-wrap: wrap; margin-top: 12px; }
+    .numbers div span { display: block; font-size: 8px; letter-spacing: .1em; text-transform: uppercase; color: var(--bs-text-muted); }
+    .numbers div b { display: block; font-family: var(--bs-font-ui); font-size: 24px; font-weight: 700; font-variant-numeric: tabular-nums; letter-spacing: -0.03em; color: var(--bs-forest-900); }
+
+    /* ---------- Icônes et formes ---------- */
+    .icons { display: grid; grid-template-columns: repeat(6, 1fr); gap: 8px; }
+    .icon-cell { display: grid; place-items: center; gap: 6px; padding: 12px 4px; background: var(--bs-ivory-100); border-radius: 8px; color: var(--bs-forest-800); }
+    .icon-cell span { font-size: 9px; color: var(--bs-text-muted); text-align: center; }
+    .radii { display: flex; gap: 10px; flex-wrap: wrap; }
+    .radius { width: 62px; height: 62px; background: var(--bs-forest-100); display: grid; place-items: end center; padding-bottom: 5px; font-size: 8px; color: var(--bs-forest-800); }
+    .spacebar { display: flex; align-items: flex-end; gap: 5px; }
+    .spacebar div { width: 26px; background: var(--bs-forest-300); display: grid; place-items: end center; font-size: 7px; padding-bottom: 2px; }
+    .shadow { background: var(--bs-surface); border-radius: 10px; padding: 12px; font-size: 9px; }
+
+    /* ---------- Composants ---------- */
+    /* Base : réinitialisation explicite du style natif des <button>. */
+    .btn {
+      display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+      height: 34px; padding: 0 14px; border: 0; border-radius: 999px;
+      font: inherit; font-size: 9.5px; font-weight: 700; line-height: 1;
+      white-space: nowrap; text-align: center; cursor: pointer;
+      transition: background var(--bs-duration-fast) var(--bs-ease),
+                  transform var(--bs-duration-fast) var(--bs-ease);
+    }
+    .btn--primary { background: var(--bs-action); color: var(--bs-on-dark); }
+    .btn--hover { background: var(--bs-forest-800); color: var(--bs-on-dark); }
+    .btn--active { background: var(--bs-forest-950); color: var(--bs-on-dark); transform: scale(.97); }
+    .btn--soft { background: var(--bs-forest-100); color: var(--bs-forest-900); }
+    .btn--ghost { background: transparent; box-shadow: inset 0 0 0 1px var(--bs-line-strong); color: var(--bs-forest-900); }
+    .btn--lime { background: var(--bs-lime-400); color: var(--bs-forest-900); }
+    .btn--disabled { background: var(--state-disabled-bg); color: var(--state-disabled-text); cursor: not-allowed; }
+    .btn--error { background: var(--bs-danger-bg); color: var(--bs-danger-ink); }
+    .btn--focus { background: var(--bs-action); color: var(--bs-on-dark); box-shadow: var(--bs-focus-ring); }
+    .btn--wide { min-width: 92px; }
+    .btn--caption { display: block; font-size: 8px; font-weight: 600; letter-spacing: .04em; color: var(--bs-text-muted); margin-top: 6px; }
+    .input { width: 100%; height: 36px; border: 1px solid transparent; border-radius: 8px; background: var(--bs-ivory-100); padding: 0 11px; font: inherit; font-size: 10px; color: var(--bs-text); }
+    .input--focus { border-color: var(--bs-focus); background: var(--bs-surface); }
+    .input--error { border-color: var(--bs-danger-ink); background: #fffaf4; }
+    .badge { display: inline-flex; padding: 3px 9px; border-radius: 999px; font-size: 9.5px; font-weight: 800; }
+    .mini-card { background: var(--bs-surface); border-radius: 12px; padding: 14px; box-shadow: var(--bs-shadow-card); }
+    .mini-card--dark { background: var(--bs-forest-900); color: var(--bs-on-dark); box-shadow: none; }
+    .mini-card b.big { display: block; font-family: var(--bs-font-ui); font-size: 23px; font-weight: 700; font-variant-numeric: tabular-nums; letter-spacing: -.03em; margin-top: 4px; }
+    .mini-table { width: 100%; border-collapse: collapse; font-size: 10px; }
+    .mini-table th { font-size: 8.5px; letter-spacing: .08em; text-transform: uppercase; color: var(--bs-text-muted); text-align: left; padding: 0 6px 6px 0; }
+    .mini-table td { padding: 8px 6px 8px 0; border-top: 1px solid var(--bs-line); }
+    .mini-table td:last-child { text-align: right; font-weight: 700; font-variant-numeric: tabular-nums; }
+    .seg { display: inline-flex; gap: 4px; background: var(--bs-ivory-100); border-radius: 999px; padding: 3px; }
+    .seg span { padding: 7px 14px; border-radius: 999px; font-size: 9px; font-weight: 600; color: var(--bs-ink-700); }
+    .seg span.on { background: var(--bs-forest-900); color: var(--bs-on-dark); font-weight: 700; }
+    .switch { width: 34px; height: 19px; border-radius: 999px; background: var(--bs-forest-600); position: relative; }
+    .switch::after { content:''; position:absolute; width:13px; height:13px; border-radius:50%; background:#fff; top:3px; right:3px; }
+    .toast { display: flex; align-items: center; gap: 8px; background: var(--bs-forest-900); color: #fff; border-radius: 10px; padding: 10px 12px; font-size: 9px; }
+    .toast i { width: 7px; height: 7px; border-radius: 50%; background: var(--bs-lime-400); }
+    .modal-demo { border: 1px solid var(--bs-line); border-radius: 12px; padding: 14px; background: var(--bs-surface); }
+    .modal-demo b { font-family: var(--bs-font-display); font-size: 14px; }
+    .empty-demo { border: 1px dashed var(--bs-line-strong); border-radius: 12px; padding: 20px; text-align: center; color: var(--bs-text-muted); font-size: 9px; }
+
+    /* ---------- Grille et mise en page ---------- */
+    .grid-viz { background: var(--bs-forest-050); border-radius: 12px; padding: 14px 16px; }
+    .grid-viz__cols { display: grid; grid-template-columns: repeat(12, minmax(0,1fr)); gap: 6px; }
+    .grid-viz__cols--mobile { grid-template-columns: repeat(4, minmax(0,1fr)); gap: 10px; }
+    .grid-viz__cols div { height: 44px; border-radius: 6px; background: var(--bs-forest-200); display: grid; place-items: center; font-family: var(--bs-font-display); font-size: 9px; font-weight: 600; color: var(--bs-forest-900); }
+    .grid-viz__cols--mobile div { height: 58px; }
+    .grid-viz__cols div.span { background: var(--bs-forest-500); color: #fff; grid-column: span 4; }
+    .grid-viz__meta { display: flex; justify-content: space-between; gap: 10px; margin-top: 10px; font-size: 8.5px; color: var(--bs-text-muted); }
+    .guide-split { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+    .guide-split > div { padding: 12px 14px; border-radius: 10px; }
+    .guide-split .good { background: var(--bs-forest-050); }
+    .guide-split .bad { background: var(--bs-warning-bg); }
+    .guide-split b { display: block; font-size: 9.5px; margin-bottom: 7px; }
+    .guide-split .good b { color: var(--bs-forest-800); }
+    .guide-split .bad b { color: var(--bs-warning-ink); }
+    .guide-split li { font-size: 9px; margin-bottom: 5px; padding-left: 11px; position: relative; }
+    .guide-split li::before { content: '—'; position: absolute; left: 0; }
+
+    /* ---------- WhatsApp ---------- */
+    .wa { background: #e5ddd5; border-radius: 14px; padding: 14px; }
+    .bubble { background: #fff; border-radius: 9px 9px 9px 2px; padding: 8px 10px; font-size: 9px; max-width: 84%; margin-bottom: 7px; }
+    .bubble--out { background: #0f4a3d; color: #fff; border-radius: 9px 9px 2px 9px; margin-left: auto; }
+    .bubble small { display: block; text-align: right; opacity: .6; font-size: 7px; }
+    .wa-step { display: grid; grid-template-columns: 22px 1fr; gap: 10px; padding: 8px 0; border-bottom: 1px solid var(--bs-line); }
+    .wa-step b { width: 21px; height: 21px; border-radius: 50%; background: var(--bs-forest-900); color: #fff; display: grid; place-items: center; font-family: var(--bs-font-display); font-size: 9px; }
+    .wa-step p { font-size: 9.5px; }
+    .emoji-row { display: flex; gap: 8px; flex-wrap: wrap; }
+    .emoji-row span { background: var(--bs-forest-050); border-radius: 8px; padding: 6px 9px; font-size: 9px; }
+    .tpl { background: #fff; border: 1px solid var(--bs-line); border-radius: 10px; padding: 12px; }
+    .tpl__head { font-size: 8px; font-weight: 800; letter-spacing: .1em; text-transform: uppercase; color: var(--bs-forest-600); }
+    .tpl__body { margin-top: 7px; font-size: 9px; line-height: 1.6; white-space: pre-line; }
+    .edge-card { padding: 10px 12px; border-radius: 10px; background: var(--bs-ivory-100); border-left: 3px solid var(--bs-warning-ink); }
+    .edge-card b { font-size: 10px; display: block; }
+    .edge-card p { font-size: 9.7px; line-height: 1.5; margin-top: 5px; color: var(--bs-text-2); }
+
+    /* ---------- Photo et illustration ---------- */
+    .photo-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
+    .photo-card img { width: 100%; height: 96px; object-fit: cover; border-radius: 8px; }
+    .photo-card p { font-size: 8.5px; color: var(--bs-text-muted); margin-top: 6px; }
+    .il-strip { display: flex; gap: 12px; align-items: center; }
+    .il-strip svg { width: 26px; height: 26px; flex: none; }
+
+    /* ---------- Jetons et accessibilité ---------- */
+    .code { background: var(--bs-forest-950); color: var(--bs-lime-400); border-radius: 10px; padding: 14px 16px; font-size: 8.5px; line-height: 1.75; white-space: pre; overflow: hidden; }
+    .code em { color: var(--bs-forest-300); font-style: normal; }
+    .code b { color: var(--bs-ivory-050); font-weight: 400; }
+    .touch { display: flex; align-items: center; gap: 14px; }
+    .touch__box { width: 44px; height: 44px; border: 1px dashed var(--bs-forest-600); border-radius: 8px; background: var(--bs-forest-050); display: grid; place-items: center; flex: none; }
+    .state-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+    .state-cell { padding: 11px 8px; border: 1px solid var(--bs-line); border-radius: 10px; text-align: center; }
+    .state-cell span { display: block; font-size: 8px; color: var(--bs-text-muted); margin-top: 9px; }
+    .spinner { width: 13px; height: 13px; border: 2px solid rgba(255,255,255,.35); border-top-color: #fff; border-radius: 50%; animation: spin .7s linear infinite; margin: 0 auto; }
+    @keyframes spin { to { transform: rotate(360deg); } }
+
+    /* ---------- Gouvernance et co-marquage ---------- */
+    .copy-rule { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; font-size: 9.5px; }
+    .copy-rule .ok, .copy-rule .no { padding: 10px 12px; border-radius: 8px; }
+    .copy-rule .ok { background: var(--bs-forest-050); }
+    .copy-rule .no { background: var(--bs-warning-bg); }
+    .copy-rule b { display: block; font-size: 8px; letter-spacing: .1em; text-transform: uppercase; margin-bottom: 6px; }
+    .copy-rule .ok b { color: var(--bs-forest-700); }
+    .copy-rule .no b { color: var(--bs-warning-ink); }
+    .co-brand { display: flex; align-items: center; gap: 14px; padding: 16px; border: 1px solid var(--bs-line); border-radius: 12px; background: #fff; }
+    .co-brand img { height: 30px; }
+    .co-brand .sep { width: 1px; height: 36px; background: var(--bs-line-strong); }
+    .co-brand .partner { font-family: var(--bs-font-display); font-size: 13px; color: var(--bs-ink-500); }
+    .checklist { display: grid; grid-template-columns: 1fr 1fr; gap: 5px 18px; }
+    .checklist li { display: flex; gap: 8px; align-items: baseline; font-size: 9px; padding: 4px 0; }
+    .checklist i { width: 12px; height: 12px; border: 1.5px solid var(--bs-forest-700); border-radius: 3px; flex: none; position: relative; }
+    .checklist i::after { content: '✓'; position: absolute; inset: -4px 0 0 1px; color: var(--bs-forest-700); font-size: 9px; font-style: normal; }
+
+    /* ---------- Voix ---------- */
+    .voice { border-left: 3px solid var(--bs-forest-300); padding: 4px 0 4px 12px; margin-bottom: 12px; }
+    .voice b { display: block; font-family: var(--bs-font-display); font-size: 11px; color: var(--bs-forest-800); }
+    .voice p { font-size: 10px; color: var(--bs-text-2); margin-top: 3px; }
+    .copy-row { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-bottom: 8px; font-size: 10px; }
+    .copy-row div { padding: 8px 10px; border-radius: 8px; }
+    .copy-row .before { background: #fbeed7; color: var(--bs-warning-ink); }
+    .copy-row .after { background: var(--bs-forest-050); color: var(--bs-forest-900); }
+    .file-row { display: flex; justify-content: space-between; gap: 8px; padding: 6px 0; border-bottom: 1px solid var(--bs-line); font-size: 10px; }
+    .file-row code { color: var(--bs-forest-800); }
+
+    /* ---------- Applications ---------- */
+    .dash { background: var(--bs-ivory-100); border-radius: 14px; padding: 14px; }
+    .dash__top { display: flex; align-items: center; justify-content: space-between; margin-bottom: 12px; }
+    .dash__top img { height: 22px; }
+    .metric { flex: 1; background: var(--bs-surface); border-radius: 10px; padding: 12px; }
+    .metric b { display: block; font-family: var(--bs-font-display); font-size: 22px; font-weight: 600; margin-top: 3px; }
+    .metric span { display: block; font-size: 8px; color: var(--bs-text-muted); }
+    .metric .num { font-size: 17px; font-variant-numeric: tabular-nums; }
+    .card-business { height: 92px; border-radius: 8px; background: var(--bs-forest-900); color: #fff; padding: 14px 16px; display: flex; flex-direction: column; justify-content: space-between; }
+    .card-business img { height: 34px; }
+    .card-business span { font-size: 8px; color: rgba(255,255,255,.7); }
+    .letterhead { border: 1px solid var(--bs-line); padding: 16px; background: #fff; }
+    .letterhead__top { display: flex; justify-content: space-between; align-items: center; border-bottom: 2px solid var(--bs-forest-900); padding-bottom: 8px; }
+    .letterhead__top img { height: 26px; }
+    .letterhead p { font-size: 8.5px; color: var(--bs-text-2); margin-top: 10px; }
+    .social { aspect-ratio: 1/1; background: var(--bs-forest-900); color: #fff; border-radius: 10px; padding: 18px; display: flex; flex-direction: column; justify-content: space-between; }
+    .social b { font-family: var(--bs-font-display); font-size: 26px; line-height: 1.1; font-weight: 600; letter-spacing: -.03em; }
+    .social img { height: 26px; }
+
+    /* ==================================================================
+       ÉDITION 1.2 — DIRECTION ÉDITORIALE « CARNET DE MARQUE »
+       Surcouche de présentation : le fond, les couleurs et les jetons
+       restent ceux de tokens.css. Aucune règle ci-dessous ne modifie
+       la palette officielle ni le contenu rédactionnel.
+       ================================================================== */
+    body {
+      background: #ded9cd;
+      background-image: radial-gradient(120% 90% at 50% 0%, #efebe1 0%, #ded9cd 70%);
+    }
+    body::before {
+      content: '';
+      position: fixed;
+      inset: 0;
+      z-index: 50;
+      pointer-events: none;
+      opacity: 0.032;
+      mix-blend-mode: multiply;
+      background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='180'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.82' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)' opacity='.55'/%3E%3C/svg%3E");
+    }
+    .book { margin: 40px auto 76px; }
+    .page {
+      padding: 19mm 18mm 17mm;
+      border-radius: 2px;
+      box-shadow: 0 1px 1px rgba(14, 42, 36, 0.05), 0 26px 64px rgba(14, 42, 36, 0.13);
+    }
+    .page:not(.page--dark):not(.page--split):not(.cover)::before {
+      content: '';
+      position: absolute;
+      top: 0;
+      left: 18mm;
+      right: 18mm;
+      height: 3px;
+      background: linear-gradient(90deg, var(--bs-forest-900) 0 13%, var(--bs-lime-400) 13% 15%, transparent 15%);
+    }
+    .page__head {
+      padding-bottom: 10px;
+      margin-bottom: 26px;
+      letter-spacing: 0.19em;
+      font-size: 7.5px;
+    }
+    .page__head strong { color: var(--bs-forest-700); }
+    .page__foot {
+      bottom: 11mm;
+      padding-top: 8px;
+      border-top: 1px solid var(--bs-line);
+      letter-spacing: 0.11em;
+    }
+    .page--dark .page__foot,
+    .page--split .page__foot { border-color: rgba(255,255,255,.18); }
+
+    .sec-head { align-items: center; gap: 16px; margin-bottom: 10px; }
+    .sec-head::after {
+      content: '';
+      flex: 1;
+      height: 1px;
+      background: linear-gradient(90deg, var(--bs-line), transparent);
+    }
+    .sec-no {
+      font-size: 12px;
+      letter-spacing: 0.16em;
+      color: var(--bs-forest-700);
+      background: var(--bs-forest-050);
+      border: 1px solid var(--bs-forest-200);
+      border-radius: 999px;
+      padding: 4px 11px;
+    }
+    .sec-head h2 {
+      font-size: 46px;
+      line-height: 1;
+      font-weight: 600;
+      letter-spacing: -0.055em;
+    }
+    .sec-sub {
+      font-size: 11px;
+      line-height: 1.65;
+      color: var(--bs-text-2);
+      max-width: 62ch;
+      margin-bottom: 20px;
+    }
+    .label {
+      font-size: 9px;
+      font-weight: 800;
+      letter-spacing: 0.17em;
+      color: var(--bs-forest-700);
+    }
+    .label::before {
+      content: '';
+      display: inline-block;
+      width: 5px;
+      height: 5px;
+      margin-right: 7px;
+      vertical-align: 2px;
+      border-radius: 50%;
+      background: var(--bs-lime-400);
+    }
+    .label--light { color: var(--bs-forest-300); }
+    .fig {
+      font-size: 8.5px;
+      letter-spacing: 0.11em;
+      text-transform: uppercase;
+      color: var(--bs-ink-500);
+      margin-top: 7px;
+    }
+    .rule {
+      height: 1px;
+      margin: 18px 0;
+      background: linear-gradient(90deg, var(--bs-line), transparent);
+    }
+    .folio { font-size: 11px; letter-spacing: 0.04em; }
+
+    .panel, .panel--line {
+      position: relative;
+      border-radius: 16px;
+      padding: 16px;
+      border: 1px solid var(--bs-line);
+      background: linear-gradient(180deg, var(--bs-ivory-050), var(--bs-ivory-100));
+      box-shadow: inset 0 1px 0 rgba(255,255,255,.9), 0 1px 2px rgba(14,42,36,.03);
+    }
+    .panel::before {
+      content: '';
+      position: absolute;
+      inset: 5px;
+      border: 1px solid rgba(11,58,48,.055);
+      border-radius: 11px;
+      pointer-events: none;
+    }
+    .panel--forest { background: linear-gradient(180deg, var(--bs-forest-050), #e4eee9); }
+    .panel h3 { font-size: 15px; letter-spacing: -0.02em; }
+
+    .stage {
+      min-height: 128px;
+      border-radius: 14px;
+      border: 1px solid var(--bs-line);
+      background-color: var(--bs-ivory-100);
+      background-image: radial-gradient(var(--bs-forest-300) .6px, transparent .6px);
+      background-size: 14px 14px;
+      box-shadow: inset 0 1px 0 rgba(255,255,255,.75);
+    }
+    .stage--dark {
+      background-color: var(--bs-forest-900);
+      background-image: radial-gradient(rgba(217,246,94,.12) .6px, transparent .6px);
+      border-color: rgba(255,255,255,.09);
+    }
+    .clearspace {
+      border: 1px solid var(--bs-line);
+      border-radius: 16px;
+      background: var(--bs-ivory-100);
+    }
+    .clearspace::before { inset: 22px 20px; border-radius: 10px; }
+
+    table.spec { border-collapse: separate; border-spacing: 0; }
+    table.spec th {
+      font-size: 8px;
+      letter-spacing: 0.15em;
+      color: var(--bs-forest-700);
+      border-bottom: 1px solid var(--bs-forest-300);
+      padding: 0 10px 9px 0;
+    }
+    table.spec td {
+      padding: 7px 10px 7px 0;
+      border-bottom: 1px solid var(--bs-line-soft);
+      font-variant-numeric: tabular-nums;
+    }
+    table.spec tbody tr:hover td { background: rgba(217,246,94,.10); }
+    .swatch {
+      border-radius: 14px;
+      box-shadow: inset 0 1px 0 #fff, 0 1px 2px rgba(14,42,36,.05);
+    }
+    .chip { border-radius: 10px 10px 0 0; height: 96px; }
+    .specimen { font-size: 120px; line-height: .9; letter-spacing: -.07em; }
+
+    .cover { padding-top: 27mm; }
+    .cover__logo { width: 240px; margin-bottom: 68px; }
+    .cover h1 { font-size: 84px; line-height: .94; letter-spacing: -.06em; }
+    .cover__claim { font-size: 17px; line-height: 1.55; max-width: 44ch; }
+    .cover__bar { width: 64px; height: 5px; border-radius: 999px; }
+    .cover__deco {
+      right: -14mm;
+      bottom: -46mm;
+      width: 300px;
+      height: 300px;
+      opacity: .06;
+      font-size: 0;
+      line-height: 0;
+    }
+    .cover__meta { border-top: 1px solid rgba(255,255,255,.22); padding-top: 16px; }
+    .split__text .claim { font-size: 56px; line-height: 1.02; letter-spacing: -.05em; }
+    .toc li { padding: 9px 0; font-size: 10px; }
+    .toc li b {
+      width: auto;
+      padding: 2px 7px;
+      border-radius: 6px;
+      background: var(--bs-forest-050);
+      color: var(--bs-forest-700);
+    }
+
+    /* Révélations éditoriales — écran uniquement */
+    .reveal {
+      opacity: 0;
+      transform: translateY(14px);
+      transition: opacity .8s cubic-bezier(.22,.61,.36,1), transform .8s cubic-bezier(.22,.61,.36,1);
+    }
+    .reveal.is-visible { opacity: 1; transform: none; }
+
+    @media (prefers-reduced-motion: reduce) {
+      .reveal { opacity: 1; transform: none; transition: none; }
+    }
+    @media print {
+      body { background: #fff; background-image: none; }
+      body::before { display: none; }
+      .page { border-radius: 0; box-shadow: none; }
+      .page::before { display: none; }
+      .reveal { opacity: 1 !important; transform: none !important; transition: none !important; }
+    }
+    @media (max-width: 640px) {
+      body::before { display: none; }
+      .sec-head { gap: 10px; }
+      .sec-head h2 { font-size: 34px; }
+      .cover h1 { font-size: 54px; }
+      .cover__deco { width: 180px; height: 180px; }
+      .panel::before { display: none; }
+      .construction, .checklist { grid-template-columns: 1fr; }
+      body { background: var(--bs-surface); }
+      .book { width: 100%; margin: 0; }
+      .page { min-height: 0; padding: 24px 18px 40px; margin-bottom: 0; box-shadow: none; border-bottom: 8px solid #e7e4dd; }
+      .cover { padding-top: 40px; }
+      .cover__meta { position: static; margin-top: 40px; grid-template-columns: repeat(2,1fr); }
+      .g2,.g3,.g4 { grid-template-columns: 1fr 1fr; }
+      .icons { grid-template-columns: repeat(3,1fr); }
+      .toc { grid-template-columns: 1fr; }
+      .grid-viz__cols { grid-template-columns: repeat(4, minmax(0,1fr)); }
+      .grid-viz__cols div:nth-child(n+5) { display: none; }
+      .grid-viz__cols div.span { grid-column: span 2; }
+      .grid-viz__cols--mobile { grid-template-columns: repeat(4, minmax(0,1fr)); }
+      .code { white-space: pre-wrap; overflow-wrap: anywhere; }
+    }
+    @media print {
+      body { background: #fff; }
+      .book { width: auto; margin: 0; }
+      .page { width: 210mm; min-height: 297mm; margin: 0; box-shadow: none; break-after: page; }
+      .page:last-child { break-after: auto; }
+      * { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+    }
+  </style>
+</head>
+<body>
+<div class="book">
+
+  <!-- ===================== 01 — COUVERTURE ===================== -->
+  <section class="page page--dark cover">
+    <img class="cover__deco" src="logos/bizsense-symbole-blanc.svg" alt="" aria-hidden="true">
+    <div class="cover__logo"><img src="logos/bizsense-logo-horizontal-blanc.svg" alt="BizSense AI"></div>
+    <h1>Charte<br>graphique</h1>
+    <p class="cover__edition">Système d’identité visuelle · Édition 1.1</p>
+    <div class="cover__bar"></div>
+    <p class="cover__claim">Donner aux petits commerçants une meilleure compréhension de leur activité grâce à l’intelligence des données.</p>
+    <div class="cover__meta">
+      <div><span>Direction</span><strong>Le carnet</strong></div>
+      <div><span>Date</span><strong>Novembre 2026</strong></div>
+      <div><span>Statut</span><strong>Validée</strong></div>
+      <div><span>Périmètre</span><strong>Web · WhatsApp · Papier</strong></div>
+    </div>
+    <div class="page__foot"><span>BizSense AI — document de référence</span><span class="folio">01</span></div>
+  </section>
+
+  <!-- ===================== 02 — SOMMAIRE ===================== -->
+  <section class="page page--ivory">
+    <div class="page__head"><span>BizSense AI <strong>/ Charte graphique</strong></span><span>Sommaire</span></div>
+    <div class="sec-head"><span class="sec-no">◆</span><h2>Sommaire</h2></div>
+    <p class="sec-sub">Seize chapitres, du signe graphique à la mise en production. Chaque page est autonome et peut être extraite pour un prestataire.</p>
+    <ul class="toc">
+      <li><b>◆</b> Ouverture <span>03</span></li>
+      <li><b>01</b> La marque <span>04</span></li>
+      <li><b>02</b> Le logo — construction <span>05</span></li>
+      <li><b>02</b> Le logo — déclinaisons <span>06</span></li>
+      <li><b>03</b> La couleur — palette <span>07</span></li>
+      <li><b>03</b> La couleur — nuances et contraste <span>08</span></li>
+      <li><b>04</b> Typographie — Prompt <span>09</span></li>
+      <li><b>04</b> Typographie — Manrope <span>10</span></li>
+      <li><b>05</b> Iconographie et formes <span>11</span></li>
+      <li><b>06</b> Composants — primitives <span>12</span></li>
+      <li><b>06</b> Composants — retours et mouvement <span>13</span></li>
+      <li><b>07</b> Grille et mise en page <span>14</span></li>
+      <li><b>08</b> WhatsApp — principes <span>15</span></li>
+      <li><b>08</b> WhatsApp — gabarits et cas limites <span>16</span></li>
+      <li><b>09</b> Photo et illustration <span>17</span></li>
+      <li><b>10</b> Jetons et accessibilité <span>18</span></li>
+      <li><b>11</b> Gouvernance et co-marquage <span>19</span></li>
+      <li><b>12</b> Langage comptoir <span>20</span></li>
+      <li><b>13</b> Applications numériques <span>21</span></li>
+      <li><b>14</b> Papier et réseaux sociaux <span>22</span></li>
+      <li><b>15</b> Voix et ton <span>23</span></li>
+      <li><b>16</b> Production et fichiers <span>24</span></li>
+    </ul>
+    <div class="rule"></div>
+    <div class="grid g2" style="align-items:start">
+      <div>
+        <p class="label">La marque en bref</p>
+        <div class="facts">
+          <div class="fact"><b>01</b><span>Un signe : le « b. » d’un carnet de comptes.</span></div>
+          <div class="fact"><b>02</b><span>Quatre couleurs : forêt, ivoire, lime, encre.</span></div>
+          <div class="fact"><b>03</b><span>Deux familles : Prompt et Manrope.</span></div>
+          <div class="fact"><b>04</b><span>Deux canaux : WhatsApp et espace web.</span></div>
+        </div>
+      </div>
+      <div class="panel panel--forest">
+        <p class="label">Usage de ce document</p>
+        <p style="font-size:9.5px;margin-top:6px">Cette charte est la source unique pour toute production visuelle et rédactionnelle BizSense AI. Les valeurs HEX, RGB et CMYK sont indicatives selon le procédé : valider un tiré-à-part avant impression.</p>
+        <p class="fig">Fig. 00 — Document de référence, 24 pages, format A4.</p>
+      </div>
+    </div>
+    <div class="page__foot"><span>Édition 1.1 · Novembre 2026</span><span class="folio">02</span></div>
+  </section>
+
+  <!-- ===================== 03 — OUVERTURE PHOTO ===================== -->
+  <section class="page page--split">
+    <div class="split__photo"><img src="../public/media/commercante-hero.jpg" alt="Commerçante à son étal sur un marché de Lomé"></div>
+    <div class="split__text">
+      <div>
+        <p class="label label--light">Ouverture — le contexte</p>
+        <p class="fig" style="margin-top:6px">Boutique de quartier · Lomé</p>
+      </div>
+      <div>
+        <p class="claim">Le commerce de proximité, enfin compris.</p>
+        <div class="cover__bar" style="margin-top:20px"></div>
+        <p class="body" style="margin-top:18px">BizSense AI parle la langue du comptoir : ventes, dépenses, crédits et trésorerie, au même endroit que le commerçant.</p>
+      </div>
+      <p class="fig">Photographie — archive BizSense AI.</p>
+    </div>
+    <div class="page__foot"><span>Charte graphique — édition 1.1</span><span class="folio">03</span></div>
+  </section>
+
+  <!-- ===================== 04 — LA MARQUE ===================== -->
+  <section class="page">
+    <div class="page__head"><span>BizSense AI <strong>/ Charte graphique</strong></span><span>01 — La marque</span></div>
+    <div class="sec-head"><span class="sec-no">01</span><h2>La marque</h2></div>
+    <p class="sec-sub">Un assistant financier pour les commerces de détail du Togo et, à terme, de l’Afrique francophone. La marque doit inspirer confiance, simplicité et maîtrise.</p>
+    <div class="panel panel--forest" style="padding:22px">
+      <p class="label">Promesse de marque</p>
+      <p style="font-family:var(--bs-font-display);font-size:23px;line-height:1.3;letter-spacing:-.03em;color:var(--bs-forest-900);margin-top:8px">« Donner aux petits commerçants une meilleure compréhension de leur activité grâce à l’intelligence des données. »</p>
+    </div>
+    <div class="grid g3" style="margin-top:16px">
+      <div class="panel"><p class="label">Intelligente et fiable</p><p style="font-size:9px;margin-top:5px">Les calculs et les données restent au système métier ; l’intelligence artificielle accompagne et explique, sans décider à la place du commerçant.</p></div>
+      <div class="panel"><p class="label">Accessible et pragmatique</p><p style="font-size:9px;margin-top:5px">Le langage du comptoir, jamais celui du rapport annuel. Une phrase courte, un chiffre clair, une action évidente.</p></div>
+      <div class="panel"><p class="label">Moderne et proche</p><p style="font-size:9px;margin-top:5px">La finition d’un produit fintech, la chaleur du marché. Jamais une banque traditionnelle, jamais un chatbot générique.</p></div>
+    </div>
+    <div class="rule"></div>
+    <p class="label">Deux canaux, un seul compte</p>
+    <div class="grid g2" style="margin-top:8px">
+      <div class="panel panel--line">
+        <p style="font-family:var(--bs-font-display);font-size:15px;font-weight:600">WhatsApp — le quotidien</p>
+        <p class="muted" style="font-size:9px;margin-top:5px">Enregistrer une vente, une dépense ou un crédit par message ou vocal, puis confirmer avant toute écriture. Le canal principal, sans application à installer.</p>
+      </div>
+      <div class="panel panel--line">
+        <p style="font-family:var(--bs-font-display);font-size:15px;font-weight:600">Web — la compréhension</p>
+        <p class="muted" style="font-size:9px;margin-top:5px">Soldes, créances, rapprochement de caisse et rapports. Le même compte, une lecture plus large pour décider.</p>
+      </div>
+    </div>
+    <p class="fig">Fig. 01 — Positionnement et architecture des canaux.</p>
+    <div class="page__foot"><span>01 — La marque</span><span class="folio">04</span></div>
+  </section>
+
+  <!-- ===================== 05 — LOGO CONSTRUCTION ===================== -->
+  <section class="page">
+    <div class="page__head"><span>BizSense AI <strong>/ Charte graphique</strong></span><span>02 — Le logo</span></div>
+    <div class="sec-head"><span class="sec-no">02</span><h2>Construction du signe</h2></div>
+    <p class="sec-sub">Un « b » tracé comme une ligne de carnet, prolongé par une pastille lime. La lettre porte le nom ; le point porte la décision, l’écriture validée.</p>
+    <div class="construction">
+      <div>
+        <svg viewBox="0 0 120 120" role="img" aria-label="Construction du symbole sur grille">
+          <rect width="120" height="120" rx="30" fill="#0B3A30"/>
+          <g stroke="#D9F65E" stroke-opacity=".22" stroke-width=".5">
+            <path d="M10 0v120M20 0v120M30 0v120M40 0v120M50 0v120M60 0v120M70 0v120M80 0v120M90 0v120M100 0v120M110 0v120"/>
+            <path d="M0 10h120M0 20h120M0 30h120M0 40h120M0 50h120M0 60h120M0 70h120M0 80h120M0 90h120M0 100h120M0 110h120"/>
+          </g>
+          <g stroke="#D9F65E" stroke-opacity=".55" stroke-width=".5" stroke-dasharray="3 3">
+            <path d="M60 0v120M0 60h120"/>
+          </g>
+          <path d="M30 30v58" fill="none" stroke="#FFFDF8" stroke-width="13" stroke-linecap="round"/>
+          <path d="M30 48h21a20 20 0 0 1 0 40H30" fill="none" stroke="#FFFDF8" stroke-width="13" stroke-linecap="round" stroke-linejoin="round"/>
+          <circle cx="90" cy="88" r="7" fill="#D9F65E"/>
+        </svg>
+        <p class="fig">Fig. 02 — Grille de construction, module 10.</p>
+      </div>
+      <div>
+        <p class="label">Cotes de référence</p>
+        <div class="measure"><span>Grille de base</span><b>120 × 120</b></div>
+        <div class="measure"><span>Rayon de la fourchette</span><b>30 unités</b></div>
+        <div class="measure"><span>Épaisseur du trait</span><b>13 unités</b></div>
+        <div class="measure"><span>Axe de la hampe</span><b>30 unités</b></div>
+        <div class="measure"><span>Hauteur du « b »</span><b>58 unités</b></div>
+        <div class="measure"><span>Rayon du bol</span><b>20 unités</b></div>
+        <div class="measure"><span>Rayon de la pastille</span><b>7 unités</b></div>
+        <div class="measure"><span>Crénage du logotype</span><b>resserré de 2,5 %</b></div>
+        <p class="muted" style="font-size:9px;margin-top:10px">Toutes les déclinaisons sont générées depuis ces cotes. Aucune reconstruction « à l’œil » n’est autorisée.</p>
+      </div>
+    </div>
+    <div class="rule"></div>
+    <div class="grid g2">
+      <div><p class="label">Logotype horizontal</p><div class="stage" style="margin-top:6px"><img src="logos/bizsense-logo-horizontal.svg" alt=""></div><p class="fig">Fig. 03 — Version claire, fonds ivoire.</p></div>
+      <div><p class="label">Logotype vertical</p><div class="stage" style="margin-top:6px"><img src="logos/bizsense-logo-vertical.svg" alt=""></div><p class="fig">Fig. 04 — Version empilée, documents et réseaux sociaux.</p></div>
+    </div>
+    <div class="page__foot"><span>02 — Le logo</span><span class="folio">05</span></div>
+  </section>
+
+  <!-- ===================== 06 — LOGO DECLINAISONS ===================== -->
+  <section class="page page--ivory">
+    <div class="page__head"><span>BizSense AI <strong>/ Charte graphique</strong></span><span>02 — Déclinaisons</span></div>
+    <div class="sec-head"><span class="sec-no">02</span><h2>Déclinaisons et usages</h2></div>
+    <p class="sec-sub">Quatre fichiers suffisent à couvrir tous les supports. Le symbole seul reste lisible jusqu’à 16 px ; le logotype complet s’arrête à 160 px de large.</p>
+    <div class="grid g2">
+      <div>
+        <p class="label">Zone de protection</p>
+        <div class="clearspace"><span>H ÷ 4</span><img src="logos/bizsense-logo-horizontal.svg" alt=""></div>
+        <p class="fig">Fig. 05 — Réserver au moins le quart de la hauteur du symbole sur chaque côté.</p>
+      </div>
+      <div>
+        <p class="label">Tailles minimales</p>
+        <div class="grid g3" style="margin-top:6px">
+          <div class="stage stage--small" style="flex-direction:column"><img src="logos/bizsense-symbole.svg" alt="" width="48" height="48"><span>48 px — web</span></div>
+          <div class="stage stage--small" style="flex-direction:column"><img src="logos/bizsense-symbole.svg" alt="" width="32" height="32"><span>32 px — interface</span></div>
+          <div class="stage stage--small" style="flex-direction:column"><img src="logos/bizsense-symbole.svg" alt="" width="16" height="16"><span>16 px — minimum</span></div>
+        </div>
+        <p class="muted" style="font-size:9px;margin-top:10px">Impression : symbole 7 mm, logotype 40 mm. En dessous, employer le symbole seul.</p>
+      </div>
+    </div>
+    <div class="rule"></div>
+    <p class="label">Versions disponibles</p>
+    <table class="spec" style="margin-top:6px">
+      <thead><tr><th>Fichier</th><th>Contexte</th><th>Fond</th></tr></thead>
+      <tbody>
+        <tr><td><code>bizsense-logo-horizontal.svg</code></td><td>En-têtes, page d’accueil, documents</td><td>Ivoire / blanc</td></tr>
+        <tr><td><code>bizsense-logo-horizontal-blanc.svg</code></td><td>Fonds forêt, photos sombres</td><td>Forêt / sombre</td></tr>
+        <tr><td><code>bizsense-logo-vertical.svg</code></td><td>Réseaux sociaux, couvertures</td><td>Ivoire / blanc</td></tr>
+        <tr><td><code>bizsense-symbole.svg</code></td><td>Favicon, avatar, application</td><td>Clair</td></tr>
+        <tr><td><code>bizsense-symbole-sur-clair.svg</code></td><td>Filigrane, tampon</td><td>Clair, sans aplat</td></tr>
+        <tr><td><code>bizsense-symbole-blanc.svg</code></td><td>Message WhatsApp, barre sombre</td><td>Sombre, sans aplat</td></tr>
+      </tbody>
+    </table>
+    <div class="rule"></div>
+    <p class="label">Mauvais usages — à proscrire</p>
+    <div class="grid g3" style="margin-top:6px">
+      <div class="misuse misuse--stretch"><img src="logos/bizsense-logo-horizontal.svg" alt=""><p>Étirer le signe</p></div>
+      <div class="misuse misuse--rotate"><img src="logos/bizsense-logo-horizontal.svg" alt=""><p>Pencher le signe</p></div>
+      <div class="misuse misuse--hue"><img src="logos/bizsense-logo-horizontal.svg" alt=""><p>Modifier les couleurs</p></div>
+      <div class="misuse misuse--shadow"><img src="logos/bizsense-logo-horizontal.svg" alt=""><p>Ajouter une ombre</p></div>
+      <div class="misuse misuse--lime"><img src="logos/bizsense-symbole-blanc.svg" alt=""><p>Lime derrière le blanc</p></div>
+      <div class="misuse misuse--text"><b>b.</b><p>Recomposer en police tierce</p></div>
+    </div>
+    <p class="fig">Fig. 06 — Exemples d’erreurs. Aucune de ces versions ne doit être diffusée.</p>
+    <div class="page__foot"><span>02 — Le logo</span><span class="folio">06</span></div>
+  </section>
+
+  <!-- ===================== 07 — COULEUR PRIMAIRE ===================== -->
+  <section class="page">
+    <div class="page__head"><span>BizSense AI <strong>/ Charte graphique</strong></span><span>03 — La couleur</span></div>
+    <div class="sec-head"><span class="sec-no">03</span><h2>Palette principale</h2></div>
+    <p class="sec-sub">Vert forêt pour la confiance, ivoire pour la clarté, lime pour l’énergie, encre pour la lisibilité. Aucun dégradé, aucun néon.</p>
+    <div class="grid g4">
+      <div class="swatch"><div class="chip" style="background:#0B3A30"></div><div class="body"><b>Forêt 900</b><p class="vals">#0B3A30 · R11 V58 B48<br>C81 M0 Y17 K77</p><p class="use">Marque, actions, fonds sombres</p></div></div>
+      <div class="swatch"><div class="chip" style="background:#F6F1E6"></div><div class="body"><b>Ivoire 200</b><p class="vals">#F6F1E6 · R246 V241 B230<br>C0 M2 Y7 K4</p><p class="use">Fond général des interfaces</p></div></div>
+      <div class="swatch"><div class="chip" style="background:#D9F65E"></div><div class="body"><b>Lime 400</b><p class="vals">#D9F65E · R217 V246 B94<br>C12 M0 Y62 K4</p><p class="use">Accent, jamais en texte sur clair</p></div></div>
+      <div class="swatch"><div class="chip" style="background:#0E2A24"></div><div class="body"><b>Encre 900</b><p class="vals">#0E2A24 · R14 V42 B36<br>C67 M0 Y14 K84</p><p class="use">Texte principal, titres, tableaux</p></div></div>
+    </div>
+    <div class="rule"></div>
+    <p class="label">Règles d’emploi</p>
+    <div class="grid g2" style="margin-top:6px">
+      <div class="panel panel--forest">
+        <p style="font-family:var(--bs-font-display);font-size:13px;font-weight:600">Le lime est un accent</p>
+        <p style="font-size:9px;margin-top:5px">Il s’utilise en aplat, en pastille ou en bouton sur fond forêt. Sur ivoire 050, son contraste est de 1,19:1 : il ne porte jamais de texte ni d’information critique.</p>
+      </div>
+      <div class="panel panel--line">
+        <p style="font-family:var(--bs-font-display);font-size:13px;font-weight:600">Le forêt structure</p>
+        <p class="muted" style="font-size:9px;margin-top:5px">Le forêt 900 porte les fonds pleins et les boutons principaux. Le forêt 700 est réservé aux actions secondaires ; le forêt 600 au focus clavier.</p>
+      </div>
+    </div>
+    <div class="rule"></div>
+    <p class="label">Combinaisons autorisées</p>
+    <div class="grid g3" style="margin-top:6px">
+      <div class="stage" style="background:#0B3A30;color:#FFFDF8;display:block;font-size:10px">Ivoire sur forêt <span class="tag" style="float:right;background:#D9F65E">12,43:1</span></div>
+      <div class="stage" style="background:#FFFDF8;color:#0E2A24;display:block;font-size:10px">Encre sur ivoire <span class="tag" style="float:right">15,02:1</span></div>
+      <div class="stage" style="background:#D9F65E;color:#0B3A30;display:block;font-size:10px">Forêt sur lime <span class="tag" style="float:right;background:#fff">10,40:1</span></div>
+    </div>
+    <p class="fig">Fig. 07 — Couleurs principales et associations conformes.</p>
+    <div class="page__foot"><span>03 — La couleur</span><span class="folio">07</span></div>
+  </section>
+
+  <!-- ===================== 08 — NUANCES ===================== -->
+  <section class="page page--ivory">
+    <div class="page__head"><span>BizSense AI <strong>/ Charte graphique</strong></span><span>03 — Nuances</span></div>
+    <div class="sec-head"><span class="sec-no">03</span><h2>Nuances et contraste</h2></div>
+    <p class="sec-sub">Les déclinaisons servent à construire des hiérarchies sans introduire de nouvelles teintes. Les couleurs sémantiques restent distinctes de la palette de marque.</p>
+    <div class="tone-row"><span>Forêt</span><div class="scale">
+      <div style="background:#06231d;color:#fff">950</div><div style="background:#0b3a30;color:#fff">900</div><div style="background:#0f4a3d;color:#fff">800</div><div style="background:#14594b;color:#fff">700</div><div style="background:#1b6b5a;color:#fff">600</div><div style="background:#2a8170;color:#fff">500</div><div style="background:#8fbdb0;color:#06231d">300</div><div style="background:#c9ded6;color:#06231d">200</div><div style="background:#e4eee9;color:#06231d">100</div><div style="background:#f0f6f2;color:#06231d">050</div>
+    </div></div>
+    <div class="tone-row"><span>Ivoire</span><div class="scale">
+      <div style="background:#fffdf8;color:#0e2a24">050</div><div style="background:#fbf7ee;color:#0e2a24">100</div><div style="background:#f6f1e6;color:#0e2a24">200</div><div style="background:#ede5d5;color:#0e2a24">300</div><div style="background:#ded4bf;color:#0e2a24">400</div><div style="background:#c9bea6;color:#0e2a24">500</div>
+    </div></div>
+    <div class="tone-row"><span>Lime</span><div class="scale">
+      <div style="background:#f3fcd4;color:#0b3a30">100</div><div style="background:#eafbb0;color:#0b3a30">200</div><div style="background:#d9f65e;color:#0b3a30">400</div><div style="background:#c9ef3f;color:#0b3a30">500</div>
+    </div></div>
+    <div class="tone-row"><span>Encre</span><div class="scale">
+      <div style="background:#0e2a24;color:#fff">900</div><div style="background:#29443d;color:#fff">700</div><div style="background:#5b6f68;color:#fff">500</div><div style="background:#8a9a94;color:#fff">400*</div>
+    </div></div>
+    <p class="fig">* Encre 400 : décoration uniquement — ne jamais l’utiliser pour du texte.</p>
+    <div class="rule"></div>
+    <p class="label">Couleurs sémantiques</p>
+    <div class="grid g3" style="margin-top:6px">
+      <div class="panel" style="background:#e4f0e7"><b style="color:#17573f;font-size:10px">Succès</b><p class="vals" style="font-size:8px;color:#17573f">#17573F sur #E4F0E7</p><p style="font-size:8.5px;margin-top:4px">Opération confirmée</p></div>
+      <div class="panel" style="background:#fbeed7"><b style="color:#8a5a2b;font-size:10px">Attention</b><p class="vals" style="font-size:8px;color:#8a5a2b">#8A5A2B sur #FBEED7</p><p style="font-size:8.5px;margin-top:4px">Créance à relancer</p></div>
+      <div class="panel" style="background:#fbe7c8"><b style="color:#a5472a;font-size:10px">Erreur</b><p class="vals" style="font-size:8px;color:#a5472a">#A5472A sur #FBE7C8</p><p style="font-size:8.5px;margin-top:4px">Écart de caisse</p></div>
+    </div>
+    <div class="rule"></div>
+    <p class="label">Contrastes vérifiés — WCAG 2.1 AA</p>
+    <table class="spec spec--tight" style="margin-top:6px">
+      <thead><tr><th>Association (texte / fond)</th><th>Ratio</th><th>Emploi</th></tr></thead>
+      <tbody>
+        <tr><td>Encre 900 / ivoire 050</td><td class="pass num">15,02:1</td><td>Corps de texte</td></tr>
+        <tr><td>Encre 500 / ivoire 050</td><td class="pass num">5,27:1</td><td>Mentions secondaires</td></tr>
+        <tr><td>Encre 500 / ivoire 200</td><td class="pass num">4,76:1</td><td>Mentions sur fond général</td></tr>
+        <tr><td>Ivoire 050 / forêt 900</td><td class="pass num">12,43:1</td><td>Texte sur fond sombre</td></tr>
+        <tr><td>Lime 400 / forêt 900</td><td class="pass num">10,40:1</td><td>Accent sur fond sombre</td></tr>
+        <tr><td>Succès / fond succès</td><td class="pass num">7,25:1</td><td>Badge « Confirmée »</td></tr>
+        <tr><td>Attention / fond attention</td><td class="pass num">5,12:1</td><td>Badge « À relancer »</td></tr>
+        <tr><td>Erreur / fond erreur</td><td class="pass num">4,91:1</td><td>Badge « Écart »</td></tr>
+        <tr><td>Lime 400 / ivoire 050</td><td class="fail num">1,19:1</td><td>Interdit pour le texte</td></tr>
+      </tbody>
+    </table>
+    <div class="page__foot"><span>03 — La couleur</span><span class="folio">08</span></div>
+  </section>
+
+  <!-- ===================== 09 — PROMPT ===================== -->
+  <section class="page">
+    <div class="page__head"><span>BizSense AI <strong>/ Charte graphique</strong></span><span>04 — Typographie</span></div>
+    <div class="sec-head"><span class="sec-no">04</span><h2>Prompt — voix de la marque</h2></div>
+    <p class="sec-sub">Famille géométrique ouverte, utilisée pour les titres, les chiffres mis en avant et la signature. Trois graisses suffisent.</p>
+    <div class="panel panel--forest" style="padding:20px">
+      <div class="specimen">Aa</div>
+      <p class="label" style="margin-top:10px">Prompt · SemiBold 600 · crénage resserré</p>
+    </div>
+    <div class="rule"></div>
+    <p class="label">Graisses et emploi</p>
+    <div class="weight-row"><span>Medium 500</span><b style="font-family:var(--bs-font-display);font-weight:500;font-size:17px">Comprendre où va votre argent</b></div>
+    <div class="weight-row"><span>SemiBold 600</span><b style="font-family:var(--bs-font-display);font-weight:600;font-size:17px">Comprendre où va votre argent</b></div>
+    <div class="weight-row"><span>Bold 700</span><b style="font-family:var(--bs-font-display);font-weight:700;font-size:17px">Comprendre où va votre argent</b></div>
+    <div class="rule"></div>
+    <p class="label">Alphabet — accents français inclus</p>
+    <p class="glyphs" style="font-family:var(--bs-font-display);font-weight:600">A B C D E F G H I J K L M N O P Q R S T U V W X Y Z<br>à â ä é è ê ë î ï ô ö ù û ü ç œ æ Ê É À Ù<br>a b c d e f g h i j k l m n o p q r s t u v w x y z<br>0 1 2 3 4 5 6 7 8 9 · , : ; ! ? « » ( ) / % + −</p>
+    <div class="rule"></div>
+    <div class="grid g2">
+      <div class="panel">
+        <p class="label">À faire</p>
+        <p style="font-size:9px;margin-top:5px">Crénage resserré sur les grands titres, interlignage à 1,06, caisse haute pour les sur-titres.</p>
+      </div>
+      <div class="panel">
+        <p class="label">À éviter</p>
+        <p style="font-size:9px;margin-top:5px">Aucune majuscule pour les phrases longues, aucun étirement, aucune ombre portée sur le texte.</p>
+      </div>
+    </div>
+    <p class="fig">Fig. 08 — Spécimen Prompt, famille principale.</p>
+    <div class="page__foot"><span>04 — Typographie</span><span class="folio">09</span></div>
+  </section>
+
+  <!-- ===================== 10 — MANROPE ===================== -->
+  <section class="page page--ivory">
+    <div class="page__head"><span>BizSense AI <strong>/ Charte graphique</strong></span><span>04 — Typographie</span></div>
+    <div class="sec-head"><span class="sec-no">04</span><h2>Manrope — l’information</h2></div>
+    <p class="sec-sub">Famille secondaire pour l’interface, les tableaux et les données financières. Chiffres tabulaires obligatoires dans toute colonne de montants.</p>
+    <div class="panel" style="padding:20px">
+      <div class="specimen specimen--ui">Aa</div>
+      <p class="label" style="margin-top:10px">Manrope · ExtraBold 800 · crénage resserré</p>
+    </div>
+    <div class="numbers">
+      <div><span>Solde disponible</span><b class="num">1 248 500 FCFA</b></div>
+      <div><span>Ventes</span><b class="num">312 500 FCFA</b></div>
+      <div><span>Écart</span><b class="num" style="color:var(--bs-danger-ink)">− 2 500 FCFA</b></div>
+    </div>
+    <div class="rule"></div>
+    <p class="label">Échelle typographique — tailles / interlignage</p>
+    <div class="type-line"><span>Affichage · 56 / 1,06</span><div style="font-family:var(--bs-font-display);font-size:34px;font-weight:600;letter-spacing:-.04em">Comprendre votre activité</div></div>
+    <div class="type-line"><span>Titre 1 · 40 / 1,15</span><div style="font-family:var(--bs-font-display);font-size:26px;font-weight:600">Votre trésorerie, en clair</div></div>
+    <div class="type-line"><span>Titre 2 · 30 / 1,15</span><div style="font-family:var(--bs-font-display);font-size:21px;font-weight:600">Où va l’argent du commerce ?</div></div>
+    <div class="type-line"><span>Titre 3 · 22 / 1,25</span><div style="font-family:var(--bs-font-display);font-size:17px;font-weight:600">Solde disponible</div></div>
+    <div class="type-line"><span>Titre UI · 17 / 1,30</span><div style="font-weight:700;font-size:14px">Dernières opérations</div></div>
+    <div class="type-line"><span>Corps · 15 / 1,65</span><div style="font-size:12px">Chaque opération est confirmée avant d’être enregistrée.</div></div>
+    <div class="type-line"><span>Petit · 13 / 1,50</span><div style="font-size:10px">Rappel envoyé le 12 novembre</div></div>
+    <div class="type-line"><span>Micro · 11 / 1,40</span><div class="label">Caisse et Mobile Money</div></div>
+    <p class="fig">Fig. 09 — Spécimen Manrope et échelle d’interface.</p>
+    <div class="page__foot"><span>04 — Typographie</span><span class="folio">10</span></div>
+  </section>
+
+  <!-- ===================== 11 — ICONOGRAPHIE ET FORMES ===================== -->
+  <section class="page">
+    <div class="page__head"><span>BizSense AI <strong>/ Charte graphique</strong></span><span>05 — Iconographie et formes</span></div>
+    <div class="sec-head"><span class="sec-no">05</span><h2>Iconographie et formes</h2></div>
+    <p class="sec-sub">Des icônes au trait, construites sur la même grille que l’interface : 24 × 24 px, trait de 1,7, extrémités arrondies, aucune couleur propre.</p>
+    <div class="icons">
+      <div class="icon-cell"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><rect x="3.2" y="3.2" width="7.2" height="7.2" rx="1.8"/><rect x="13.6" y="3.2" width="7.2" height="7.2" rx="1.8"/><rect x="3.2" y="13.6" width="7.2" height="7.2" rx="1.8"/><rect x="13.6" y="13.6" width="7.2" height="7.2" rx="1.8"/></svg><span>Vue d’ensemble</span></div>
+      <div class="icon-cell"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><path d="M4 8.2h13.4m0 0-3.1-3.1m3.1 3.1-3.1 3.1"/><path d="M20 15.8H6.6m0 0 3.1-3.1m-3.1 3.1 3.1 3.1"/></svg><span>Opérations</span></div>
+      <div class="icon-cell"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><circle cx="9.4" cy="7.4" r="3.4"/><path d="M3 20v-1.4a4.4 4.4 0 0 1 4.4-4.4h4a4.4 4.4 0 0 1 4.4 4.4V20"/><path d="M16.6 4.4a3.4 3.4 0 0 1 0 6.4M18.2 14.4a4.4 4.4 0 0 1 2.8 4.1V20"/></svg><span>Clients</span></div>
+      <div class="icon-cell"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><rect x="3.2" y="5" width="17.6" height="14" rx="2.4"/><path d="m8 12 2.6 2.6L16.4 9"/></svg><span>Rapprochement</span></div>
+      <div class="icon-cell"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><path d="M12 3.4 13.7 9l5.4 1.7-5.4 1.7L12 18l-1.7-5.6L4.9 10.7 10.3 9z"/><path d="M18.6 3.2v2.6M17.3 4.5h2.6"/></svg><span>Analyse IA</span></div>
+      <div class="icon-cell"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><path d="M4.5 20V10.4M9.5 20V4.6M14.5 20v-6.2M19.5 20V7.8"/></svg><span>Rapports</span></div>
+      <div class="icon-cell"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><path d="M20.4 11.7a8.4 8.4 0 0 1-12.5 7.4L3.6 20.4l1.3-4.2A8.4 8.4 0 1 1 20.4 11.7Z"/><path d="M8.9 8.5c.3-.1.6 0 .8.3l.6 1.1c.1.2.1.5 0 .7l-.5.6c.5 1 1.3 1.8 2.3 2.3l.6-.5c.2-.2.5-.2.7-.1l1.1.6c.3.2.4.5.3.8-.2.8-.9 1.4-1.8 1.4-2.8-.2-5-2.4-5.2-5.2 0-.9.6-1.7 1.1-2Z"/></svg><span>WhatsApp</span></div>
+      <div class="icon-cell"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><path d="M4.2 9.8V19.2a.8.8 0 0 0 .8.8h14a.8.8 0 0 0 .8-.8V9.8"/><path d="M3 9.8 5.2 4.5h13.6L21 9.8a2.4 2.4 0 0 1-4.5 1.2 2.4 2.4 0 0 1-4.5 0 2.4 2.4 0 0 1-4.5 0A2.4 2.4 0 0 1 3 9.8Z"/><path d="M9.6 20v-5.4h4.8V20"/></svg><span>Commerce</span></div>
+      <div class="icon-cell"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><path d="M12 3.2 5 6.1v5.8c0 4.2 3 7.7 7 8.9 4-1.2 7-4.7 7-8.9V6.1Z"/><path d="m9 11.8 2.2 2.2 3.9-4"/></svg><span>Sécurité</span></div>
+      <div class="icon-cell"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><path d="M3.5 7.5h4M12.5 7.5h8M3.5 16.5h8M16.5 16.5h4"/><circle cx="10" cy="7.5" r="2.4"/><circle cx="14" cy="16.5" r="2.4"/></svg><span>Paramètres</span></div>
+      <div class="icon-cell"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><path d="M18 8.8a6 6 0 1 0-12 0c0 5.4-2 6.8-2 6.8h16s-2-1.4-2-6.8Z"/><path d="M10.2 19.4a2 2 0 0 0 3.6 0"/></svg><span>Notifications</span></div>
+      <div class="icon-cell"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><rect x="3.5" y="5" width="17" height="15.5" rx="2.4"/><path d="M3.5 9.6h17M8.2 3.5v3M15.8 3.5v3"/></svg><span>Calendrier</span></div>
+    </div>
+    <p class="fig">Fig. 10 — Bibliothèque d’icônes. Couleur héritée du contexte, jamais fixe.</p>
+    <div class="rule"></div>
+    <div class="grid g3">
+      <div>
+        <p class="label">Rayons</p>
+        <div class="radii" style="margin-top:6px">
+          <div class="radius" style="border-radius:8px">8</div><div class="radius" style="border-radius:12px">12</div><div class="radius" style="border-radius:16px">16</div><div class="radius" style="border-radius:20px">20</div><div class="radius" style="border-radius:999px">pill</div>
+        </div>
+      </div>
+      <div>
+        <p class="label">Espacements — pas de 4</p>
+        <div class="spacebar" style="margin-top:6px">
+          <div style="height:16px">4</div><div style="height:24px">8</div><div style="height:32px">12</div><div style="height:40px">16</div><div style="height:48px">20</div><div style="height:56px">24</div><div style="height:72px">32</div>
+        </div>
+      </div>
+      <div>
+        <p class="label">Ombres</p>
+        <div style="display:grid;gap:5px;margin-top:6px">
+          <div class="shadow" style="box-shadow:var(--bs-shadow-card)">Carte</div>
+          <div class="shadow" style="box-shadow:var(--bs-shadow-raised)">Décollée</div>
+          <div class="shadow" style="box-shadow:var(--bs-shadow-modal)">Modale</div>
+        </div>
+      </div>
+    </div>
+    <div class="page__foot"><span>05 — Iconographie et formes</span><span class="folio">11</span></div>
+  </section>
+
+  <!-- ===================== 12 — COMPOSANTS PRIMITIVES ===================== -->
+  <section class="page page--ivory">
+    <div class="page__head"><span>BizSense AI <strong>/ Charte graphique</strong></span><span>06 — Composants</span></div>
+    <div class="sec-head"><span class="sec-no">06</span><h2>Composants d’interface</h2></div>
+    <p class="sec-sub">Primitives de base, déclinées à partir des tokens. Elles garantissent la même lecture sur le tableau de bord, l’espace marchand et l’administration.</p>
+    <p class="label">Boutons — quatre variantes</p>
+    <div class="grid g4" style="margin-top:6px">
+      <div><button class="btn btn--primary btn--wide" type="button">Enregistrer</button><span class="btn--caption">Primaire · action attendue</span></div>
+      <div><button class="btn btn--soft btn--wide" type="button">Enregistrer</button><span class="btn--caption">Secondaire · action rare</span></div>
+      <div><button class="btn btn--ghost btn--wide" type="button">Annuler</button><span class="btn--caption">Fantôme · nouvelle tentative</span></div>
+      <div style="background:var(--bs-forest-900);padding:6px;border-radius:8px"><button class="btn btn--lime btn--wide" type="button">Enregistrer</button><span class="btn--caption" style="color:var(--bs-on-dark-muted)">Accent · sur fond sombre</span></div>
+    </div>
+    <p class="fig">Les six états d’interaction sont détaillés au chapitre 10, page 18.</p>
+    <div class="rule"></div>
+    <div class="grid g2">
+      <div>
+        <p class="label">Champs de saisie</p>
+        <div style="display:grid;gap:7px;margin-top:6px">
+          <input class="input" placeholder="Repos — 0 FCFA" readonly>
+          <input class="input input--focus" value="Focus — 25 000 FCFA">
+          <input class="input input--error" value="Erreur — montant manquant">
+        </div>
+      </div>
+      <div>
+        <p class="label">Badges d’état</p>
+        <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:6px">
+          <span class="badge" style="background:var(--bs-success-bg);color:var(--bs-success-ink)">Confirmée</span>
+          <span class="badge" style="background:var(--bs-warning-bg);color:var(--bs-warning-ink)">À relancer</span>
+          <span class="badge" style="background:var(--bs-danger-bg);color:var(--bs-danger-ink)">Écart</span>
+          <span class="badge" style="background:var(--bs-lime-100);color:var(--bs-forest-800)">Nouveau</span>
+          <span class="badge" style="background:var(--bs-forest-100);color:var(--bs-forest-800)">Neutre</span>
+        </div>
+        <p class="fig">Les badges ne sont pas cliquables et ne portent jamais d’état d’interaction.</p>
+        <p class="label" style="margin-top:12px">Contrôles</p>
+        <div style="display:flex;align-items:center;gap:12px;margin-top:6px">
+          <div class="seg"><span class="on">Semaine</span><span>Mois</span></div>
+          <div class="switch" title="Activé"></div>
+          <span class="tiny" style="color:var(--bs-ink-700)">Interrupteur activé</span>
+        </div>
+      </div>
+    </div>
+    <div class="rule"></div>
+    <p class="label">Cartes et tableaux</p>
+    <div class="grid g2" style="margin-top:6px">
+      <div class="mini-card mini-card--dark">
+        <p class="label label--light">Solde disponible</p>
+        <b class="big">1 248 500 <span style="font-size:9px;font-weight:600">FCFA</span></b>
+        <p class="tiny" style="color:var(--bs-on-dark-muted);margin-top:4px">Espèces + Mobile Money</p>
+      </div>
+      <div class="mini-card" style="padding:12px">
+        <table class="mini-table">
+          <thead><tr><th>Opération</th><th>Montant</th></tr></thead>
+          <tbody>
+            <tr><td>Vente — Boutique Ama</td><td style="color:var(--bs-success-ink)">+ 45 000</td></tr>
+            <tr><td>Réassort — Marché</td><td style="color:var(--bs-danger-ink)">− 12 500</td></tr>
+            <tr><td>Remboursement — K. Adjovi</td><td style="color:var(--bs-success-ink)">+ 8 000</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+    <p class="fig">Fig. 11 — Primitives d’interface, états inclus.</p>
+    <div class="page__foot"><span>06 — Composants</span><span class="folio">12</span></div>
+  </section>
+
+  <!-- ===================== 13 — COMPOSANTS AVANCES ===================== -->
+  <section class="page">
+    <div class="page__head"><span>BizSense AI <strong>/ Charte graphique</strong></span><span>06 — Retours et mouvement</span></div>
+    <div class="sec-head"><span class="sec-no">06</span><h2>États et retours</h2></div>
+    <p class="sec-sub">Une confirmation financière ne doit jamais être ambiguë : le message dit ce qui a été fait, le montant et le destinataire.</p>
+    <div class="grid g2">
+      <div>
+        <p class="label">Notification de succès</p>
+        <div class="toast" style="margin-top:6px"><i></i><span>Vente de 25 000 FCFA enregistrée.</span></div>
+        <p class="fig">Fig. 12 — Notification, forêt 900 et pastille lime.</p>
+      </div>
+      <div>
+        <p class="label">Fenêtre de confirmation</p>
+        <div class="modal-demo" style="margin-top:6px">
+          <b>Confirmer l’opération ?</b>
+          <p class="tiny muted" style="margin:5px 0 10px">Vente de 25 000 FCFA — Mme Kossi — espèces.</p>
+          <div style="display:flex;gap:6px"><button class="btn btn--primary" type="button">Confirmer</button><button class="btn btn--ghost" type="button">Annuler</button></div>
+        </div>
+      </div>
+    </div>
+    <div class="rule"></div>
+    <div class="grid g2">
+      <div>
+        <p class="label">État vide</p>
+        <div class="empty-demo" style="margin-top:6px">
+          <b style="font-family:var(--bs-font-display);font-size:12px;color:var(--bs-forest-900)">Aucune opération ce jour</b>
+          <p style="margin-top:4px">Envoyez un message à BizSense sur WhatsApp pour enregistrer la première.</p>
+        </div>
+      </div>
+      <div>
+        <p class="label">Focus clavier</p>
+        <div class="panel" style="margin-top:6px">
+          <input class="input bs-focus" value="Champ avec anneau de focus" style="box-shadow:var(--bs-focus-ring);border-color:transparent">
+          <p class="tiny muted" style="margin-top:8px">Anneau de 2 px, décalage de 2 px, couleur forêt 600. Aucun focus supprimé sans exception.</p>
+        </div>
+      </div>
+    </div>
+    <div class="rule"></div>
+    <p class="label">Mouvement — durées et courbe</p>
+    <div class="grid g4" style="margin-top:6px">
+      <div class="panel"><b style="font-family:var(--bs-font-display);font-size:14px">140 ms</b><p class="tiny muted">Survol, changement d’état</p></div>
+      <div class="panel"><b style="font-family:var(--bs-font-display);font-size:14px">200 ms</b><p class="tiny muted">Ouverture, transition</p></div>
+      <div class="panel"><b style="font-family:var(--bs-font-display);font-size:14px">0,2 / 0,8 / 0,3 / 1</b><p class="tiny muted">Courbe d’accélération</p></div>
+      <div class="panel"><b style="font-family:var(--bs-font-display);font-size:14px">Réduit</b><p class="tiny muted">Animation désactivée si le système le demande</p></div>
+    </div>
+    <p class="fig">Fig. 13 — Retours utilisateur et mouvement.</p>
+    <div class="page__foot"><span>06 — Composants</span><span class="folio">13</span></div>
+  </section>
+
+  <!-- ===================== 14 — GRILLE ===================== -->
+  <section class="page page--ivory">
+    <div class="page__head"><span>BizSense AI <strong>/ Charte graphique</strong></span><span>07 — Grille et mise en page</span></div>
+    <div class="sec-head"><span class="sec-no">07</span><h2>Grille et mise en page</h2></div>
+    <p class="sec-sub">Une grille de 12 colonnes sur grand écran, 4 sur téléphone. Elle donne un rythme stable aux tableaux de données sans étouffer la surface ivoire.</p>
+    <p class="label">Desktop — 12 colonnes</p>
+    <div class="grid-viz" style="margin-top:6px">
+      <div class="grid-viz__cols">
+        <div>1</div><div>2</div><div>3</div><div>4</div><div>5</div><div>6</div><div>7</div><div>8</div><div>9</div><div>10</div><div>11</div><div>12</div>
+      </div>
+      <div class="grid-viz__meta"><span>Marge extérieure : 32 px</span><span>Gouttière : 20 px</span><span>Largeur utile : 1 200 px max.</span></div>
+    </div>
+    <div class="grid g2" style="margin-top:14px">
+      <div>
+        <p class="label">Mobile — 4 colonnes</p>
+        <div class="grid-viz" style="margin-top:6px">
+          <div class="grid-viz__cols grid-viz__cols--mobile">
+            <div>1</div><div>2</div><div>3</div><div>4</div>
+          </div>
+          <div class="grid-viz__meta"><span>Marge : 16 px</span><span>Gouttière : 12 px</span></div>
+        </div>
+      </div>
+      <div>
+        <p class="label">Points de rupture</p>
+        <table class="spec spec--tight" style="margin-top:6px">
+          <thead><tr><th>Nom</th><th>Largeur</th><th>Col.</th><th>Marge</th></tr></thead>
+          <tbody>
+            <tr><td>Téléphone</td><td class="num">320–639</td><td class="num">4</td><td class="num">16</td></tr>
+            <tr><td>Tablette</td><td class="num">640–1 023</td><td class="num">8</td><td class="num">24</td></tr>
+            <tr><td>Ordinateur</td><td class="num">1 024–1 439</td><td class="num">12</td><td class="num">32</td></tr>
+            <tr><td>Grand écran</td><td class="num">≥ 1 440</td><td class="num">12</td><td class="num">48</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+    <div class="rule"></div>
+    <p class="label">Équilibre ivoire et densité</p>
+    <div class="guide-split" style="margin-top:6px">
+      <div class="good"><b>À faire</b><ul><li>Laisser respirer : 60 à 70 % de surface ivoire par écran.</li><li>Grouper les chiffres dans des cartes sur 3 ou 4 colonnes.</li><li>Aligner chaque montant sur le même axe vertical.</li><li>Respecter un pas d’espacement de 4 px.</li></ul></div>
+      <div class="bad"><b>À éviter</b><ul><li>Remplir chaque colonne avec une carte.</li><li>Des tableaux larges de plus de 12 colonnes sans hiérarchie.</li><li>Des marges différentes d’une page à l’autre.</li><li>Des blancs supérieurs à 32 px entre deux blocs liés.</li></ul></div>
+    </div>
+    <p class="fig">Fig. 14 — Système de grille et répartition des surfaces.</p>
+    <div class="page__foot"><span>07 — Grille et mise en page</span><span class="folio">14</span></div>
+  </section>
+
+  <!-- ===================== 15 — WHATSAPP PRINCIPES ===================== -->
+  <section class="page">
+    <div class="page__head"><span>BizSense AI <strong>/ Charte graphique</strong></span><span>08 — Canal WhatsApp</span></div>
+    <div class="sec-head"><span class="sec-no">08</span><h2>WhatsApp — principes</h2></div>
+    <p class="sec-sub">Le canal principal, sans application à installer. Un message court, lisible, avec un seul emoji sobre, et une confirmation avant toute écriture.</p>
+    <div class="grid g2">
+      <div>
+        <p class="label">Structure d’un échange</p>
+        <div style="margin-top:6px">
+          <div class="wa-step"><b>1</b><p><strong>Accuser réception.</strong> « J’ai bien reçu votre message. »</p></div>
+          <div class="wa-step"><b>2</b><p><strong>Reformuler.</strong> Montant, motif, client et moyen de paiement.</p></div>
+          <div class="wa-step"><b>3</b><p><strong>Demander confirmation.</strong> Une question courte, jamais une supposition.</p></div>
+          <div class="wa-step"><b>4</b><p><strong>Enregistrer.</strong> Dire ce qui a été fait, puis le solde disponible.</p></div>
+        </div>
+      </div>
+      <div>
+        <p class="label">Échange type</p>
+        <div class="wa" style="margin-top:6px">
+          <div class="bubble">Bonjour ! Envoyez-moi une vente, une dépense ou un crédit, je m’en occupe.</div>
+          <div class="bubble bubble--out">Vente de 25 000 FCFA — Mme Kossi — espèces.<small>10:41 ✓✓</small></div>
+          <div class="bubble">J’ai noté : vente de 25 000 FCFA pour Mme Kossi, en espèces. Confirmez-vous ?<small>10:41</small></div>
+          <div class="bubble bubble--out">Oui, confirmé.<small>10:42 ✓✓</small></div>
+          <div class="bubble">C’est enregistré ✅ Solde disponible : 1 248 500 FCFA.</div>
+        </div>
+      </div>
+    </div>
+    <div class="rule"></div>
+    <p class="label">Émojis autorisés — un maximum par message</p>
+    <div class="emoji-row" style="margin-top:6px">
+      <span>✅ opération confirmée</span><span>⏳ attente de réponse</span><span>📒 consultation du carnet</span>
+    </div>
+    <p class="fig">Interdits : 😀 🎉 💰 et tout enchaînement de plus de deux émojis.</p>
+    <div class="rule"></div>
+    <div class="callout">Aucune écriture financière n’est effectuée sans un « oui » explicite du commerçant. Une hésitation vaut toujours une question.</div>
+    <div class="grid g2" style="margin-top:14px">
+      <div class="panel"><p class="label">Format des montants</p><p style="font-size:9px;margin-top:5px">Espace entre les milliers, espace devant l’unité : 25 000 FCFA. Jamais de virgule, jamais de point décimal, jamais d’abréviation « FCFA » en minuscules.</p></div>
+      <div class="panel"><p class="label">Longueur</p><p style="font-size:9px;margin-top:5px">Trois lignes maximum par message. Au-delà, envoyer un bilan en plusieurs messages numérotés ou renvoyer vers l’espace web.</p></div>
+    </div>
+    <p class="fig">Fig. 15 — Voix et structure d’un échange sur WhatsApp.</p>
+    <div class="page__foot"><span>08 — Canal WhatsApp</span><span class="folio">15</span></div>
+  </section>
+
+  <!-- ===================== 16 — WHATSAPP GABARITS ===================== -->
+  <section class="page page--ivory">
+    <div class="page__head"><span>BizSense AI <strong>/ Charte graphique</strong></span><span>08 — Gabarits</span></div>
+    <div class="sec-head"><span class="sec-no">08</span><h2>Gabarits et cas limites</h2></div>
+    <p class="sec-sub">Trois gabarits couvrent l’essentiel du quotidien. Ils restent lisibles sur un petit écran et ne remplacent jamais la confirmation.</p>
+    <div class="grid g3">
+      <div class="tpl"><p class="tpl__head">Reçu</p><p class="tpl__body">C’est enregistré ✅
+Vente de 25 000 FCFA — Mme Kossi — espèces.
+Solde disponible : 1 248 500 FCFA.</p></div>
+      <div class="tpl"><p class="tpl__head">Bilan</p><p class="tpl__body">Votre semaine 📒
+Ventes : 312 500 FCFA.
+Dépenses : 87 400 FCFA.
+Argent attendu : 86 000 FCFA chez 3 clients.</p></div>
+      <div class="tpl"><p class="tpl__head">Relance</p><p class="tpl__body">Mme Kossi vous doit 30 000 FCFA depuis 12 jours.
+Voulez-vous que je prépare un rappel ?</p></div>
+    </div>
+    <div class="rule"></div>
+    <p class="label">Cas limites — réponses attendues</p>
+    <div class="grid g3" style="margin-top:6px">
+      <div class="edge-card"><b>Ambiguïté sur la date</b><p>« J’ai vendu pour 25 000 hier. » → « Pour bien ranger : c’est la vente d’hier, 12 novembre ? »</p></div>
+      <div class="edge-card"><b>Montant approximatif</b><p>« Environ 25 000. » → « Vous avez dit environ 25 000 FCFA. Quel est le montant exact ? »</p></div>
+      <div class="edge-card"><b>Note vocale peu claire</b><p>« Je n’ai pas bien entendu le montant. Pouvez-vous l’écrire en chiffres ? »</p></div>
+      <div class="edge-card"><b>Annulation</b><p>« D’accord, j’annule. Rien n’a été enregistré. »</p></div>
+      <div class="edge-card"><b>Réseau lent ou hors ligne</b><p>« Le service est momentanément ralenti. Je reviens vers vous dans un instant. »</p></div>
+      <div class="edge-card"><b>Demande de décision</b><p>« Je peux vous proposer un montant, mais je n’enregistre rien sans votre accord. »</p></div>
+    </div>
+    <div class="rule"></div>
+    <p class="label">À faire / à éviter</p>
+    <div class="guide-split">
+      <div class="good"><b>À faire</b><ul><li>Poser une seule question à la fois.</li><li>Redire le montant avant de l’enregistrer.</li><li>Préciser « disponible » ou « attendu ».</li></ul></div>
+      <div class="bad"><b>À éviter</b><ul><li>Enregistrer sur un simple « probablement ».</li><li>Répondre par un jargon métier.</li><li>Envoyer plusieurs émojis ou un lien inutile.</li></ul></div>
+    </div>
+    <p class="fig">Fig. 16 — Gabarits et traitement des situations ambiguës.</p>
+    <div class="page__foot"><span>08 — Canal WhatsApp</span><span class="folio">16</span></div>
+  </section>
+
+  <!-- ===================== 17 — PHOTO ET ILLUSTRATION ===================== -->
+  <section class="page">
+    <div class="page__head"><span>BizSense AI <strong>/ Charte graphique</strong></span><span>09 — Photo et illustration</span></div>
+    <div class="sec-head"><span class="sec-no">09</span><h2>Direction photographique</h2></div>
+    <p class="sec-sub">Des scènes réelles de commerce de proximité à Lomé et en Afrique francophone. Lumière naturelle, échanges humains, carnet et Mobile Money : jamais de banque d’images artificielle.</p>
+    <div class="photo-grid">
+      <div class="photo-card"><img src="../public/media/commercante-hero.jpg" alt="Commerçante à son étal"><p>Lumière naturelle, étal réel.</p></div>
+      <div class="photo-card"><img src="../public/media/step-enregistrer.jpg" alt="Commerçante au marché"><p>Échange humain, marché de quartier.</p></div>
+      <div class="photo-card"><img src="../public/media/mobile-money.jpg" alt="Point Mobile Money à Lomé"><p>Mobile Money tel qu’il se vit.</p></div>
+    </div>
+    <p class="fig">Fig. 17 — Références photographiques validées, archives BizSense AI.</p>
+    <div class="rule"></div>
+    <div class="guide-split">
+      <div class="good"><b>À faire</b><ul><li>Photographier sur le lieu de vente, en lumière du jour.</li><li>Cadrer les mains, le carnet, le téléphone, l’échange.</li><li>Garder des couleurs chaudes et naturelles.</li><li>Demander l’accord des personnes reconnaissables.</li></ul></div>
+      <div class="bad"><b>À éviter</b><ul><li>Des modèles souriants devant un fond neutre.</li><li>Des filtres saturés, des flous d’arrière-plan marqués.</li><li>Des images de banque, de bureau ou de gratte-ciel.</li><li>Des clichés de billets de banque en gros plan.</li></ul></div>
+    </div>
+    <div class="rule"></div>
+    <p class="label">Illustration — même trait que les icônes</p>
+    <div class="il-strip" style="margin-top:6px">
+      <svg viewBox="0 0 24 24" fill="none" stroke="var(--bs-forest-800)" stroke-width="1.7" stroke-linecap="round"><rect x="3.2" y="4.6" width="17.6" height="14.8" rx="2.4"/><path d="M7 9.2h6M7 13h10"/></svg>
+      <p class="tiny muted">Trait de 1,7 sur grille de 24, extrémités arrondies, aplats forêt et ivoire, lime en accent rare. Aucun dégradé, aucun effet 3 D, aucune mascotte.</p>
+    </div>
+    <div class="rule"></div>
+    <p class="label">Livrables</p>
+    <table class="spec spec--tight" style="margin-top:6px">
+      <thead><tr><th>Usage</th><th>Format</th><th>Cadre</th></tr></thead>
+      <tbody>
+        <tr><td>Page d’accueil, réseaux</td><td>JPEG sRGB, haute qualité</td><td>4:3 ou 1:1</td></tr>
+        <tr><td>Bandeau sombre</td><td>JPEG, exposition douce</td><td>16:9</td></tr>
+        <tr><td>Illustration</td><td>SVG vectoriel</td><td>Grille 24</td></tr>
+      </tbody>
+    </table>
+    <div class="page__foot"><span>09 — Photo et illustration</span><span class="folio">17</span></div>
+  </section>
+
+  <!-- ===================== 18 — TOKENS ET ACCESSIBILITE ===================== -->
+  <section class="page page--ivory">
+    <div class="page__head"><span>BizSense AI <strong>/ Charte graphique</strong></span><span>10 — Jetons et accessibilité</span></div>
+    <div class="sec-head"><span class="sec-no">10</span><h2>Jetons et accessibilité</h2></div>
+    <p class="sec-sub">Les variables sémantiques traduisent la palette en rôles. Le développeur n’utilise jamais une couleur brute : il utilise un rôle, un rayon et un espacement.</p>
+    <p class="label">Variables sémantiques — extrait de tokens.css</p>
+    <div class="code" style="margin-top:6px"><em>/* Fonds et textes */</em>
+<b>--bg-base</b>: var(--bs-ivory-200);   <em>/* fond général */</em>
+<b>--bg-surface</b>: var(--bs-ivory-050); <em>/* cartes */</em>
+<b>--bg-inverse</b>: var(--bs-forest-900);
+<b>--text-primary</b>: var(--bs-ink-900);
+<b>--text-secondary</b>: var(--bs-ink-700);
+<b>--text-muted</b>: var(--bs-ink-500);
+<b>--text-on-brand</b>: var(--bs-ivory-050);
+<em>/* Marque, accent, états */</em>
+<b>--brand-primary</b>: var(--bs-forest-900);
+<b>--brand-accent</b>: var(--bs-lime-400);
+<b>--brand-focus</b>: var(--bs-forest-600);
+<b>--status-success</b>: var(--bs-success-ink);
+<b>--status-warning</b>: var(--bs-warning-ink);
+<b>--status-danger</b>: var(--bs-danger-ink);
+<b>--state-disabled-bg</b>: var(--bs-forest-100);
+<b>--state-disabled-text</b>: var(--bs-ink-700);
+<em>/* Formes et rythme */</em>
+<b>--radius-*</b>: 8 / 12 / 16 / 20 / 999 px;
+<b>--space-*</b>: 4 → 80 px, pas de 4;</div>
+    <div class="rule"></div>
+    <div class="grid g2">
+      <div>
+        <p class="label">Cible tactile minimale — 44 × 44 px</p>
+        <div class="touch" style="margin-top:8px">
+          <div class="touch__box"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="var(--bs-forest-800)" stroke-width="1.7" stroke-linecap="round"><path d="M12 3.4 13.7 9l5.4 1.7-5.4 1.7L12 18l-1.7-5.6L4.9 10.7 10.3 9z"/></svg></div>
+          <p class="tiny muted">Même une icône de 22 px reste dans une zone cliquable de 44 px. Règle WCAG 2.5.5 : jamais deux cibles qui se chevauchent.</p>
+        </div>
+      </div>
+      <div>
+        <p class="label">États du bouton primaire « Confirmer »</p>
+        <div class="state-grid" style="margin-top:8px">
+          <div class="state-cell"><button class="btn btn--hover btn--wide" type="button">Confirmer</button><span>Survol · forêt 800</span></div>
+          <div class="state-cell"><button class="btn btn--active btn--wide" type="button">Confirmer</button><span>Actif · forêt 950</span></div>
+          <div class="state-cell"><button class="btn btn--focus btn--wide" type="button">Confirmer</button><span>Focus · anneau 2 px</span></div>
+          <div class="state-cell"><button class="btn btn--disabled btn--wide" type="button" disabled>Confirmer</button><span>Désactivé · sans action</span></div>
+          <div class="state-cell"><div class="btn btn--primary btn--wide"><span class="spinner"></span><span>Envoi…</span></div><span>Chargement · en cours</span></div>
+          <div class="state-cell"><button class="btn btn--error btn--wide" type="button">Confirmer</button><span>Erreur · à corriger</span></div>
+        </div>
+        <p class="fig">Au repos, le bouton porte le forêt 900 et le texte ivoire 050.</p>
+      </div>
+    </div>
+    <div class="rule"></div>
+    <div class="grid g3">
+      <div class="panel"><p class="label">Focus</p><p style="font-size:9px;margin-top:5px">2 px, décalage de 2 px, forêt 600. Visible au clavier sur chaque élément interactif.</p></div>
+      <div class="panel"><p class="label">Contraste</p><p style="font-size:9px;margin-top:5px">4,5:1 minimum pour le texte courant, 3:1 pour les grands titres et les bordures actives.</p></div>
+      <div class="panel"><p class="label">Mouvement</p><p style="font-size:9px;margin-top:5px">Respect de « réduire les animations » : durées ramenées à presque zéro, aucun déplacement.</p></div>
+    </div>
+    <p class="fig">Fig. 18 — Rôles sémantiques, cibles tactiles et états d’interaction.</p>
+    <div class="page__foot"><span>10 — Jetons et accessibilité</span><span class="folio">18</span></div>
+  </section>
+
+  <!-- ===================== 19 — GOUVERNANCE ===================== -->
+  <section class="page">
+    <div class="page__head"><span>BizSense AI <strong>/ Charte graphique</strong></span><span>11 — Gouvernance</span></div>
+    <div class="sec-head"><span class="sec-no">11</span><h2>Gouvernance et co-marquage</h2></div>
+    <p class="sec-sub">Une marque stable se reconnaît à son orthographe autant qu’à son logo. Ces règles s’appliquent à tout document, partenaire ou support marchand.</p>
+    <p class="label">Écriture de la marque</p>
+    <div class="copy-rule" style="margin-top:6px">
+      <div class="ok"><b>À faire</b>BizSense AI — toujours avec une majuscule à B et à S, un espace, puis AI en majuscules. « Le carnet » s’écrit entre guillemets si nécessaire.</div>
+      <div class="no"><b>À éviter</b>Bizsense, Biz Sense, BizSense.ai, BIZSENSE, « BizSense IA » sans espace, ou un logo recomposé en police tierce.</div>
+    </div>
+    <div class="rule"></div>
+    <p class="label">Co-marquage — partenaires et institutions</p>
+    <div class="co-brand" style="margin-top:6px">
+      <img src="logos/bizsense-logo-horizontal.svg" alt="BizSense AI">
+      <div class="sep"></div>
+      <span class="partner">Partenaire</span>
+      <div class="sep"></div>
+      <img src="logos/bizsense-symbole.svg" alt="" style="height:30px">
+    </div>
+    <div class="grid g2" style="margin-top:12px">
+      <div class="panel"><p class="label">Règles</p><p style="font-size:9px;margin-top:5px">Un filet vertical sépare les deux marques. Le signe du partenaire ne dépasse pas 60 % de la hauteur du nôtre. Aucune fusion de symboles, aucun aplat emprunté.</p></div>
+      <div class="panel"><p class="label">Ordre</p><p style="font-size:9px;margin-top:5px">BizSense AI en premier sur le produit et les documents communs. Le partenaire peut passer en premier lorsqu’il accueille l’opération sur son propre support.</p></div>
+    </div>
+    <div class="rule"></div>
+    <p class="label">Documents marchands et imprimés</p>
+    <div class="grid g3" style="margin-top:6px">
+      <div class="panel panel--forest"><p style="font-family:var(--bs-font-display);font-size:11px;font-weight:600">Carte de visite</p><p class="tiny" style="margin-top:4px">Logo blanc sur forêt, coordonnées en ivoire, aucune photo.</p></div>
+      <div class="panel panel--forest"><p style="font-family:var(--bs-font-display);font-size:11px;font-weight:600">Reçu</p><p class="tiny" style="margin-top:4px">Logo compact, montant tabulaire, mention « confirmé ».</p></div>
+      <div class="panel panel--forest"><p style="font-family:var(--bs-font-display);font-size:11px;font-weight:600">Papier à en-tête</p><p class="tiny" style="margin-top:4px">Filet forêt de 2 pt, corps encre 900, A4.</p></div>
+    </div>
+    <div class="rule"></div>
+    <p class="label">Liste de contrôle avant publication</p>
+    <ul class="checklist" style="margin-top:6px">
+      <li><i></i><span>Logo officiel SVG, non recomposé</span></li>
+      <li><i></i><span>Couleurs HEX conformes aux tokens</span></li>
+      <li><i></i><span>Prompt et Manrope chargées</span></li>
+      <li><i></i><span>Contrastes AA vérifiés</span></li>
+      <li><i></i><span>Cibles tactiles de 44 px</span></li>
+      <li><i></i><span>Focus clavier visible</span></li>
+      <li><i></i><span>Texte en français naturel</span></li>
+      <li><i></i><span>Confirmation financière explicite</span></li>
+      <li><i></i><span>Montants avec espaces et FCFA</span></li>
+      <li><i></i><span>Fichiers sources archivés</span></li>
+    </ul>
+    <p class="fig">Fig. 19 — Règles de gouvernance et grille de validation.</p>
+    <div class="page__foot"><span>11 — Gouvernance</span><span class="folio">19</span></div>
+  </section>
+
+  <!-- ===================== 20 — LANGAGE COMPTOIR ===================== -->
+  <section class="page page--ivory">
+    <div class="page__head"><span>BizSense AI <strong>/ Charte graphique</strong></span><span>12 — Langage comptoir</span></div>
+    <div class="sec-head"><span class="sec-no">12</span><h2>Langage comptoir</h2></div>
+    <p class="sec-sub">Traduire le métier en mots naturels. Un commerçant doit comprendre la phrase du premier coup, sans connaître le vocabulaire bancaire.</p>
+    <p class="label">Glossaire de référence</p>
+    <table class="spec spec--tight spec--left" style="margin-top:6px">
+      <thead><tr><th>Terme technique</th><th>À dire au comptoir</th><th>En phrase</th></tr></thead>
+      <tbody>
+        <tr><td>Trésorerie</td><td>Argent disponible</td><td>« Votre argent disponible est de 1 248 500 FCFA. »</td></tr>
+        <tr><td>Créance</td><td>Client qui vous doit</td><td>« 3 clients vous doivent de l’argent. »</td></tr>
+        <tr><td>Rapprochement</td><td>Vérifier la caisse</td><td>« Vérifions ensemble votre caisse. »</td></tr>
+        <tr><td>Transaction</td><td>Vente ou dépense</td><td>« Vente de 25 000 FCFA enregistrée. »</td></tr>
+        <tr><td>Solde</td><td>Montant restant</td><td>« Il reste 86 000 FCFA à recevoir. »</td></tr>
+        <tr><td>Écart de caisse</td><td>La caisse ne tombe pas juste</td><td>« Il manque 2 500 FCFA dans la caisse. »</td></tr>
+        <tr><td>Notification</td><td>Rappel, message</td><td>« Je vous envoie un rappel demain. »</td></tr>
+        <tr><td>Rapport</td><td>Résumé de la semaine</td><td>« Voici le résumé de votre semaine. »</td></tr>
+      </tbody>
+    </table>
+    <div class="rule"></div>
+    <p class="label">Avant / après — exemples d’interface et de messages</p>
+    <div class="copy-row" style="margin-top:6px"><div class="before"><b>À éviter</b><br>Transaction processed successfully. Votre solde a été mis à jour.</div><div class="after"><b>À privilégier</b><br>Vente de 25 000 FCFA enregistrée. Solde disponible : 1 248 500 FCFA.</div></div>
+    <div class="copy-row"><div class="before"><b>À éviter</b><br>Veuillez confirmer l’opération susmentionnée afin de procéder à la validation.</div><div class="after"><b>À privilégier</b><br>Confirmez-vous cette vente de 25 000 FCFA ?</div></div>
+    <div class="copy-row"><div class="before"><b>À éviter</b><br>Vous avez 3 créances en attente de règlement.</div><div class="after"><b>À privilégier</b><br>3 clients vous doivent de l’argent. Le plus ancien : 12 jours.</div></div>
+    <div class="copy-row"><div class="before"><b>À éviter</b><br>Votre flux de trésorerie est négatif sur la période.</div><div class="after"><b>À privilégier</b><br>Vous avez dépensé plus que vendu cette semaine.</div></div>
+    <p class="fig">Fig. 20 — Le fond ne change pas : le langage le rend compréhensible.</p>
+    <div class="page__foot"><span>12 — Langage comptoir</span><span class="folio">20</span></div>
+  </section>
+
+  <!-- ===================== 21 — APPLICATIONS NUMERIQUES ===================== -->
+  <section class="page page--ivory">
+    <div class="page__head"><span>BizSense AI <strong>/ Charte graphique</strong></span><span>13 — Applications</span></div>
+    <div class="sec-head"><span class="sec-no">13</span><h2>Applications numériques</h2></div>
+    <p class="sec-sub">Les mêmes tokens produisent une expérience cohérente entre le tableau de bord web et la conversation WhatsApp.</p>
+    <p class="label">Espace marchand — vue d’ensemble</p>
+    <div class="dash" style="margin-top:6px">
+      <div class="dash__top"><img src="logos/bizsense-logo-horizontal.svg" alt=""><span class="tag">Semaine du 9 au 15 novembre</span></div>
+      <p style="font-family:var(--bs-font-display);font-size:17px;font-weight:600;margin-bottom:9px">Votre activité en un coup d’œil</p>
+      <div class="grid g3" style="gap:8px">
+        <div class="metric"><span>Solde disponible</span><b class="num">1 248 500</b><span>FCFA</span></div>
+        <div class="metric"><span>Ventes</span><b class="num">312 500</b><span>FCFA</span></div>
+        <div class="metric"><span>Crédits en cours</span><b class="num">86 000</b><span>FCFA</span></div>
+      </div>
+    </div>
+    <p class="fig">Fig. 21 — Tableau de bord : fond ivoire, cartes blanches, chiffres tabulaires.</p>
+    <div class="rule"></div>
+    <p class="label">Assistant WhatsApp — message et confirmation</p>
+    <div class="wa" style="margin-top:6px">
+      <div class="bubble">Bonjour ! Envoyez-moi une vente, une dépense ou un crédit, je m’en occupe.</div>
+      <div class="bubble bubble--out">Vente de 25 000 FCFA — Mme Kossi — espèces.<small>10:41 ✓✓</small></div>
+      <div class="bubble">J’ai noté : vente de 25 000 FCFA pour Mme Kossi, en espèces. Confirmez-vous ?<small>10:41</small></div>
+      <div class="bubble bubble--out">Oui, confirmé.<small>10:42 ✓✓</small></div>
+      <div class="bubble">C’est enregistré. Votre solde disponible est de 1 248 500 FCFA.</div>
+    </div>
+    <p class="fig">Fig. 22 — Le vert forêt identifie les réponses de la marque ; le texte reste en français.</p>
+    <div class="page__foot"><span>13 — Applications</span><span class="folio">21</span></div>
+  </section>
+
+  <!-- ===================== 22 — PAPIER ET RESEAUX ===================== -->
+  <section class="page">
+    <div class="page__head"><span>BizSense AI <strong>/ Charte graphique</strong></span><span>14 — Papier et réseaux</span></div>
+    <div class="sec-head"><span class="sec-no">14</span><h2>Supports imprimés et sociaux</h2></div>
+    <p class="sec-sub">En impression, le logo complet reste en tête de page et le symbole seul sur les petits formats. Les aplats sont convertis en CMYK avant export.</p>
+    <div class="grid g2">
+      <div>
+        <p class="label">Carte de visite — recto</p>
+        <div class="card-business" style="margin-top:6px">
+          <img src="logos/bizsense-logo-horizontal-blanc.svg" alt="">
+          <div><b style="font-size:9px">Boutique Ama — Lomé</b><br><span>+228 55 51 46 84 · bizsense.ai</span></div>
+        </div>
+        <p class="fig">Fig. 23 — 85 × 55 mm, fond forêt, texte ivoire.</p>
+      </div>
+      <div>
+        <p class="label">Papier à en-tête</p>
+        <div class="letterhead" style="margin-top:6px">
+          <div class="letterhead__top"><img src="logos/bizsense-logo-horizontal.svg" alt=""><span class="tiny muted">Lomé, le 12 novembre 2026</span></div>
+          <p><b style="color:var(--bs-forest-900)">Objet : relevé hebdomadaire</b><br>Chère commerçante, vos ventes de la semaine atteignent 312 500 FCFA...</p>
+        </div>
+        <p class="fig">Fig. 24 — A4, en-tête forêt 2 pt, corps encre 900.</p>
+      </div>
+    </div>
+    <div class="rule"></div>
+    <div class="grid g3">
+      <div>
+        <p class="label">Publication carrée</p>
+        <div class="social" style="margin-top:6px"><span class="tag tag--lime">WhatsApp et Web</span><b>Votre commerce, enfin clair.</b><img src="logos/bizsense-logo-horizontal-blanc.svg" alt=""></div>
+      </div>
+      <div>
+        <p class="label">Favicon et icône d’application</p>
+        <div class="stage" style="margin-top:6px;display:flex;gap:12px;align-items:center;justify-content:center">
+          <img src="logos/favicon.svg" alt="" width="56" height="56">
+          <img src="logos/favicon.svg" alt="" width="16" height="16">
+        </div>
+        <p class="fig">Fig. 25 — Symbole seul, lisible à 16 px.</p>
+      </div>
+      <div>
+        <p class="label">Reçu de transaction</p>
+        <div class="panel" style="margin-top:6px">
+          <img src="logos/bizsense-logo-horizontal.svg" alt="" style="height:22px">
+          <div class="tiny" style="margin-top:8px;border-top:1px dashed var(--bs-line-strong);padding-top:6px">Vente confirmée<br><b class="num" style="font-size:15px">25 000 FCFA</b><br><span class="muted">Mme Kossi · 12/11/2026</span></div>
+        </div>
+      </div>
+    </div>
+    <div class="page__foot"><span>14 — Papier et réseaux</span><span class="folio">22</span></div>
+  </section>
+
+  <!-- ===================== 23 — VOIX ET TON ===================== -->
+  <section class="page page--ivory">
+    <div class="page__head"><span>BizSense AI <strong>/ Charte graphique</strong></span><span>15 — Voix et ton</span></div>
+    <div class="sec-head"><span class="sec-no">15</span><h2>Voix et ton</h2></div>
+    <p class="sec-sub">La voix est celle d’un assistant compétent qui parle le langage du commerce de proximité. Elle s’applique au produit, aux messages WhatsApp et aux documents.</p>
+    <div class="grid g2">
+      <div>
+        <div class="voice"><b>Clair avant d’être brillant</b><p>Une phrase, une information. Les chiffres précèdent l’explication.</p></div>
+        <div class="voice"><b>Confirmer, jamais deviner</b><p>Aucune écriture financière sans accord explicite du commerçant.</p></div>
+        <div class="voice"><b>Parler comme au comptoir</b><p>Des mots simples, pas de jargon bancaire ni d’anglicismes.</p></div>
+      </div>
+      <div>
+        <div class="voice"><b>Respecter l’argent du commerçant</b><p>Distinguer l’argent disponible de l’argent attendu.</p></div>
+        <div class="voice"><b>Être sobre dans la célébration</b><p>Un « C’est enregistré » suffit ; pas de félicitations superflues.</p></div>
+        <div class="voice"><b>Rester français</b><p>Toute interface et tout message visible est en français naturel.</p></div>
+      </div>
+    </div>
+    <div class="rule"></div>
+    <p class="label">Signature — quatre tournures à réutiliser</p>
+    <div class="grid g2" style="margin-top:6px">
+      <div class="panel panel--forest"><p style="font-family:var(--bs-font-display);font-size:13px;font-weight:600;margin-top:4px">« C’est enregistré. »</p><p class="tiny" style="margin-top:5px">Après une confirmation, sans commentaire.</p></div>
+      <div class="panel panel--forest"><p style="font-family:var(--bs-font-display);font-size:13px;font-weight:600;margin-top:4px">« Confirmez-vous ? »</p><p class="tiny" style="margin-top:5px">Avant toute écriture financière.</p></div>
+      <div class="panel panel--forest"><p style="font-family:var(--bs-font-display);font-size:13px;font-weight:600;margin-top:4px">« Votre argent disponible. »</p><p class="tiny" style="margin-top:5px">Pour le solde, jamais « trésorerie ».</p></div>
+      <div class="panel panel--forest"><p style="font-family:var(--bs-font-display);font-size:13px;font-weight:600;margin-top:4px">« On vérifie ensemble. »</p><p class="tiny" style="margin-top:5px">Pour un écart de caisse, sans blame.</p></div>
+    </div>
+    <div class="rule"></div>
+    <div class="callout">La voix ne change pas le fond : elle rend le fond compréhensible. Les exemples concrets de réécriture figurent au chapitre 12.</div>
+    <p class="fig">Fig. 26 — Principes de voix et tournures de signature.</p>
+    <div class="page__foot"><span>15 — Voix et ton</span><span class="folio">23</span></div>
+  </section>
+
+  <!-- ===================== 24 — PRODUCTION ===================== -->
+  <section class="page">
+    <div class="page__head"><span>BizSense AI <strong>/ Charte graphique</strong></span><span>16 — Production</span></div>
+    <div class="sec-head"><span class="sec-no">16</span><h2>Production et fichiers</h2></div>
+    <p class="sec-sub">Valeurs de référence et nomenclature des fichiers livrés. Aucun fichier applicatif n’a été modifié lors de la création de cette charte.</p>
+    <div class="grid g2">
+      <div>
+        <p class="label">Spécifications d’export</p>
+        <table class="spec spec--tight" style="margin-top:6px">
+          <thead><tr><th>Support</th><th>Format</th><th>Profil</th></tr></thead>
+          <tbody>
+            <tr><td>Écran</td><td>SVG / PNG 2×</td><td>sRGB, fond transparent</td></tr>
+            <tr><td>Impression</td><td>PDF / AI</td><td>CMYK, 300 dpi, fonds perdus 3 mm</td></tr>
+            <tr><td>Image de marque</td><td>SVG vectoriel</td><td>Traits convertis en contours</td></tr>
+            <tr><td>Photo</td><td>JPEG haute qualité</td><td>sRGB, recadrage 4:3 ou 1:1</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <div>
+        <p class="label">Fichiers livrés</p>
+        <div style="margin-top:6px">
+          <div class="file-row"><code>charte.html</code><span>Document de marque, 24 pages</span></div>
+          <div class="file-row"><code>tokens.css</code><span>Variables de marque</span></div>
+          <div class="file-row"><code>logos/*.svg</code><span>7 fichiers vectoriels</span></div>
+        </div>
+        <p class="fig">Le logotype SVG est vectorisé à partir de Prompt SemiBold : aucune police n’est requise pour l’afficher.</p>
+      </div>
+    </div>
+    <div class="rule"></div>
+    <p class="label">Intégration progressive — à faire</p>
+    <div class="grid g2" style="margin-top:6px">
+      <div class="panel panel--forest">
+        <p style="font-family:var(--bs-font-display);font-size:12px;font-weight:600">1 · Unifier les fonds</p>
+        <p class="tiny" style="margin-top:4px">Remplacer les trois fonds concurrents (lavande, crème, beige) par ivoire 200.</p>
+      </div>
+      <div class="panel panel--forest">
+        <p style="font-family:var(--bs-font-display);font-size:12px;font-weight:600">2 · Unifier la typographie</p>
+        <p class="tiny" style="margin-top:4px">Prompt pour les titres, Manrope pour le corps et les chiffres, partout.</p>
+      </div>
+      <div class="panel panel--forest">
+        <p style="font-family:var(--bs-font-display);font-size:12px;font-weight:600">3 · Corriger les contrastes</p>
+        <p class="tiny" style="margin-top:4px">Remplacer le gris atténué actuel (2,68:1) par encre 500 (5,27:1 sur ivoire 050).</p>
+      </div>
+      <div class="panel panel--forest">
+        <p style="font-family:var(--bs-font-display);font-size:12px;font-weight:600">4 · Remplacer le « b. » texte</p>
+        <p class="tiny" style="margin-top:4px">Utiliser le SVG officiel dans la barre latérale, l’administration et la page d’accueil.</p>
+      </div>
+    </div>
+    <div class="rule"></div>
+    <p class="label">Historique des versions</p>
+    <div class="file-row"><code>1.0 — 26 novembre 2026</code><span>Direction « Le carnet » validée, palette et logos livrés.</span></div>
+    <div class="file-row"><code>1.1 — 26 novembre 2026</code><span>Charte portée à 24 pages : grille, WhatsApp, photo, jetons, gouvernance et glossaire.</span></div>
+    <div class="page__foot"><span>16 — Production</span><span class="folio">24</span></div>
+  </section>
+
+</div>
+<script>
+  (function () {
+    if (!('IntersectionObserver' in window) || window.matchMedia('print').matches) return
+    var targets = document.querySelectorAll(
+      '.sec-head, .sec-sub, .panel, .stage, .swatch, table.spec, .callout, .misuse, .file-row, .g2 > div, .g3 > div, .g4 > div'
+    )
+    targets.forEach(function (el, index) {
+      el.classList.add('reveal')
+      el.style.transitionDelay = Math.min(index % 6, 5) * 45 + 'ms'
+    })
+    var observer = new IntersectionObserver(function (entries) {
+      entries.forEach(function (entry) {
+        if (entry.isIntersecting) {
+          entry.target.classList.add('is-visible')
+          observer.unobserve(entry.target)
+        }
+      })
+    }, { rootMargin: '0px 0px -6% 0px', threshold: 0.05 })
+    targets.forEach(function (el) { observer.observe(el) })
+  })()
+</script>
+</body>
+</html>

@@ -63,6 +63,7 @@ def _production_settings(**overrides):
         "smtp_host": "smtp.example.com",
         "smtp_from": "BizSense <no-reply@example.com>",
         "privacy_contact_email": "privacy@example.com",
+        "proxy_shared_secret": "proxy-shared-secret-production-123456",
         "whatsapp_provider": "cloud",
         "whatsapp_verify_token": "verify-token-production-1234",
         "whatsapp_app_secret": "0123456789abcdef",
@@ -239,6 +240,30 @@ def test_web_whatsapp_collision_on_postgres_migrated_to_head():
 
 
 # ---------- P2 : production et fournisseur ----------
+
+
+def test_production_requires_console_email_to_be_refused():
+    with pytest.raises(RuntimeError, match="EMAIL_PROVIDER"):
+        validate_runtime_security(_production_settings(email_provider="console"))
+
+
+def test_production_requires_proxy_secret_and_mfa_policy():
+    with pytest.raises(RuntimeError, match="PROXY_SHARED_SECRET"):
+        validate_runtime_security(_production_settings(proxy_shared_secret=""))
+    with pytest.raises(RuntimeError, match="ADMIN_MFA_REQUIRED_IN_PRODUCTION"):
+        validate_runtime_security(_production_settings(admin_mfa_required_in_production=False))
+
+
+def test_production_postgres_requires_tls():
+    with pytest.raises(RuntimeError, match="sslmode"):
+        validate_runtime_security(
+            _production_settings(database_url="postgresql://u:p@db.example.com:5432/biz")
+        )
+    validate_runtime_security(
+        _production_settings(
+            database_url="postgresql://u:p@db.example.com:5432/biz?sslmode=require"
+        )
+    )
 
 
 def test_production_rejects_simulated_whatsapp_provider():

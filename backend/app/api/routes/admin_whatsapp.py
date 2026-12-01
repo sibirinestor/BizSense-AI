@@ -106,7 +106,9 @@ def whatsapp_supervision_status(
     return {
         "provider": provider,
         "cloud_configured": configured,
-        "display_phone_number": mask_phone(settings.whatsapp_display_phone_number),
+        "display_phone_number": mask_phone(
+            getattr(settings, "whatsapp_business_phone_number", "") or settings.whatsapp_display_phone_number
+        ),
         "phone_number_id_masked": _mask(settings.whatsapp_phone_number_id),
         "webhook": {
             "last_received_at": _iso(last_webhook.received_at) if last_webhook else None,

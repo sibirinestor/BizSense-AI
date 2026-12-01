@@ -18,8 +18,10 @@ from app.services.financial_analysis_provider import (
     FinancialAnalysisAuthenticationError,
     FinancialAnalysisConfigurationError,
     FinancialAnalysisDisabled,
+    FinancialAnalysisPaymentRequired,
     FinancialAnalysisProvider,
     FinancialAnalysisResult,
+    FinancialAnalysisRateLimited,
     FinancialAnalysisTimeout,
     FinancialAnalysisUnavailable,
 )
@@ -49,8 +51,10 @@ class _DisabledFinancialAnalysisProvider:
 class _FallbackFinancialAnalysisProvider:
     """Essaie les modèles dans l'ordre, un seul appel chacun.
 
-    Le repli n'a lieu que si le fournisseur a rejeté l'appel (non facturé). Un
-    délai dépassé ou une réponse invalide a pu être facturé : pas de second appel.
+    Le repli n'a lieu que sur une indisponibilité générique du modèle. Les
+    limites (429), paiements insuffisants (402), authentifications, timeouts et
+    réponses invalides sont terminaux : aucun second appel, afin de ne jamais
+    contourner un quota ni répéter un appel dont l'issue est incertaine (D3, D12).
     """
 
     name = "rodium"
@@ -62,7 +66,12 @@ class _FallbackFinancialAnalysisProvider:
         for provider in self._providers[:-1]:
             try:
                 return await provider.analyze(snapshot)
-            except (FinancialAnalysisTimeout, FinancialAnalysisAuthenticationError):
+            except (
+                FinancialAnalysisTimeout,
+                FinancialAnalysisAuthenticationError,
+                FinancialAnalysisRateLimited,
+                FinancialAnalysisPaymentRequired,
+            ):
                 raise
             except FinancialAnalysisUnavailable as exc:
                 logger.warning("Financial analysis falls back to next model (%s)", exc.code)

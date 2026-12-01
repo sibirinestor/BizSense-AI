@@ -4,7 +4,14 @@ import { Modal, Popover } from './ui.jsx'
 import { useStore } from '../lib/store.jsx'
 import { useRouter, ROUTES } from '../lib/router.jsx'
 import { formatRange, formatRangeCompact } from '../lib/format.js'
-import { whatsappLink } from '../lib/siteConfig.js'
+import {
+  CONTACT_EMAIL,
+  SUPPORT_PHONE,
+  SUPPORT_PHONE_DISPLAY,
+  WHATSAPP_NUMBER_DISPLAY,
+  mailtoLink,
+  supportPhoneLink,
+} from '../lib/siteConfig.js'
 
 const NAV = [
   { to: '/', label: 'Vue d’ensemble', icon: 'overview' },
@@ -390,33 +397,74 @@ export function AppShell({ children, drawerOpen, setDrawerOpen }) {
         open={helpOpen}
         onClose={() => setHelpOpen(false)}
         title="Parlons de votre boutique."
-        subtitle="Une question sur vos chiffres, un blocage, une idée ? L’équipe répond en français, du lundi au samedi."
+        subtitle={
+          SUPPORT_PHONE || CONTACT_EMAIL
+            ? 'Une question sur vos chiffres, un blocage, une idée ? L’équipe répond en français, du lundi au samedi.'
+            : 'Une question sur vos chiffres, un blocage, une idée ? Le contact d’assistance sera publié prochainement.'
+        }
         footer={
           <>
-            <a
-              className="btn btn--primary btn--block btn--lg"
-              href={whatsappLink(
-                'Bonjour, je suis ' + user.name + ' de ' + business.name + '. J’ai une question sur BizSense AI.',
-              )}
-              target="_blank"
-              rel="noreferrer"
-            >
-              <Icon name="whatsapp" size={17} />
-              Écrire sur WhatsApp
-            </a>
-            <p className="modal__hint">Réponse moyenne en moins de 2 heures · 08:00 – 19:00</p>
+            {SUPPORT_PHONE ? (
+              <a
+                className="btn btn--primary btn--block btn--lg"
+                href={supportPhoneLink()}
+              >
+                <Icon name="help" size={17} />
+                Appeler l’assistance
+              </a>
+            ) : CONTACT_EMAIL ? (
+              <a
+                className="btn btn--primary btn--block btn--lg"
+                href={mailtoLink(
+                  'Assistance BizSense AI',
+                  `Bonjour, je suis ${user.name} de ${business.name}.`,
+                )}
+              >
+                Écrire à l’assistance
+              </a>
+            ) : (
+              <p className="modal__hint" role="status">
+                Le numéro d’assistance sera publié prochainement. Aucun numéro fictif n’est affiché.
+              </p>
+            )}
+            {SUPPORT_PHONE && (
+              <p className="modal__hint">
+                Assistance humaine · {SUPPORT_PHONE_DISPLAY}
+              </p>
+            )}
           </>
         }
       >
         <div className="stack" style={{ gap: 12 }}>
           <div className="summary-box">
-            <p className="summary-box__label">Ligne directe</p>
-            <p style={{ fontSize: 18, fontWeight: 800, marginTop: 4 }}>{business.phone}</p>
-            <p className="field-hint" style={{ marginTop: 2 }}>Appel et WhatsApp</p>
+            <p className="summary-box__label">Assistance humaine</p>
+            {SUPPORT_PHONE ? (
+              <a
+                href={supportPhoneLink()}
+                style={{ display: 'inline-block', fontSize: 18, fontWeight: 800, marginTop: 4 }}
+              >
+                {SUPPORT_PHONE_DISPLAY}
+              </a>
+            ) : CONTACT_EMAIL ? (
+              <a
+                href={mailtoLink('Assistance BizSense AI')}
+                style={{ display: 'inline-block', fontSize: 16, fontWeight: 800, marginTop: 4 }}
+              >
+                {CONTACT_EMAIL}
+              </a>
+            ) : (
+              <p style={{ fontSize: 15, fontWeight: 700, marginTop: 4 }}>
+                Contact bientôt disponible
+              </p>
+            )}
+            <p className="field-hint" style={{ marginTop: 2 }}>
+              Une personne de l’équipe BizSense AI, distincte de l’assistant automatique.
+            </p>
           </div>
           <p style={{ fontSize: 12.5, color: 'var(--muted)', lineHeight: 1.6 }}>
-            Votre interlocuteur voit votre boutique et vos dernières opérations, vous n’avez rien à
-            réexpliquer.
+            L’assistant automatique reste disponible sur WhatsApp au {WHATSAPP_NUMBER_DISPLAY}
+            {' '}pour enregistrer vos opérations. L’assistance humaine traite les questions sur
+            votre compte et les signalements.
           </p>
         </div>
       </Modal>

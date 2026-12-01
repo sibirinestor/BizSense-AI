@@ -1,7 +1,8 @@
 from datetime import datetime, timezone
+from decimal import Decimal
 from uuid import uuid4
 
-from sqlalchemy import Boolean, DateTime, ForeignKey, Integer, String
+from sqlalchemy import Boolean, DateTime, ForeignKey, Integer, Numeric, String
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.db.session import Base
@@ -39,6 +40,16 @@ class Product(Base):
     unit: Mapped[str] = mapped_column(String(32), nullable=False, default="pièce")
     purchase_price: Mapped[int | None] = mapped_column(Integer, nullable=True)
     sale_price: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    # Le suivi de stock est opt-in : un produit existant sans inventaire peut
+    # continuer à être vendu sans bloquer une vente. Dès qu'il est activé, une
+    # vente sans stock suffisant est refusée.
+    track_stock: Mapped[bool] = mapped_column(
+        Boolean, default=False, nullable=False, server_default="0"
+    )
+    quantity: Mapped[Decimal] = mapped_column(
+        Numeric(12, 3), default=Decimal("0"), nullable=False, server_default="0"
+    )
+    low_stock_threshold: Mapped[Decimal | None] = mapped_column(Numeric(12, 3), nullable=True)
     is_active: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
     updated_at: Mapped[datetime] = mapped_column(

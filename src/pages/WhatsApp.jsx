@@ -5,7 +5,15 @@ import { useRouter } from '../lib/router.jsx'
 import { whatsappApi } from '../lib/api.js'
 import { useStore } from '../lib/store.jsx'
 import { formatFCFA, formatNumber } from '../lib/format.js'
-import { whatsappLink } from '../lib/siteConfig.js'
+import {
+  SUPPORT_PHONE,
+  SUPPORT_PHONE_DISPLAY,
+  WHATSAPP_NUMBER_DISPLAY,
+  formatPhoneNumber,
+  mailtoLink,
+  supportPhoneLink,
+  whatsappLink,
+} from '../lib/siteConfig.js'
 
 const PROMPTS = [
   {
@@ -14,7 +22,7 @@ const PROMPTS = [
   },
   {
     title: 'Consulter votre solde',
-    example: '« Combien ai-je sur Mobile Money ? »',
+    example: '« Combien ai-je sur Flooz ? »',
   },
   {
     title: 'Suivre un crédit client',
@@ -127,9 +135,39 @@ function LinkWhatsApp() {
   )
 }
 
+function SupportCard() {
+  const supportLink = supportPhoneLink()
+  const emailLink = mailtoLink('Demande d’assistance BizSense AI')
+
+  return (
+    <section className="card" aria-labelledby="support-title">
+      <h2 className="card-title" id="support-title" style={{ fontSize: 19 }}>
+        Besoin d’une personne ?
+      </h2>
+      <p className="card-sub">
+        L’assistance humaine est distincte de l’assistant automatique. Elle traite les questions,
+        les blocages et les signalements.
+      </p>
+      {SUPPORT_PHONE ? (
+        <a className="btn btn--soft btn--block" style={{ marginTop: 14 }} href={supportLink}>
+          Appeler l’assistance · {SUPPORT_PHONE_DISPLAY}
+        </a>
+      ) : (
+        <p className="card-sub" style={{ marginTop: 14 }}>
+          Le numéro d’assistance sera publié prochainement. Aucun numéro fictif n’est affiché.
+        </p>
+      )}
+      {emailLink && (
+        <a className="btn btn--soft btn--block" style={{ marginTop: 8 }} href={emailLink}>
+          Écrire à l’équipe
+        </a>
+      )}
+    </section>
+  )
+}
+
 function LiveAssistant({ navigate }) {
   const {
-    business,
     sendAssistantMessage,
     pendingSales,
     notify,
@@ -139,6 +177,8 @@ function LiveAssistant({ navigate }) {
   const [text, setText] = useState('')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
+  const botNumber =
+    formatPhoneNumber(whatsappStatus?.business_number) || WHATSAPP_NUMBER_DISPLAY
 
   async function send(event) {
     event.preventDefault()
@@ -201,11 +241,11 @@ function LiveAssistant({ navigate }) {
             : 'Aperçu · WhatsApp non connecté'}
         </span>
         <div>
-          <p className="connected__phone">{business.phone}</p>
+          <p className="connected__phone">{botNumber}</p>
           <p className="connected__text">
             {whatsappStatus?.cloud_configured
-              ? 'Vos messages texte et vocaux sont reçus en toute sécurité et traités automatiquement.'
-              : 'Ce mode vous permet de découvrir l’assistant. Aucun message WhatsApp réel n’est envoyé ni reçu.'}
+              ? 'Canal automatisé BizSense AI · vos messages texte et vocaux sont reçus en toute sécurité et traités automatiquement.'
+              : 'Canal automatisé BizSense AI · aperçu. Aucun message WhatsApp réel n’est envoyé ni reçu.'}
           </p>
         </div>
         <span className={`badge ${whatsappStatus?.cloud_configured ? 'badge--ok' : 'badge--warn'}`}>
@@ -233,6 +273,8 @@ function LiveAssistant({ navigate }) {
               </p>
             </section>
           )}
+          <SupportCard />
+
           <section className="card" aria-labelledby="live-natural-title">
             <h2 className="card-title" id="live-natural-title">
               Dites-le naturellement.
@@ -395,13 +437,14 @@ export default function WhatsApp() {
 
       <div className="connected">
         <span className="connected__badge">
-          <span className="dot dot--ok" />
-          Connecté
+          <span className="dot dot--warn" />
+          Aperçu
         </span>
         <div>
-          <p className="connected__phone">{business.phone}</p>
+          <p className="connected__phone">{WHATSAPP_NUMBER_DISPLAY}</p>
           <p className="connected__text">
-            L’assistant de votre boutique est prêt. Vous seul accédez à vos données financières.
+            Canal automatisé BizSense AI · aperçu de l’assistant. Aucun message WhatsApp réel
+            n’est envoyé ni reçu.
           </p>
         </div>
         <a className="btn btn--primary" href={link} target="_blank" rel="noreferrer">
@@ -412,6 +455,8 @@ export default function WhatsApp() {
 
       <div className="grid grid--2 mt-gap" style={{ alignItems: 'start' }}>
         <div className="stack-gap">
+          <SupportCard />
+
           <section className="card" aria-labelledby="natural-title">
             <h2 className="card-title" id="natural-title">
               Dites-le naturellement.
@@ -506,8 +551,8 @@ export default function WhatsApp() {
                         onChange={(e) => setDraft((d) => ({ ...d, method: e.target.value }))}
                       >
                         <option value="cash">Espèces</option>
-                        <option value="tmoney">TMoney</option>
-                        <option value="flooz">Flooz</option>
+                        <option value="tmoney">T-Money / Mixx by Yas</option>
+                        <option value="flooz">Flooz (Moov Money)</option>
                       </select>
                     </label>
                   </div>
@@ -523,7 +568,13 @@ export default function WhatsApp() {
                     </div>
                     <div className="chat-card__row">
                       <span>Paiement</span>
-                      <span>{draft.method === 'cash' ? 'Espèces' : draft.method === 'tmoney' ? 'TMoney' : 'Flooz'}</span>
+                      <span>
+                        {draft.method === 'cash'
+                          ? 'Espèces'
+                          : draft.method === 'tmoney'
+                            ? 'T-Money / Mixx by Yas'
+                            : 'Flooz (Moov Money)'}
+                      </span>
                     </div>
                   </div>
                 )}

@@ -8,24 +8,18 @@ from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, joinedload
 
+from app.core.time_utils import as_utc
 from app.models.enums import PaymentMethod, TransactionStatus, TransactionType
 from app.models.finance import Customer, CustomerReceivable, Transaction
 from app.models.merchant import User
 from app.schemas.receivable import CustomerCreate, RepaymentCreate
 from app.services.audit_service import record_audit
 from app.services.confirmation_service import get_or_create_default_account
+from app.services.db_locking import lock_instance
 
 
 def utcnow() -> datetime:
     return datetime.now(timezone.utc)
-
-
-def as_utc(value: datetime | None) -> datetime | None:
-    if value is None:
-        return None
-    if value.tzinfo is None:
-        return value.replace(tzinfo=timezone.utc)
-    return value.astimezone(timezone.utc)
 
 
 def normalize_name(name: str) -> str:
@@ -78,13 +72,28 @@ def create_customer(
     return customer
 
 
-def list_customers(db: Session, *, business_id: str, limit: int = 200) -> list[Customer]:
+def list_customers(
+    db: Session,
+    *,
+    business_id: str,
+    search: str | None = None,
+    limit: int = 200,
+    offset: int = 0,
+) -> list[Customer]:
+    """Liste paginée, filtrée sur le nom normalisé si ``search`` est fourni.
+
+    ``search`` est indispensable au-delà de la première page : rechercher un
+    client par nom dans une seule page conduirait à en recréer un doublon.
+    """
+    stmt = select(Customer).where(Customer.business_id == business_id)
+    normalized = normalize_name(search or "")
+    if normalized:
+        stmt = stmt.where(Customer.normalized_name.contains(normalized))
     return list(
         db.execute(
-            select(Customer)
-            .where(Customer.business_id == business_id)
-            .order_by(Customer.name.asc())
-            .limit(limit)
+            stmt.order_by(Customer.name.asc())
+            .offset(max(0, offset))
+            .limit(max(1, limit))
         ).scalars().all()
     )
 
@@ -122,6 +131,27 @@ def list_receivables(
     return list(db.execute(stmt).scalars().all())
 
 
+def _find_repayment_by_key(
+    db: Session, *, business_id: str, idempotency_key: str
+) -> Transaction | None:
+    return db.execute(
+        select(Transaction).where(
+            Transaction.business_id == business_id,
+            Transaction.idempotency_key == idempotency_key,
+        )
+    ).scalars().first()
+
+
+def _repayment_matches(
+    existing: Transaction, receivable: CustomerReceivable, payload: RepaymentCreate
+) -> bool:
+    return (
+        existing.type == TransactionType.CUSTOMER_REPAYMENT
+        and existing.related_receivable_id == receivable.id
+        and existing.amount == payload.amount
+    )
+
+
 def repay_receivable(
     db: Session,
     *,
@@ -131,18 +161,11 @@ def repay_receivable(
     actor: User,
     request: Request | None = None,
 ) -> tuple[Transaction, CustomerReceivable, bool]:
-    existing = db.execute(
-        select(Transaction).where(
-            Transaction.business_id == receivable.business_id,
-            Transaction.idempotency_key == idempotency_key,
-        )
-    ).scalars().first()
+    existing = _find_repayment_by_key(
+        db, business_id=receivable.business_id, idempotency_key=idempotency_key
+    )
     if existing is not None:
-        if (
-            existing.type != TransactionType.CUSTOMER_REPAYMENT
-            or existing.related_receivable_id != receivable.id
-            or existing.amount != payload.amount
-        ):
+        if not _repayment_matches(existing, receivable, payload):
             raise ReceivableServiceError(
                 "Cette clé d'idempotence a déjà été utilisée pour une autre opération.",
                 status_code=409,
@@ -151,18 +174,25 @@ def repay_receivable(
 
     if receivable.status not in {"open", "partially_paid"} or receivable.outstanding_amount <= 0:
         raise ReceivableServiceError("Cette créance est déjà soldée.", status_code=409)
-    if payload.amount > receivable.outstanding_amount:
-        raise ReceivableServiceError(
-            f"Le remboursement dépasse la créance restante ({receivable.outstanding_amount} FCFA).",
-            status_code=409,
-        )
 
     method = PaymentMethod(payload.payment_method)
+    # Ordre de verrouillage global : compte financier d'abord, créance ensuite.
     account = get_or_create_default_account(
         db, business_id=receivable.business_id, payment_method=method, for_update=True
     )
     if account is None:
         raise ReceivableServiceError("Compte financier indisponible pour ce moyen de paiement.", status_code=409)
+
+    # Les contrôles de montant portent sur la créance réellement verrouillée :
+    # deux remboursements simultanés ne peuvent pas perdre une mise à jour.
+    receivable = lock_instance(db, receivable)
+    if receivable.status not in {"open", "partially_paid"} or receivable.outstanding_amount <= 0:
+        raise ReceivableServiceError("Cette créance est déjà soldée.", status_code=409)
+    if payload.amount > receivable.outstanding_amount:
+        raise ReceivableServiceError(
+            f"Le remboursement dépasse la créance restante ({receivable.outstanding_amount} FCFA).",
+            status_code=409,
+        )
 
     occurred_at = as_utc(payload.occurred_at) or utcnow()
     try:
@@ -209,9 +239,21 @@ def repay_receivable(
                 },
             )
     except IntegrityError as exc:
-        raise ReceivableServiceError(
-            "Cette clé d'idempotence a déjà été utilisée pour une autre opération.",
-            status_code=409,
-        ) from exc
+        # Course concurrente sur la même clé : relire l'écriture gagnante et la
+        # renvoyer comme rejeu, sans second impact financier.
+        db.rollback()
+        existing = _find_repayment_by_key(
+            db, business_id=receivable.business_id, idempotency_key=idempotency_key
+        )
+        if existing is None:
+            raise
+        if not _repayment_matches(existing, receivable, payload):
+            raise ReceivableServiceError(
+                "Cette clé d'idempotence a déjà été utilisée pour une autre opération.",
+                status_code=409,
+            ) from exc
+        return existing, get_receivable(
+            db, business_id=receivable.business_id, receivable_id=receivable.id
+        ), False
 
     return transaction, receivable, True

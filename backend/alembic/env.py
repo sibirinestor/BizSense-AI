@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import logging
 from logging.config import fileConfig
 
 from alembic import context
@@ -11,7 +12,10 @@ import app.models  # noqa: F401  # ensure models are registered
 
 config = context.config
 
-if config.config_file_name is not None:
+# Ne reconfigurer le logging que si l'application n'a rien installé : quand
+# Alembic est appelé au démarrage (init_db), ses handlers écraseraient le
+# format JSON de l'application.
+if config.config_file_name is not None and not logging.getLogger().handlers:
     fileConfig(config.config_file_name, disable_existing_loggers=False)
 
 settings = get_settings()

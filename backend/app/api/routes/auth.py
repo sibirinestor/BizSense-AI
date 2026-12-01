@@ -3,10 +3,15 @@ from datetime import datetime, timedelta, timezone
 from uuid import uuid4
 
 import jwt
-from fastapi import APIRouter, Depends, HTTPException, Request, status
+from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app.ai.assistant_language import (
+    locale_status,
+    normalize_preferred_locale,
+    normalize_locale,
+)
 from app.api.deps import (
     get_current_active_user,
     get_db,
@@ -16,7 +21,7 @@ from app.core.client_ip import resolve_client_ip
 from app.core.config import get_settings, phone_code_exposure_allowed
 from app.core.consent import CONSENT_VERSION
 from app.core.phone import canonicalize_phone_number
-from app.core.rate_limit import LoginRateLimiter
+from app.core.rate_limit import RateLimitUnavailable, SharedRateLimiter, consume_many
 from app.core.security import (
     JWT_ALGORITHM,
     create_access_token,
@@ -24,12 +29,18 @@ from app.core.security import (
     password_fingerprint,
     verify_password,
 )
+from app.core.session_cookies import (
+    clear_session_cookies,
+    cookie_mode,
+    set_session_cookies,
+)
 from app.messaging.base import MessagingProvider
 from app.messaging.simulated import SimulatedWhatsAppProvider
 from app.models.enums import UserRole
 from app.models.merchant import User
 from app.schemas.auth import (
     AuthMeResponse,
+    EmailChangeConfirmRequest,
     EmailChangeRequest,
     ForgotPasswordRequest,
     LoginRequest,
@@ -37,11 +48,13 @@ from app.schemas.auth import (
     OtpVerifyRequest,
     PhoneChangeConfirmRequest,
     PhoneVerificationConfirmRequest,
+    PreferencesUpdate,
     RegisterRequest,
     ResetPasswordRequest,
     TokenResponse,
     UserRead,
 )
+from app.services import otp_service
 from app.services.audit_service import record_audit
 from app.services.authorization_service import get_user_business_ids
 from app.services.email_service import (
@@ -50,42 +63,75 @@ from app.services.email_service import (
     send_verification_email,
 )
 from app.services.merchant_signup_service import (
-    ACCOUNT_EXISTS_MESSAGE,
     SignupError,
     create_merchant_account,
 )
-from app.services.login_otp_service import (
-    DELIVERY_SENT,
-    DELIVERY_SIMULATED,
-    send_login_otp,
-)
-from app.services.phone_verification_service import (
+from app.services.otp_service import (
+    CHANNEL_EMAIL,
+    CHANNEL_WHATSAPP,
+    PURPOSE_CHANGE_EMAIL,
     PURPOSE_CHANGE_PHONE,
-    PURPOSE_LOGIN_OTP,
-    PhoneVerificationError,
-    build_verification_message,
-    consume_code,
-    issue_code,
+    PURPOSE_LOGIN,
+    PURPOSE_VERIFY_CHANNEL,
+    OtpError,
+    OtpProviderUnavailable,
+    OtpRateLimitError,
 )
+from app.services.verification_delivery import deliver_otp, deliver_whatsapp_otp
 
 logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/api/auth", tags=["auth"])
 
 _settings = get_settings()
-login_rate_limiter = LoginRateLimiter(
+login_rate_limiter = SharedRateLimiter(
     max_attempts=_settings.auth_login_max_attempts,
     window_seconds=_settings.auth_login_window_seconds,
+    prefix="auth-login",
 )
-_resend_verification_last_sent: dict[str, datetime] = {}
-_reset_request_last_sent: dict[str, datetime] = {}
 RESEND_VERIFICATION_COOLDOWN_SECONDS = 60
 RESET_REQUEST_COOLDOWN_SECONDS = 60
-reset_request_ip_limiter = LoginRateLimiter(max_attempts=10, window_seconds=3600)
-registration_limiter = LoginRateLimiter(max_attempts=5, window_seconds=3600)
+reset_request_ip_limiter = SharedRateLimiter(max_attempts=10, window_seconds=3600, prefix="reset-request")
+reset_request_cooldown_limiter = SharedRateLimiter(
+    max_attempts=1,
+    window_seconds=RESET_REQUEST_COOLDOWN_SECONDS,
+    prefix="reset-cooldown",
+)
+resend_verification_cooldown_limiter = SharedRateLimiter(
+    max_attempts=1,
+    window_seconds=RESEND_VERIFICATION_COOLDOWN_SECONDS,
+    prefix="resend-verification-cooldown",
+)
+resend_verification_ip_limiter = SharedRateLimiter(
+    max_attempts=10, window_seconds=3600, prefix="resend-verification-ip"
+)
+registration_limiter = SharedRateLimiter(max_attempts=5, window_seconds=3600, prefix="register")
 # Une demande de code par numéro, plafonnée par IP : le débit par compte est
 # déjà contrôlé en base (cooldown + plafond horaire).
-otp_request_limiter = LoginRateLimiter(max_attempts=10, window_seconds=3600)
+otp_request_limiter = SharedRateLimiter(max_attempts=10, window_seconds=3600, prefix="otp-request")
+otp_verify_limiter = SharedRateLimiter(max_attempts=10, window_seconds=3600, prefix="otp-verify")
+
+# Empreinte bcrypt factice : égalise le temps de réponse quand l'e-mail est
+# inconnu, pour ne pas révéler l'existence d'un compte par le timing.
+_DUMMY_BCRYPT_HASH = "$2b$12$IC.W/sRGAsQn5aQiLSVqZuWFs4prX0r7UM/8dTpO6ex6DXZX9oqJ2"
+
+
+def _consume_or_503(limiter: SharedRateLimiter, key: str, db: Session) -> bool:
+    """Consomme atomiquement une limite ; base indisponible => 503 contrôlé."""
+    try:
+        return limiter.consume(key, db=db)
+    except RateLimitUnavailable as exc:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Service temporarily unavailable.",
+        ) from exc
+
+
+def _raise_otp_http(exc: OtpError) -> None:
+    headers = None
+    if isinstance(exc, OtpRateLimitError):
+        headers = {"Retry-After": str(exc.retry_after)}
+    raise HTTPException(status_code=exc.status_code, detail=exc.message, headers=headers) from exc
 
 
 def _issue_verification_token(user: User) -> str:
@@ -194,6 +240,13 @@ def _phone_already_used(db: Session, phone_e164: str) -> bool:
     return existing is not None
 
 
+async def _deliver_whatsapp_code(issued, *, destination: str, provider: MessagingProvider, settings) -> None:
+    """Livre un code WhatsApp : template Cloud approuvé ou simulateur local."""
+    await deliver_whatsapp_otp(
+        issued, destination=destination, provider=provider, settings=settings
+    )
+
+
 def _registration_accepted_without_account_change() -> dict:
     """Réponse non énumérative : ne pas indiquer si l'identité existe déjà."""
     return {
@@ -208,12 +261,12 @@ def _registration_accepted_without_account_change() -> dict:
 def register(
     payload: RegisterRequest,
     request: Request,
+    http_response: Response,
     db: Session = Depends(get_db),
 ):
     registration_key = f"register:{_client_ip(request)}"
-    if registration_limiter.is_blocked(registration_key):
+    if _consume_or_503(registration_limiter, registration_key, db):
         raise HTTPException(status_code=status.HTTP_429_TOO_MANY_REQUESTS, detail="Too many registration attempts. Please retry later.")
-    registration_limiter.record_failure(registration_key)
     if not payload.accept_terms:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
@@ -282,14 +335,23 @@ def register(
     # In production, never expose verification tokens in API responses.
     if _dev_mode() and verification_token:
         response["verification_token"] = verification_token
+    if cookie_mode(request):
+        set_session_cookies(http_response, token=access_token, expires_in=expires_in)
+        response["access_token"] = None
+        response["token_type"] = "cookie"
     return response
 
 
 @router.post("/login", response_model=TokenResponse)
-def login(payload: LoginRequest, request: Request, db: Session = Depends(get_db)):
-    client_host = getattr(getattr(request, "client", None), "host", None) or "unknown"
+def login(
+    payload: LoginRequest,
+    request: Request,
+    response: Response,
+    db: Session = Depends(get_db),
+):
+    client_host = _client_ip(request)
     limiter_key = f"{client_host}:{payload.email}"
-    if login_rate_limiter.is_blocked(limiter_key):
+    if _consume_or_503(login_rate_limiter, limiter_key, db):
         record_audit(
             db,
             action="auth.login",
@@ -306,8 +368,11 @@ def login(payload: LoginRequest, request: Request, db: Session = Depends(get_db)
         )
 
     user = db.execute(select(User).where(User.email == payload.email)).scalar_one_or_none()
-    if user is None or not user.hashed_password or not verify_password(payload.password, user.hashed_password):
-        login_rate_limiter.record_failure(limiter_key)
+    password_ok = verify_password(
+        payload.password,
+        user.hashed_password if user and user.hashed_password else _DUMMY_BCRYPT_HASH,
+    )
+    if user is None or not user.hashed_password or not password_ok:
         record_audit(
             db,
             action="auth.login",
@@ -321,12 +386,10 @@ def login(payload: LoginRequest, request: Request, db: Session = Depends(get_db)
         db.commit()
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid email or password")
     if not user.is_active:
-        login_rate_limiter.record_failure(limiter_key)
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Inactive user")
 
     role = user.role.value if isinstance(user.role, UserRole) else str(user.role)
     if role != UserRole.MERCHANT_OWNER.value:
-        login_rate_limiter.record_failure(limiter_key)
         record_audit(
             db,
             action="auth.login",
@@ -343,7 +406,7 @@ def login(payload: LoginRequest, request: Request, db: Session = Depends(get_db)
             detail="Platform accounts must use the administrative login",
         )
 
-    login_rate_limiter.reset(limiter_key)
+    login_rate_limiter.reset(limiter_key, db=db)
     record_audit(
         db,
         action="auth.login",
@@ -358,6 +421,9 @@ def login(payload: LoginRequest, request: Request, db: Session = Depends(get_db)
         version=user.auth_token_version,
     )
     db.commit()
+    if cookie_mode(request):
+        set_session_cookies(response, token=token, expires_in=expires_in)
+        return TokenResponse(access_token=None, token_type="cookie", expires_in=expires_in)
     return TokenResponse(access_token=token, token_type="bearer", expires_in=expires_in)
 
 
@@ -406,25 +472,35 @@ def resend_verification(payload: dict, request: Request, db: Session = Depends(g
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Email required")
     email = email.strip().lower()
 
-    now = datetime.now(timezone.utc)
-    last = _resend_verification_last_sent.get(email)
-    if last and (now - last).total_seconds() < RESEND_VERIFICATION_COOLDOWN_SECONDS:
-        retry_after = max(1, int(RESEND_VERIFICATION_COOLDOWN_SECONDS - (now - last).total_seconds()))
+    try:
+        blocked = consume_many(
+            [
+                (resend_verification_cooldown_limiter, email),
+                (resend_verification_ip_limiter, _client_ip(request)),
+            ],
+            db=db,
+        )
+    except RateLimitUnavailable as exc:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Service temporarily unavailable.",
+        ) from exc
+    if blocked:
         raise HTTPException(
             status_code=status.HTTP_429_TOO_MANY_REQUESTS,
             detail={
                 "message": "Verification resend cooldown active. Please retry later.",
-                "retry_after_seconds": retry_after,
+                "retry_after_seconds": RESEND_VERIFICATION_COOLDOWN_SECONDS,
             },
-            headers={"Retry-After": str(retry_after)},
+            headers={"Retry-After": str(RESEND_VERIFICATION_COOLDOWN_SECONDS)},
         )
 
     user = db.execute(select(User).where(User.email == email)).scalar_one_or_none()
-    _resend_verification_last_sent[email] = now
     # Réponse strictement générique : ne jamais révéler si le compte existe,
     # s'il est déjà vérifié ou s'il est désactivé.
     response: dict = {"status": "ok"}
     if user is None or user.is_verified or not user.is_active:
+        db.commit()
         return response
 
     token = _issue_verification_token(user)
@@ -452,23 +528,30 @@ def forgot_password(payload: ForgotPasswordRequest, request: Request, db: Sessio
     des comptes, même si l'adresse est inconnue ou désactivée.
     """
     email = payload.email
-    client_host = getattr(getattr(request, "client", None), "host", None) or "unknown"
+    client_host = _client_ip(request)
     # La clé inclut l'e-mail : derrière un proxy, l'IP est partagée et un
     # plafond par IP seule bloquerait tous les commerçants à la fois.
     ip_key = f"reset:{client_host}:{email}"
-    now = datetime.now(timezone.utc)
-
-    if reset_request_ip_limiter.is_blocked(ip_key):
+    try:
+        blocked = consume_many(
+            [
+                (reset_request_ip_limiter, ip_key),
+                (reset_request_cooldown_limiter, email),
+            ],
+            db=db,
+        )
+    except RateLimitUnavailable as exc:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Service temporarily unavailable.",
+        ) from exc
+    if blocked:
+        db.commit()
         return {"status": "ok"}
-    reset_request_ip_limiter.record_failure(ip_key)
-
-    last = _reset_request_last_sent.get(email)
-    if last and (now - last).total_seconds() < RESET_REQUEST_COOLDOWN_SECONDS:
-        return {"status": "ok"}
-    _reset_request_last_sent[email] = now
 
     user = db.execute(select(User).where(User.email == email)).scalar_one_or_none()
     if user is None or not user.is_active or not user.hashed_password:
+        db.commit()
         return {"status": "ok"}
 
     token = _issue_reset_token(user)
@@ -518,6 +601,7 @@ def reset_password(payload: ResetPasswordRequest, request: Request, db: Session 
 @router.post("/logout")
 def logout(
     request: Request,
+    response: Response,
     current_user: User = Depends(get_current_active_user),
     db: Session = Depends(get_db),
 ):
@@ -532,6 +616,7 @@ def logout(
         request=request,
     )
     db.commit()
+    clear_session_cookies(response)
     return {"status": "ok"}
 
 
@@ -541,6 +626,64 @@ def me(current_user: User = Depends(get_current_active_user), db: Session = Depe
         user=UserRead.model_validate(current_user),
         business_ids=get_user_business_ids(db, current_user),
     )
+
+
+@router.patch("/me/preferences")
+def update_my_preferences(
+    payload: PreferencesUpdate,
+    request: Request,
+    current_user: User = Depends(get_current_active_user),
+    db: Session = Depends(get_db),
+):
+    """Met à jour les préférences réellement utilisées par l'assistant.
+
+    Une langue reconnue mais non validée (Mina) peut être enregistrée pour
+    mesurer la demande, mais la réponse indique explicitement son statut. Le
+    français reste la langue de référence des aperçus financiers.
+    """
+    if payload.display_name is None and payload.preferred_locale is None:
+        raise HTTPException(status_code=400, detail="No preference to update")
+
+    changed: list[str] = []
+    if payload.display_name is not None:
+        display_name = payload.display_name.strip()
+        if not display_name:
+            raise HTTPException(status_code=400, detail="Display name cannot be empty")
+        if current_user.display_name != display_name:
+            current_user.display_name = display_name
+            changed.append("display_name")
+
+    if payload.preferred_locale is not None:
+        locale = normalize_preferred_locale(payload.preferred_locale)
+        if locale is None:
+            raise HTTPException(
+                status_code=400,
+                detail="Unsupported locale. Use fr, en, ewe or mina.",
+            )
+        if current_user.preferred_locale != locale:
+            current_user.preferred_locale = locale
+            changed.append("preferred_locale")
+
+    if changed:
+        record_audit(
+            db,
+            action="merchant.preferences.updated",
+            resource_type="user",
+            resource_id=current_user.id,
+            actor=current_user,
+            request=request,
+            status="success",
+            metadata={"fields": changed},
+        )
+    db.commit()
+    db.refresh(current_user)
+    locale = normalize_locale(current_user.preferred_locale) or "fr"
+    return {
+        "user": UserRead.model_validate(current_user).model_dump(),
+        "language_status": locale_status(locale),
+        "validated_locales": ["fr"],
+        "foundation_locales": ["en"],
+    }
 
 
 # --- Phase 2 : preuve de possession du numéro -------------------------------
@@ -560,27 +703,33 @@ async def request_phone_verification(
 ):
     settings = get_settings()
     try:
-        issued = issue_code(db, user=current_user)
-    except PhoneVerificationError as exc:
+        issued = otp_service.request_otp(
+            db,
+            user=current_user,
+            channel=CHANNEL_WHATSAPP,
+            purpose=PURPOSE_VERIFY_CHANNEL,
+            destination=current_user.phone_e164,
+            ip=_client_ip(request),
+        )
+    except OtpRateLimitError as exc:
         db.rollback()
-        raise HTTPException(
-            status_code=exc.status_code,
-            detail=exc.message,
-            headers={"Retry-After": str(settings.phone_verification_resend_cooldown_seconds)}
-            if exc.status_code == 429
-            else None,
-        ) from exc
+        _raise_otp_http(exc)
+    except OtpError as exc:
+        db.rollback()
+        _raise_otp_http(exc)
 
     try:
-        await provider.send_text(
-            current_user.phone_e164 or "",
-            build_verification_message(
-                issued.code, int(settings.phone_verification_code_ttl_minutes)
-            ),
+        await _deliver_whatsapp_code(
+            issued,
+            destination=current_user.phone_e164 or "",
+            provider=provider,
+            settings=settings,
         )
     except Exception:  # noqa: BLE001 - aucun détail fournisseur ne doit fuiter
-        # Le code n'a pas été délivré : on ne laisse pas de code actif en base.
-        db.rollback()
+        # Le code n'a pas été délivré : on l'annule et on conserve les compteurs
+        # de limitation déjà consommés.
+        otp_service.cancel_otp(db, verification_id=issued.verification_id, user_id=current_user.id)
+        db.commit()
         logger.warning(
             "Phone verification delivery failed (user=%s, provider=%s)",
             current_user.id,
@@ -591,12 +740,27 @@ async def request_phone_verification(
             detail="Verification message could not be sent.",
         ) from None
 
+    record_audit(
+        db,
+        action="phone.verification.requested",
+        resource_type="user",
+        resource_id=current_user.id,
+        actor=current_user,
+        request=request,
+        metadata={
+            "purpose": PURPOSE_VERIFY_CHANNEL,
+            "channel": CHANNEL_WHATSAPP,
+            "phone": otp_service.mask_destination(
+                CHANNEL_WHATSAPP, current_user.phone_e164
+            ),
+        },
+    )
     db.commit()
     # Le simulateur ne délivre aucun message réel : ne jamais annoncer "sent".
     simulated = isinstance(provider, SimulatedWhatsAppProvider)
     response = {
         "status": "simulated" if simulated else "sent",
-        "expires_in": int(settings.phone_verification_code_ttl_minutes) * 60,
+        "expires_in": issued.expires_in,
     }
     # Exposition uniquement sur drapeau explicite et hors production/staging.
     if phone_code_exposure_allowed(settings):
@@ -612,12 +776,40 @@ def confirm_phone_verification(
     current_user: User = Depends(get_current_active_user),
 ):
     try:
-        consume_code(db, user=current_user, code=payload.code)
-    except PhoneVerificationError as exc:
+        otp_service.confirm_otp(
+            db,
+            user=current_user,
+            channel=CHANNEL_WHATSAPP,
+            code=payload.code,
+            purpose=PURPOSE_VERIFY_CHANNEL,
+            ip=_client_ip(request),
+        )
+        otp_service.mark_channel_verified(
+            db, user=current_user, channel=CHANNEL_WHATSAPP, purpose=PURPOSE_VERIFY_CHANNEL
+        )
+    except OtpRateLimitError as exc:
         # Conserver le compteur de tentatives malgré l'échec.
         db.commit()
-        raise HTTPException(status_code=exc.status_code, detail=exc.message) from exc
+        _raise_otp_http(exc)
+    except OtpError as exc:
+        db.commit()
+        _raise_otp_http(exc)
 
+    record_audit(
+        db,
+        action="phone.verified",
+        resource_type="user",
+        resource_id=current_user.id,
+        actor=current_user,
+        request=request,
+        metadata={
+            "method": current_user.phone_verification_method,
+            "purpose": PURPOSE_VERIFY_CHANNEL,
+            "phone": otp_service.mask_destination(
+                CHANNEL_WHATSAPP, current_user.phone_e164
+            ),
+        },
+    )
     record_audit(
         db,
         action="phone.verification.completed",
@@ -667,32 +859,56 @@ async def request_login_otp(
     response = {
         "status": "accepted",
         "message": OTP_REQUEST_ACCEPTED,
-        "expires_in": int(settings.phone_verification_code_ttl_minutes) * 60,
+        "expires_in": otp_service.TTL_SECONDS,
     }
 
-    limiter_key = f"otp:{_client_ip(request)}:{phone_e164}"
-    if otp_request_limiter.is_blocked(limiter_key):
+    limiter_key = f"{_client_ip(request)}:{phone_e164}"
+    if _consume_or_503(otp_request_limiter, limiter_key, db):
+        db.commit()
         return response
-    otp_request_limiter.record_failure(limiter_key)
 
     user = _find_user_by_phone(db, phone_e164)
     if user is None or not user.is_active:
+        db.commit()
         return response
 
     role = user.role.value if isinstance(user.role, UserRole) else str(user.role)
     if role != UserRole.MERCHANT_OWNER.value:
+        db.commit()
         return response
 
-    delivery = await send_login_otp(db, user=user, provider=provider)
-    if not delivery.delivered:
+    try:
+        issued = otp_service.request_otp(
+            db,
+            user=user,
+            channel=CHANNEL_WHATSAPP,
+            purpose=PURPOSE_LOGIN,
+            destination=phone_e164,
+            ip=_client_ip(request),
+        )
+    except OtpError:
+        # Réponse identique à un numéro inconnu : aucune énumération.
+        db.rollback()
         return response
 
-    if delivery.status == DELIVERY_SIMULATED:
-        response["status"] = DELIVERY_SIMULATED
-    elif delivery.status == DELIVERY_SENT:
-        response["status"] = DELIVERY_SENT
-    if phone_code_exposure_allowed(settings) and delivery.code:
-        response["code"] = delivery.code
+    try:
+        await _deliver_whatsapp_code(
+            issued, destination=phone_e164, provider=provider, settings=settings
+        )
+    except Exception:  # noqa: BLE001
+        otp_service.cancel_otp(db, verification_id=issued.verification_id, user_id=user.id)
+        db.commit()
+        logger.warning(
+            "Login OTP delivery failed (user=%s, provider=%s)",
+            user.id,
+            type(provider).__name__,
+        )
+        return response
+
+    db.commit()
+    # Exposition locale explicite uniquement ; jamais en staging/production.
+    if phone_code_exposure_allowed(settings):
+        response["code"] = issued.code
     return response
 
 
@@ -700,36 +916,50 @@ async def request_login_otp(
 def verify_login_otp(
     payload: OtpVerifyRequest,
     request: Request,
+    response: Response,
     db: Session = Depends(get_db),
 ):
     phone_e164 = _canonical_phone_or_400(payload.phone_number)
+    limiter_key = f"{_client_ip(request)}:{phone_e164}"
+    if _consume_or_503(otp_verify_limiter, limiter_key, db):
+        db.commit()
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            detail="Trop de tentatives. Réessayez plus tard.",
+            headers={"Retry-After": "3600"},
+        )
+
     user = _find_user_by_phone(db, phone_e164)
     if user is None or not user.is_active:
+        db.commit()
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=GENERIC_OTP_INVALID)
 
     role = user.role.value if isinstance(user.role, UserRole) else str(user.role)
     if role != UserRole.MERCHANT_OWNER.value:
+        db.commit()
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="Utilisez l'espace d'administration pour ce compte.",
         )
 
-    limiter_key = f"otp-verify:{_client_ip(request)}:{phone_e164}"
-    if login_rate_limiter.is_blocked(limiter_key):
-        raise HTTPException(
-            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
-            detail="Trop de tentatives. Réessayez plus tard.",
-        )
-
     try:
-        consume_code(db, user=user, code=payload.code, purpose=PURPOSE_LOGIN_OTP)
-    except PhoneVerificationError as exc:
-        login_rate_limiter.record_failure(limiter_key)
+        # purpose=login : confirme le code sans jamais marquer le téléphone vérifié.
+        otp_service.confirm_otp(
+            db,
+            user=user,
+            channel=CHANNEL_WHATSAPP,
+            code=payload.code,
+            purpose=PURPOSE_LOGIN,
+            ip=_client_ip(request),
+        )
+    except OtpRateLimitError as exc:
+        db.commit()
+        _raise_otp_http(exc)
+    except OtpError as exc:
         # Conserver le compteur de tentatives malgré l'échec.
         db.commit()
-        raise HTTPException(status_code=exc.status_code, detail=exc.message) from exc
+        _raise_otp_http(exc)
 
-    login_rate_limiter.reset(limiter_key)
     token, expires_in = create_access_token(
         subject=user.id,
         hashed_password=user.hashed_password,
@@ -746,13 +976,18 @@ def verify_login_otp(
     )
     db.commit()
     db.refresh(user)
-    return {
+    payload_out = {
         "access_token": token,
         "token_type": "bearer",
         "expires_in": expires_in,
         "user": UserRead.model_validate(user).model_dump(),
         "business_ids": get_user_business_ids(db, user),
     }
+    if cookie_mode(request):
+        set_session_cookies(response, token=token, expires_in=expires_in)
+        payload_out["access_token"] = None
+        payload_out["token_type"] = "cookie"
+    return payload_out
 
 
 # --- Changement d'e-mail / de numéro ---------------------------------------
@@ -773,35 +1008,52 @@ async def request_phone_change(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="Ce numéro est déjà celui de votre compte.",
         )
-    if _phone_already_used(db, phone_e164):
-        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=ACCOUNT_EXISTS_MESSAGE)
 
     limiter_key = f"phone-change:{_client_ip(request)}:{current_user.id}"
-    if otp_request_limiter.is_blocked(limiter_key):
+    if _consume_or_503(otp_request_limiter, limiter_key, db):
+        db.commit()
         raise HTTPException(
             status_code=status.HTTP_429_TOO_MANY_REQUESTS,
             detail="Trop de demandes. Réessayez plus tard.",
+            headers={"Retry-After": "3600"},
         )
-    otp_request_limiter.record_failure(limiter_key)
 
+    # Réponse identique si le numéro est disponible ou déjà utilisé : un
+    # utilisateur authentifié ne doit pas pouvoir énumérer les comptes.
+    generic = {
+        "status": "accepted",
+        "message": "Si ce numéro est disponible, un code de vérification a été envoyé.",
+    }
+    if _phone_already_used(db, phone_e164):
+        db.commit()
+        return generic
+
+    current_user.pending_phone = phone_e164
+    db.flush()
     try:
-        issued = issue_code(
+        issued = otp_service.request_otp(
             db,
             user=current_user,
+            channel=CHANNEL_WHATSAPP,
             purpose=PURPOSE_CHANGE_PHONE,
-            target_phone_e164=phone_e164,
+            destination=phone_e164,
+            ip=_client_ip(request),
         )
-        await provider.send_text(
-            phone_e164,
-            build_verification_message(
-                issued.code, int(settings.phone_verification_code_ttl_minutes)
-            ),
-        )
-    except PhoneVerificationError as exc:
+    except OtpRateLimitError as exc:
         db.rollback()
-        raise HTTPException(status_code=exc.status_code, detail=exc.message) from exc
+        _raise_otp_http(exc)
+    except OtpError as exc:
+        db.rollback()
+        _raise_otp_http(exc)
+
+    try:
+        await _deliver_whatsapp_code(
+            issued, destination=phone_e164, provider=provider, settings=settings
+        )
     except Exception:  # noqa: BLE001
-        db.rollback()
+        current_user.pending_phone = None
+        otp_service.cancel_otp(db, verification_id=issued.verification_id, user_id=current_user.id)
+        db.commit()
         logger.warning(
             "Phone change delivery failed (user=%s, provider=%s)",
             current_user.id,
@@ -822,13 +1074,9 @@ async def request_phone_change(
         metadata={"new_phone_suffix": phone_e164[-3:]},
     )
     db.commit()
-    response = {
-        "status": "simulated" if isinstance(provider, SimulatedWhatsAppProvider) else "sent",
-        "expires_in": int(settings.phone_verification_code_ttl_minutes) * 60,
-    }
     if phone_code_exposure_allowed(settings):
-        response["code"] = issued.code
-    return response
+        generic["code"] = issued.code
+    return generic
 
 
 @router.post("/phone/change/confirm")
@@ -839,29 +1087,31 @@ def confirm_phone_change(
     current_user: User = Depends(get_current_active_user),
 ):
     phone_e164 = _canonical_phone_or_400(payload.phone_number)
-    if _phone_already_used(db, phone_e164):
-        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=ACCOUNT_EXISTS_MESSAGE)
+    pending = otp_service.normalize_destination(
+        CHANNEL_WHATSAPP, getattr(current_user, "pending_phone", None)
+    )
+    if not pending or pending != phone_e164:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=GENERIC_OTP_INVALID)
 
     try:
-        consume_code(
+        otp_service.confirm_otp(
             db,
             user=current_user,
+            channel=CHANNEL_WHATSAPP,
             code=payload.code,
             purpose=PURPOSE_CHANGE_PHONE,
-            expected_phone_e164=phone_e164,
-            mark_verified=False,
+            ip=_client_ip(request),
         )
-    except PhoneVerificationError as exc:
+        otp_service.apply_phone_change(db, user=current_user)
+    except OtpRateLimitError as exc:
         db.commit()
-        raise HTTPException(status_code=exc.status_code, detail=exc.message) from exc
+        _raise_otp_http(exc)
+    except OtpError as exc:
+        # Le code est consommé et les tentatives sont persistées, mais l'ancien
+        # numéro reste actif tant que la preuve du nouveau n'est pas complète.
+        db.commit()
+        _raise_otp_http(exc)
 
-    # La preuve porte sur le nouveau numéro : c'est lui qui devient le numéro
-    # du compte. L'ancien numéro perd toute preuve.
-    current_user.phone_number = payload.phone_number.strip()
-    current_user.phone_e164 = phone_e164
-    current_user.phone_verified_at = datetime.now(timezone.utc)
-    current_user.phone_verification_method = "whatsapp_otp"
-    current_user.phone_verified_e164 = phone_e164
     record_audit(
         db,
         action="auth.phone_change.completed",
@@ -880,12 +1130,18 @@ def confirm_phone_change(
 
 
 @router.post("/email/change")
-def change_email(
+async def change_email(
     payload: EmailChangeRequest,
     request: Request,
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_active_user),
 ):
+    """Demande de changement d'e-mail en deux phases.
+
+    L'ancienne adresse reste active et vérifiée jusqu'à validation du code
+    envoyé à la nouvelle adresse. Aucune réponse ne révèle si l'adresse est
+    déjà utilisée par un autre compte.
+    """
     if current_user.hashed_password:
         if not payload.password or not verify_password(payload.password, current_user.hashed_password):
             raise HTTPException(
@@ -898,35 +1154,124 @@ def change_email(
             detail="Prouvez d'abord votre numéro avant de modifier l'e-mail.",
         )
 
+    settings = get_settings()
+    limiter_key = f"email-change:{_client_ip(request)}:{current_user.id}"
+    if _consume_or_503(otp_request_limiter, limiter_key, db):
+        db.commit()
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            detail="Trop de demandes. Réessayez plus tard.",
+            headers={"Retry-After": "3600"},
+        )
+
+    generic = {
+        "status": "accepted",
+        "message": "Si cette adresse est disponible, un code de vérification a été envoyé.",
+    }
+    new_email = payload.email.strip().lower()
+    if (current_user.email or "").strip().lower() == new_email:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Cette adresse est déjà celle de votre compte.",
+        )
     existing = db.execute(
-        select(User).where(User.email == payload.email, User.id != current_user.id)
+        select(User.id).where(User.email == new_email, User.id != current_user.id)
     ).scalar_one_or_none()
     if existing is not None:
-        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=ACCOUNT_EXISTS_MESSAGE)
+        db.commit()
+        return generic
 
-    current_user.email = payload.email
-    # Une nouvelle adresse n'est jamais réputée vérifiée.
-    current_user.is_verified = False
-    current_user.verified_at = None
-    verification_token = _issue_verification_token(current_user)
+    current_user.pending_email = new_email
+    db.flush()
+    try:
+        issued = otp_service.request_otp(
+            db,
+            user=current_user,
+            channel=CHANNEL_EMAIL,
+            purpose=PURPOSE_CHANGE_EMAIL,
+            destination=new_email,
+            ip=_client_ip(request),
+        )
+    except OtpRateLimitError as exc:
+        db.rollback()
+        _raise_otp_http(exc)
+    except OtpError as exc:
+        db.rollback()
+        _raise_otp_http(exc)
+
+    try:
+        await deliver_otp(issued, destination=new_email, settings=settings)
+    except Exception:  # noqa: BLE001 - aucun détail fournisseur ne doit fuiter
+        current_user.pending_email = None
+        otp_service.cancel_otp(db, verification_id=issued.verification_id, user_id=current_user.id)
+        db.commit()
+        logger.warning("Email change delivery failed (user=%s).", current_user.id)
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Le message de vérification n'a pas pu être envoyé.",
+        ) from None
+
     record_audit(
         db,
-        action="auth.email_change",
+        action="auth.email_change.requested",
         resource_type="user",
         resource_id=current_user.id,
         actor=current_user,
         request=request,
-        metadata={"email_changed": True},
+        metadata={"email_change": "pending"},
+    )
+    db.commit()
+    generic["expires_in"] = issued.expires_in
+    # Exposition locale explicite uniquement ; jamais en staging/production.
+    if phone_code_exposure_allowed(settings):
+        generic["code"] = issued.code
+    return generic
+
+
+@router.post("/email/change/confirm")
+def confirm_email_change(
+    payload: EmailChangeConfirmRequest,
+    request: Request,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_active_user),
+):
+    new_email = otp_service.normalize_destination(CHANNEL_EMAIL, payload.email)
+    pending = otp_service.normalize_destination(
+        CHANNEL_EMAIL, getattr(current_user, "pending_email", None)
+    )
+    if not new_email or not pending or new_email != pending:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=GENERIC_OTP_INVALID)
+
+    try:
+        otp_service.confirm_otp(
+            db,
+            user=current_user,
+            channel=CHANNEL_EMAIL,
+            code=payload.code,
+            purpose=PURPOSE_CHANGE_EMAIL,
+            ip=_client_ip(request),
+        )
+        otp_service.apply_email_change(db, user=current_user)
+    except OtpRateLimitError as exc:
+        db.commit()
+        _raise_otp_http(exc)
+    except OtpError as exc:
+        # Ancienne adresse conservée tant que la nouvelle n'est pas prouvée.
+        db.commit()
+        _raise_otp_http(exc)
+
+    record_audit(
+        db,
+        action="auth.email_change.completed",
+        resource_type="user",
+        resource_id=current_user.id,
+        actor=current_user,
+        request=request,
+        metadata={"email_change": "completed"},
     )
     db.commit()
     db.refresh(current_user)
-
-    email_sent = _try_send(
-        sender=send_verification_email,
-        to=payload.email,
-        token=verification_token,
-    )
-    response = {"email": current_user.email, "verification_email_sent": email_sent}
-    if _dev_mode():
-        response["verification_token"] = verification_token
-    return response
+    return {
+        "email": current_user.email,
+        "is_verified": current_user.is_verified,
+    }

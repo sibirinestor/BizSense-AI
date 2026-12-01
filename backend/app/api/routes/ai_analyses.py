@@ -1,11 +1,12 @@
 from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request, Response, status
+from fastapi.responses import JSONResponse
 from sqlalchemy.orm import Session
 
 from app.api.deps import get_db, require_permission
 from app.core.rbac import Permission
 from app.models.merchant import User
 from app.schemas.financial_analysis import AIAnalysisCreateRequest, AIAnalysisRead
-from app.services.authorization_service import get_user_business_ids, require_business_access
+from app.services.authorization_service import get_user_business_ids, resolve_business_id
 from app.services.financial_analysis_service import (
     AIAnalysisServiceError,
     explain_reconciliation,
@@ -15,16 +16,6 @@ from app.services.financial_analysis_service import (
 )
 
 router = APIRouter(prefix="/api/ai", tags=["ai-analyses"])
-
-
-def _resolve_business_id(db: Session, current_user: User, business_id: str | None) -> str:
-    if business_id:
-        require_business_access(db, current_user, business_id)
-        return business_id
-    business_ids = get_user_business_ids(db, current_user)
-    if not business_ids:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Business not found")
-    return business_ids[0]
 
 
 @router.post(
@@ -41,7 +32,7 @@ def explain_reconciliation_endpoint(
     db: Session = Depends(get_db),
     current_user: User = Depends(require_permission(Permission.AI_ANALYSIS_WRITE)),
 ) -> AIAnalysisRead:
-    resolved = _resolve_business_id(db, current_user, business_id)
+    resolved = resolve_business_id(db, current_user, business_id)
     try:
         execution = explain_reconciliation(
             db,
@@ -53,7 +44,11 @@ def explain_reconciliation_endpoint(
         )
     except AIAnalysisServiceError as exc:
         db.rollback()
-        raise HTTPException(status_code=exc.status_code, detail=exc.message) from exc
+        return JSONResponse(
+            status_code=exc.status_code,
+            content={"detail": exc.message},
+            headers={"X-Error-Code": exc.error_code},
+        )
     except Exception:
         db.rollback()
         raise
@@ -70,7 +65,7 @@ def list_analyses_endpoint(
     db: Session = Depends(get_db),
     current_user: User = Depends(require_permission(Permission.AI_ANALYSIS_READ)),
 ) -> list[AIAnalysisRead]:
-    resolved = _resolve_business_id(db, current_user, business_id)
+    resolved = resolve_business_id(db, current_user, business_id)
     rows = list_analyses(db, business_id=resolved, limit=limit)
     return [to_read_model(row) for row in rows]
 

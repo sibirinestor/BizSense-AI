@@ -20,6 +20,7 @@ from sqlalchemy import delete, select, update
 from sqlalchemy.orm import Session
 
 from app.core.config import get_settings
+from app.core.time_utils import as_utc
 from app.models.merchant import Business, User
 from app.models.onboarding import WhatsAppAccessLink
 from app.services.audit_service import record_audit
@@ -34,12 +35,6 @@ GENERIC_INVALID_LINK_MESSAGE = "Lien d'accès invalide ou expiré."
 
 def utcnow() -> datetime:
     return datetime.now(timezone.utc)
-
-
-def _as_utc(value: datetime | None) -> datetime | None:
-    if value is None:
-        return None
-    return value if value.tzinfo else value.replace(tzinfo=timezone.utc)
 
 
 def hash_access_token(token: str) -> str:
@@ -156,7 +151,7 @@ def exchange_access_link(
     if row is None:
         raise AccessLinkError()
 
-    expires_at = _as_utc(row.expires_at)
+    expires_at = as_utc(row.expires_at)
     if expires_at is None or expires_at <= now_dt:
         raise AccessLinkError()
 

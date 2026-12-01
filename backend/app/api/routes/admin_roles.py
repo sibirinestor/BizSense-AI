@@ -322,6 +322,37 @@ def set_permission_override(
     }
 
 
+@router.post("/admins/{user_id}/mfa/reset")
+def reset_admin_mfa(
+    user_id: str,
+    request: Request,
+    admin=Depends(require_admin_permission(Permission.ADMIN_ROLE_MANAGE)),
+    db: Session = Depends(get_db),
+):
+    """Réinitialisation MFA par un autre administrateur habilité (perte du second facteur)."""
+    if user_id == admin.id:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Un administrateur ne peut pas réinitialiser sa propre MFA.")
+    target = db.get(User, user_id)
+    if target is None or target.role == UserRole.MERCHANT_OWNER:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Administrateur introuvable")
+    target.mfa_enabled = False
+    target.mfa_secret = None
+    target.mfa_recovery_codes_json = None
+    revoke_admin_sessions(db, user=target, actor=admin)
+    record_audit(
+        db,
+        action="admin.mfa.reset",
+        resource_type="user",
+        resource_id=target.id,
+        actor=admin,
+        request=request,
+        status="success",
+        metadata={"target_role": target.role.value if isinstance(target.role, UserRole) else str(target.role)},
+    )
+    db.commit()
+    return {"id": target.id, "mfa_enabled": False}
+
+
 @router.get("/permissions")
 def list_permission_overrides(
     _admin=Depends(require_admin_permission(Permission.ADMIN_ROLE_MANAGE)),

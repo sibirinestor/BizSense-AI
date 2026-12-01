@@ -26,6 +26,11 @@ from typing import Protocol
 import httpx
 
 from app.schemas.sale_extraction import ExtractedSaleLine, SaleExtractionDraft
+from app.services.ai_gateway import gateway as _ai_gateway
+from app.services.ai_gateway.errors import (
+    AIGatewayError,
+    AIRequestRejected,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -428,6 +433,7 @@ class OpenAISaleExtractionProvider:
         max_output_tokens: int | None = None,
         reasoning_effort: str = "",
         transport: httpx.AsyncBaseTransport | None = None,
+        provider: str = "openai",
     ) -> None:
         self.api_key = api_key
         self.api_url = api_url
@@ -436,6 +442,7 @@ class OpenAISaleExtractionProvider:
         self.max_output_tokens = max_output_tokens
         self.reasoning_effort = reasoning_effort
         self._transport = transport
+        self._provider = provider
 
     async def extract_sale(self, text: str, *, now: datetime | None = None) -> SaleExtractionDraft:
         if not self.api_key or not self.api_url:
@@ -455,19 +462,27 @@ class OpenAISaleExtractionProvider:
         if self.reasoning_effort:
             payload["reasoning_effort"] = self.reasoning_effort
         try:
-            async with httpx.AsyncClient(
-                timeout=self.timeout_seconds, transport=self._transport
-            ) as client:
-                response = await client.post(
-                    self.api_url,
-                    headers={
-                        "Authorization": f"Bearer {self.api_key}",
-                        "Content-Type": "application/json",
-                    },
-                    json=payload,
-                )
+            response = await _ai_gateway.execute_http_call(
+                method="POST",
+                url=self.api_url,
+                headers={
+                    "Authorization": f"Bearer {self.api_key}",
+                    "Content-Type": "application/json",
+                },
+                json_payload=payload,
+                timeout_seconds=self.timeout_seconds,
+                transport=self._transport,
+                provider=self._provider,
+                model=self.model,
+                feature="extract_sale",
+                call_type="llm",
+            )
         except httpx.HTTPError as exc:
             raise SaleExtractionUnavailable("sale extraction provider unreachable") from exc
+        except (AIRequestRejected, AIGatewayError) as exc:
+            # C1 : un modèle non autorisé ou un quota atteint n'entraîne aucun
+            # appel ; la vente retombe sur l'analyseur déterministe.
+            raise SaleExtractionUnavailable("sale extraction provider rejected") from exc
 
         if response.status_code >= 400:
             raise SaleExtractionUnavailable(
@@ -539,6 +554,7 @@ def build_sale_extraction_provider(
                 timeout_seconds=timeout_seconds,
                 max_output_tokens=max_output_tokens,
                 reasoning_effort=reasoning_effort,
+                provider="rodium",
             ),
             rules,
         )

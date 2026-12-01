@@ -13,12 +13,16 @@ const ALL_PERMISSIONS = [
   'admin:dashboard:read',
   'admin:user:read',
   'admin:user:write',
+  'admin:business:read',
+  'admin:pii:phone:read',
   'admin:transaction:read',
   'admin:whatsapp:read',
   'admin:integration:read',
   'admin:audit:read',
   'admin:role:manage',
   'admin:settings:read',
+  'admin:settings:write',
+  'admin:conversation:read',
 ]
 
 function visiblePaths(permissions) {
@@ -28,7 +32,7 @@ function visiblePaths(permissions) {
 test('les groupes de navigation correspondent à l’architecture validée', () => {
   assert.deepEqual(
     ADMIN_NAV_GROUPS.map((group) => group.id),
-    ['vue', 'activite', 'services', 'securite'],
+    ['vue', 'activite', 'pilotage', 'technique', 'gestion', 'services', 'securite'],
   )
 })
 
@@ -38,6 +42,15 @@ test('le super administrateur voit toutes les sections définies', () => {
     adminPath('dashboard'),
     adminPath('merchants'),
     adminPath('transactions'),
+    adminPath('businesses'),
+    adminPath('financial'),
+    adminPath('ai'),
+    adminPath('languages'),
+    adminPath('reports'),
+    adminPath('monitoring'),
+    adminPath('incidents'),
+    adminPath('support'),
+    adminPath('subscriptions'),
     adminPath('whatsapp'),
     adminPath('integrations'),
     adminPath('audit-logs'),
@@ -54,7 +67,7 @@ test('le Support de base voit merci et Intégrations, sans Transactions, Journau
     'admin:whatsapp:read',
     'admin:integration:read',
   ])
-  assert.deepEqual(paths, [adminPath('dashboard'), adminPath('merchants'), adminPath('whatsapp'), adminPath('integrations')])
+  assert.deepEqual(paths, [adminPath('dashboard'), adminPath('merchants'), adminPath('businesses'), adminPath('ai'), adminPath('languages'), adminPath('reports'), adminPath('monitoring'), adminPath('support'), adminPath('whatsapp'), adminPath('integrations')])
   assert.equal(visiblePaths([]).length, 0)
 })
 

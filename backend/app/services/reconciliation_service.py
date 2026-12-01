@@ -9,10 +9,11 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, joinedload
 
 from app.models.accounting import AccountBalanceDeclaration, DailyAccountClose
-from app.models.merchant import FinancialAccount, User
+from app.models.merchant import Business, FinancialAccount, User
 from app.schemas.financial_account import BalanceDeclarationCreate
 from app.schemas.reconciliation import DailyCloseCreate
 from app.services.audit_service import record_audit
+from app.services.financial_calendar import business_today, end_of_day
 from app.services.financial_account_service import (
     AccountServiceError,
     create_balance_declaration,
@@ -24,10 +25,6 @@ def utcnow() -> datetime:
     return datetime.now(timezone.utc)
 
 
-def end_of_day(close_date: date) -> datetime:
-    return datetime.combine(close_date, time.max, tzinfo=timezone.utc)
-
-
 class ReconciliationServiceError(ValueError):
     def __init__(self, message: str, *, status_code: int = 400) -> None:
         super().__init__(message)
@@ -35,16 +32,19 @@ class ReconciliationServiceError(ValueError):
         self.status_code = status_code
 
 
-def _validate_close_date(close_date: date) -> None:
-    if close_date > date.today():
+def _validate_close_date(close_date: date, business=None) -> None:
+    if close_date > business_today(business):
         raise ReconciliationServiceError("La date de clôture ne peut pas être dans le futur.", status_code=400)
 
 
 def preview_close(
     db: Session, *, account: FinancialAccount, close_date: date
 ) -> tuple[int, DailyAccountClose | None]:
-    _validate_close_date(close_date)
-    balances = get_account_balances(db, account.business_id, as_of=end_of_day(close_date))
+    business = db.get(Business, account.business_id)
+    _validate_close_date(close_date, business)
+    balances = get_account_balances(
+        db, account.business_id, as_of=end_of_day(close_date, business)
+    )
     theoretical = balances.get(account.id, account.opening_balance)
     existing = db.execute(
         select(DailyAccountClose).where(
@@ -65,7 +65,8 @@ def close_account(
     actor: User,
     request: Request | None = None,
 ) -> tuple[DailyAccountClose, bool]:
-    _validate_close_date(payload.close_date)
+    business = db.get(Business, account.business_id)
+    _validate_close_date(payload.close_date, business)
 
     existing = db.execute(
         select(DailyAccountClose).where(
@@ -100,7 +101,7 @@ def close_account(
             status_code=409,
         )
 
-    closing_at = end_of_day(payload.close_date)
+    closing_at = end_of_day(payload.close_date, business)
     theoretical = get_account_balances(
         db, account.business_id, as_of=closing_at
     ).get(account.id, account.opening_balance)

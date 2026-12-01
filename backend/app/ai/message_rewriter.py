@@ -16,6 +16,8 @@ import httpx
 
 from app.ai.sale_extraction import normalize_text
 from app.core.config import Settings
+from app.services.ai_gateway import gateway as _ai_gateway
+from app.services.ai_gateway.errors import AIGatewayError
 
 logger = logging.getLogger(__name__)
 
@@ -108,25 +110,29 @@ class RodiumMessageRewriter:
         if not source or len(source) > _MAX_INPUT_CHARS:
             return None
         try:
-            async with httpx.AsyncClient(
-                timeout=self._timeout_seconds, transport=self._transport
-            ) as client:
-                response = await client.post(
-                    self._endpoint,
-                    headers={"Authorization": f"Bearer {self._api_key}"},
-                    json={
-                        "model": self._model,
-                        "temperature": 0,
-                        "stream": False,
-                        "max_tokens": self._max_output_tokens,
-                        "response_format": {"type": "json_object"},
-                        "messages": [
-                            {"role": "system", "content": _SYSTEM_PROMPT},
-                            {"role": "user", "content": source},
-                        ],
-                        **self._extra,
-                    },
-                )
+            response = await _ai_gateway.execute_http_call(
+                method="POST",
+                url=self._endpoint,
+                headers={"Authorization": f"Bearer {self._api_key}"},
+                json_payload={
+                    "model": self._model,
+                    "temperature": 0,
+                    "stream": False,
+                    "max_tokens": self._max_output_tokens,
+                    "response_format": {"type": "json_object"},
+                    "messages": [
+                        {"role": "system", "content": _SYSTEM_PROMPT},
+                        {"role": "user", "content": source},
+                    ],
+                    **self._extra,
+                },
+                timeout_seconds=self._timeout_seconds,
+                transport=self._transport,
+                provider="rodium",
+                model=self._model,
+                feature="understand_message",
+                call_type="llm",
+            )
             if response.status_code != 200:
                 logger.warning("Message rewriting refused by RodiumAI (%s)", response.status_code)
                 return None
@@ -134,6 +140,10 @@ class RodiumMessageRewriter:
             rewritten = json.loads(content)["rewritten"]
         except httpx.HTTPError as exc:
             logger.warning("Message rewriting unavailable (%s)", type(exc).__name__)
+            return None
+        except AIGatewayError as exc:
+            # C1 : modèle non autorisé ou quota atteint -> aucun appel, repli déterministe.
+            logger.warning("Message rewriting rejected (%s)", type(exc).__name__)
             return None
         except (KeyError, IndexError, TypeError, ValueError):
             logger.warning("Message rewriting returned an invalid payload")

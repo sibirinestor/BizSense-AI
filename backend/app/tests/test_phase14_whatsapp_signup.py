@@ -162,7 +162,9 @@ def test_onboarding_access_link_is_hashed_single_use_and_requires_otp(client, db
     assert exchange.status_code == 200, exchange.text
     payload = exchange.json()
     assert "access_token" not in payload
-    assert payload["phone_number"] == wa
+    assert "phone_number" not in payload
+    assert payload["phone_masked"]
+    assert wa not in str(payload)
     assert payload["code"]
     db_session.expire_all()
     assert db_session.get(WhatsAppAccessLink, link.id).used_at is not None

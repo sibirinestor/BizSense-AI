@@ -15,7 +15,9 @@ import smtplib
 import ssl
 from email.message import EmailMessage
 
-from app.core.config import Settings, get_settings
+import httpx
+
+from app.core.config import PRODUCTION_ENVS, STAGING_ENVS, Settings, get_settings
 
 logger = logging.getLogger(__name__)
 
@@ -38,19 +40,52 @@ def send_email(
     """
     cfg = settings or get_settings()
     provider = (cfg.email_provider or "console").strip().lower()
+    env = (cfg.app_env or "").strip().lower()
 
     if provider == "console":
-        logger.info(
-            "EMAIL CONSOLE to=%s subject=%s\n%s",
-            to,
-            subject,
-            text_body,
-        )
+        if env in PRODUCTION_ENVS or env in STAGING_ENVS:
+            raise EmailDeliveryError(
+                "EMAIL_PROVIDER=console is not allowed in production or staging."
+            )
+        # Ne jamais journaliser le corps : il contient un jeton ou un code.
+        logger.info("EMAIL CONSOLE to=%s subject=%s (content redacted)", to, subject)
         return "console"
+
+    if provider == "resend":
+        api_key = (getattr(cfg, "resend_api_key", "") or "").strip()
+        from_email = (getattr(cfg, "resend_from_email", "") or "").strip()
+        if not api_key or not from_email:
+            raise EmailDeliveryError("RESEND_API_KEY and RESEND_FROM_EMAIL are required.")
+        base_url = (getattr(cfg, "resend_api_base_url", "") or "https://api.resend.com").rstrip("/")
+        payload = {
+            "from": from_email,
+            "to": [to],
+            "subject": subject,
+            "text": text_body,
+        }
+        reply_to = (getattr(cfg, "resend_reply_to", "") or "").strip()
+        if reply_to:
+            payload["reply_to"] = reply_to
+        try:
+            response = httpx.post(
+                f"{base_url}/emails",
+                json=payload,
+                headers={
+                    "Authorization": f"Bearer {api_key}",
+                    "Content-Type": "application/json",
+                },
+                timeout=float(getattr(cfg, "resend_timeout_seconds", 10.0)),
+                follow_redirects=False,
+            )
+        except httpx.HTTPError as exc:
+            raise EmailDeliveryError("Email delivery failed.") from exc
+        if not 200 <= response.status_code < 300:
+            raise EmailDeliveryError("Email delivery failed.")
+        return "resend"
 
     if provider != "smtp":
         raise EmailDeliveryError(
-            "EMAIL_PROVIDER must be 'console' or 'smtp'."
+            "EMAIL_PROVIDER must be 'console', 'smtp' or 'resend'."
         )
     if not (cfg.smtp_host or "").strip() or not (cfg.smtp_from or "").strip():
         raise EmailDeliveryError("SMTP_HOST and SMTP_FROM are required when EMAIL_PROVIDER=smtp.")

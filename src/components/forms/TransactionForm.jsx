@@ -13,8 +13,8 @@ const TYPE_OPTIONS = [
 
 const METHOD_OPTIONS = [
   { value: 'cash', label: 'Espèces' },
-  { value: 'tmoney', label: 'TMoney' },
-  { value: 'flooz', label: 'Flooz' },
+  { value: 'tmoney', label: 'T-Money / Mixx by Yas' },
+  { value: 'flooz', label: 'Flooz (Moov Money)' },
 ]
 
 const SALE_CATEGORIES = ['Épicerie', 'Boissons', 'Maison', 'Produits frais', 'Autre']

@@ -115,10 +115,26 @@ function PasswordField({
   )
 }
 
+function AuthFeedback({ notice, error }) {
+  return (
+    <div className="auth-feedback" aria-live="polite">
+      {error ? (
+        <p className="auth-error" id="auth-error" role="alert">
+          {error}
+        </p>
+      ) : notice ? (
+        <p className="auth-notice" id="auth-info" role="status">
+          {notice}
+        </p>
+      ) : null}
+    </div>
+  )
+}
+
 function AuthAside({ titleTop, titleBottom, lead }) {
   return (
     <section className="auth-intro" aria-label="Présentation de BizSense AI">
-      <Logo />
+      <Logo tone="light" />
       <div className="auth-intro__message">
         <p className="auth-eyebrow auth-eyebrow--light">Espace marchand</p>
         <h1 className="auth-intro__headline">
@@ -257,9 +273,8 @@ export default function Auth() {
         clearAccessFragment(window, 'connexion')
         accessTokenRef.current = ''
         setPhoneCodeSent(true)
-        if (res?.phone_number) {
-          setForm((prev) => ({ ...prev, phone_number: res.phone_number }))
-        }
+        // Le backend ne renvoie plus le numéro complet : il est saisi par
+        // l'utilisateur, qui le connaît, pour éviter d'exposer la PII.
         if (res?.code) setPhoneCode(res.code)
         setInfo(
           res?.message ||
@@ -312,9 +327,8 @@ export default function Auth() {
         clearAccessFragment(window, 'connexion')
         accessTokenRef.current = ''
         setPhoneCodeSent(true)
-        if (res?.phone_number) {
-          setForm((prev) => ({ ...prev, phone_number: res.phone_number }))
-        }
+        // Le backend ne renvoie plus le numéro complet : il est saisi par
+        // l'utilisateur, qui le connaît, pour éviter d'exposer la PII.
         if (res?.code) setPhoneCode(res.code)
         setInfo(
           res?.message ||
@@ -353,7 +367,7 @@ export default function Auth() {
       setPhoneCodeSent(true)
       if (res?.code) {
         setPhoneCode(res.code)
-        setInfo('Code de démonstration pré-rempli (environnement de développement).')
+        setInfo('Code de démonstration pré-rempli.')
       } else {
         setInfo(
           res?.message ||
@@ -1045,7 +1059,7 @@ export default function Auth() {
 
       <main className="auth-main">
         <section
-          className={`auth-card card${tab === 'register' ? ' auth-card--register' : ''}`}
+          className={`auth-card card${tab === 'register' ? ' auth-card--register' : ''}${tab === 'login' && loginMethod === 'phone' ? ' auth-card--phone' : ''}${tab === 'login' && loginMethod === 'phone' && phoneCodeSent ? ' auth-card--otp' : ''}`}
           aria-label="Connexion à BizSense"
         >
         <Segmented
@@ -1075,16 +1089,7 @@ export default function Auth() {
           </p>
         </div>
 
-        {info && (
-          <p className="auth-notice" id="auth-info" role="status" aria-live="polite">
-            {info}
-          </p>
-        )}
-        {!info && authMessage && (
-          <p className="auth-notice" id="auth-info" role="status" aria-live="polite">
-            {authMessage}
-          </p>
-        )}
+        <AuthFeedback notice={info || authMessage} error={error} />
 
         {tab === 'login' && (
           <Segmented
@@ -1106,9 +1111,9 @@ export default function Auth() {
         )}
 
         {tab === 'login' && loginMethod === 'phone' ? (
-          <form className="form-stack" onSubmit={submitPhoneLogin} aria-busy={busy}>
+          <form className="form-stack auth-phone-login" onSubmit={submitPhoneLogin} aria-busy={busy}>
             <div className="field">
-              <label htmlFor="login-phone">Numéro de téléphone</label>
+              <label htmlFor="login-phone">Numéro WhatsApp</label>
               <input
                 id="login-phone"
                 className="input"
@@ -1119,10 +1124,8 @@ export default function Auth() {
                 value={form.phone_number}
                 onChange={(e) => update('phone_number', e.target.value)}
                 placeholder="+228 90 00 12 34"
+                disabled={busy || phoneCodeSent}
               />
-              <p className="auth-hint" style={{ marginTop: 6 }}>
-                Le numéro utilisé pour votre commerce. Un code arrive sur WhatsApp.
-              </p>
             </div>
 
             {phoneCodeSent && (
@@ -1130,7 +1133,7 @@ export default function Auth() {
                 <label htmlFor="login-code">Code reçu sur WhatsApp</label>
                 <input
                   id="login-code"
-                  className="input"
+                  className="input auth-otp-input"
                   inputMode="numeric"
                   autoComplete="one-time-code"
                   maxLength={OTP_CODE_LENGTH}
@@ -1143,16 +1146,10 @@ export default function Auth() {
                   aria-describedby="login-code-hint"
                   aria-invalid={phoneCode.length > 0 && !isOtpComplete(phoneCode)}
                 />
-                <p className="auth-hint" id="login-code-hint" style={{ marginTop: 6 }}>
+                <p className="auth-hint auth-hint--compact" id="login-code-hint">
                   {otpGuidance(phoneCode)}
                 </p>
               </div>
-            )}
-
-            {error && (
-              <p className="auth-error" id="auth-error" role="alert">
-                {error}
-              </p>
             )}
 
             {accessRetryable && (
@@ -1186,7 +1183,7 @@ export default function Auth() {
                 )}
               </button>
             ) : (
-              <>
+              <div className="auth-phone-login__actions">
                 <button
                   type="submit"
                   className="btn btn--primary btn--lg btn--block"
@@ -1204,16 +1201,10 @@ export default function Auth() {
                     </>
                   )}
                 </button>
-                <button
-                  type="button"
-                  className="btn--link"
-                  style={{ alignSelf: 'flex-start' }}
-                  onClick={requestLoginCode}
-                  disabled={busy}
-                >
-                  Recevoir un nouveau code
+                <button type="button" className="btn--link" onClick={requestLoginCode} disabled={busy}>
+                  Renvoyer le code
                 </button>
-              </>
+              </div>
             )}
           </form>
         ) : (
@@ -1365,12 +1356,6 @@ export default function Auth() {
               >
                 Mot de passe oublié ?
               </button>
-            )}
-
-            {error && (
-              <p className="auth-error" id="auth-error" role="alert">
-                {error}
-              </p>
             )}
 
             <button

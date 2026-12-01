@@ -14,6 +14,25 @@ import { operationsErrorMessage } from '../lib/adminOperations.js'
 const ROLES = ['super_admin', 'admin', 'support', 'merchant_owner', 'system']
 const STATUSES = ['success', 'failure', 'failed', 'denied', 'blocked', 'error', 'warning', 'processing']
 
+function exportAuditPage(items) {
+  const header = ['date', 'action', 'acteur', 'ressource', 'identifiant', 'statut']
+  const lines = [header, ...items.map((row) => [
+    row.created_at || '',
+    row.action || '',
+    row.actor_role || '',
+    row.resource_type || '',
+    row.resource_id || '',
+    row.status || '',
+  ])].map((line) => line.map((value) => `"${String(value).replaceAll('"', '""')}"`).join(','))
+  const blob = new Blob([lines.join('\n')], { type: 'text/csv;charset=utf-8' })
+  const url = URL.createObjectURL(blob)
+  const link = document.createElement('a')
+  link.href = url
+  link.download = 'bizsense-audit.csv'
+  link.click()
+  URL.revokeObjectURL(url)
+}
+
 export default function AdminAuditLogs() {
   const { api } = useAdminAuth()
   const [filters, setFilters] = useState({
@@ -82,15 +101,26 @@ export default function AdminAuditLogs() {
             Événements journalisés par le serveur, avec filtres et pagination. Les données sensibles sont masquées par l’API.
           </p>
         </div>
-        <button
-          type="button"
-          className="admin-btn admin-btn--ghost"
-          onClick={resource.reload}
-          disabled={resource.status === 'loading' || resource.status === 'refreshing'}
-        >
-          <Icon name="reconcile" size={16} />
-          Actualiser
-        </button>
+        <div className="admin-page__actions">
+          <button
+            type="button"
+            className="admin-btn admin-btn--ghost"
+            onClick={() => exportAuditPage(resource.data?.items || [])}
+            disabled={!resource.data?.items?.length}
+          >
+            <Icon name="download" size={16} />
+            Exporter CSV
+          </button>
+          <button
+            type="button"
+            className="admin-btn admin-btn--ghost"
+            onClick={resource.reload}
+            disabled={resource.status === 'loading' || resource.status === 'refreshing'}
+          >
+            <Icon name="reconcile" size={16} />
+            Actualiser
+          </button>
+        </div>
       </header>
 
       <form

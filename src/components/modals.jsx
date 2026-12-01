@@ -7,6 +7,7 @@ import {
   formatFCFA,
   formatNumber,
 } from '../lib/format.js'
+import { MOBILE_MONEY_SHORT } from '../lib/mobileMoney.js'
 
 const UIContext = createContext(null)
 
@@ -28,17 +29,31 @@ const TYPE_OPTIONS = [
   { value: 'sale', label: 'Vente' },
   { value: 'expense', label: 'Dépense' },
   { value: 'credit', label: 'Crédit' },
+  { value: 'withdrawal', label: 'Retrait personnel' },
+  { value: 'contribution', label: 'Apport propriétaire' },
+  { value: 'transfer', label: 'Transfert interne' },
 ]
 
 const METHOD_OPTIONS = [
   { value: 'cash', label: 'Espèces' },
-  { value: 'momo', label: 'Mobile Money' },
-  { value: 'tmoney', label: 'TMoney' },
-  { value: 'flooz', label: 'Flooz' },
+  { value: 'momo', label: MOBILE_MONEY_SHORT },
+  { value: 'tmoney', label: 'T-Money / Mixx by Yas' },
+  { value: 'flooz', label: 'Flooz (Moov Money)' },
 ]
 
 const SALE_CATEGORIES = ['Épicerie', 'Boissons', 'Maison', 'Produits frais', 'Autre']
-const EXPENSE_CATEGORIES = ['Stock', 'Transport', 'Charges', 'Fournitures', 'Autre']
+const EXPENSE_CATEGORIES = [
+  'Stock',
+  'Transport',
+  'Charges',
+  'Fournitures',
+  'Frais Mobile Money',
+  'Autre',
+]
+const TRANSFER_DIRECTIONS = [
+  { value: 'cash_to_momo', label: 'Caisse → Mobile Money' },
+  { value: 'momo_to_cash', label: 'Mobile Money → Caisse' },
+]
 
 export function UIProvider({ children }) {
   const [addOpen, setAddOpen] = useState(false)
@@ -95,6 +110,7 @@ function AddTransactionModal({ open, initialType, onClose }) {
   const [date, setDate] = useState(isLive ? todayISO() : DEMO_DAY)
   const [customer, setCustomer] = useState('')
   const [dueDate, setDueDate] = useState(isLive ? daysFromNow(5) : '2026-11-20')
+  const [transferDirection, setTransferDirection] = useState('cash_to_momo')
   const [error, setError] = useState('')
   const [submitting, setSubmitting] = useState(false)
 
@@ -118,6 +134,11 @@ function AddTransactionModal({ open, initialType, onClose }) {
   const methods = isLive
     ? METHOD_OPTIONS.filter((option) => option.value === 'cash' || option.value === 'momo')
     : METHOD_OPTIONS
+  const transferOptions = TRANSFER_DIRECTIONS
+  const sourceAccount = transferDirection === 'cash_to_momo' ? 'cash' : 'mobile_money'
+  const destinationAccount = transferDirection === 'cash_to_momo' ? 'mobile_money' : 'cash'
+  const sourceLabel = transferDirection === 'cash_to_momo' ? 'la caisse' : 'le Mobile Money'
+  const destinationLabel = transferDirection === 'cash_to_momo' ? 'le Mobile Money' : 'la caisse'
 
   function reset() {
     setType(initialType)
@@ -128,6 +149,7 @@ function AddTransactionModal({ open, initialType, onClose }) {
     setDate(isLive ? todayISO() : DEMO_DAY)
     setCustomer('')
     setDueDate(isLive ? daysFromNow(5) : '2026-11-20')
+    setTransferDirection('cash_to_momo')
     setError('')
     setSubmitting(false)
   }
@@ -145,7 +167,7 @@ function AddTransactionModal({ open, initialType, onClose }) {
       setError('Indiquez un montant supérieur à zéro.')
       return
     }
-    if (!description.trim()) {
+    if (type !== 'transfer' && !description.trim()) {
       setError('Ajoutez une courte description pour retrouver cette opération.')
       return
     }
@@ -153,6 +175,9 @@ function AddTransactionModal({ open, initialType, onClose }) {
       setError('Indiquez le nom du client pour suivre ce crédit.')
       return
     }
+    const transferDescription =
+      description.trim() ||
+      `Transfert ${transferDirection === 'cash_to_momo' ? 'Caisse → Mobile Money' : 'Mobile Money → Caisse'}`
 
     if (isLive) {
       setSubmitting(true)
@@ -169,6 +194,20 @@ function AddTransactionModal({ open, initialType, onClose }) {
             'Crédit client enregistré',
             `${customer.trim()} · ${formatFCFA(value)} à recouvrer.`,
           )
+        } else if (type === 'transfer') {
+          await createTransaction({
+            transaction_type: 'internal_transfer',
+            amount: value,
+            payment_method: sourceAccount === 'cash' ? 'cash' : 'mobile_money',
+            source_account: sourceAccount,
+            destination_account: destinationAccount,
+            description: transferDescription,
+            occurred_at: new Date(`${date}T12:00:00`).toISOString(),
+          })
+          notify(
+            'Transfert enregistré',
+            `${formatFCFA(value)} déplacés de ${sourceLabel} vers ${destinationLabel}. Votre trésorerie totale est inchangée.`,
+          )
         } else {
           await createTransaction({
             transaction_type:
@@ -176,16 +215,26 @@ function AddTransactionModal({ open, initialType, onClose }) {
                 ? method === 'cash'
                   ? 'cash_sale'
                   : 'mobile_money_sale'
-                : 'expense',
+                : type === 'contribution'
+                  ? 'owner_contribution'
+                  : type === 'withdrawal'
+                    ? 'personal_withdrawal'
+                    : 'expense',
             amount: value,
             payment_method: method === 'cash' ? 'cash' : 'mobile_money',
-            category: category.trim() || null,
+            category: type === 'withdrawal' ? null : category.trim() || null,
             description: description.trim(),
             occurred_at: new Date(`${date}T12:00:00`).toISOString(),
           })
           notify(
-            type === 'sale' ? 'Vente enregistrée' : 'Dépense enregistrée',
-            `${formatFCFA(value)} ${type === 'sale' ? 'ajoutés à' : 'retirés de'} votre solde ${(METHOD_LABELS[method] || '').toLowerCase()}.`,
+            type === 'sale'
+              ? 'Vente enregistrée'
+              : type === 'contribution'
+                ? 'Apport enregistré'
+                : type === 'withdrawal'
+                  ? 'Retrait personnel enregistré'
+                  : 'Dépense enregistrée',
+            `${formatFCFA(value)} ${type === 'sale' || type === 'contribution' ? 'ajoutés à' : 'retirés de'} votre solde ${(METHOD_LABELS[method] || '').toLowerCase()}.`,
           )
         }
         reset()
@@ -202,12 +251,15 @@ function AddTransactionModal({ open, initialType, onClose }) {
       id: `tx-${Date.now()}`,
       date,
       time: clock(),
-      description: description.trim(),
+      description: type === 'transfer' ? transferDescription : description.trim(),
       type,
-      method: type === 'credit' ? null : method,
+      method: type === 'credit' ? null : type === 'transfer' ? sourceAccount : method,
       amount: value,
       status: 'recorded',
       ...(type === 'credit' ? { customer: customer.trim(), dueDate } : {}),
+      ...(type === 'transfer'
+        ? { transferFrom: sourceAccount, transferTo: destinationAccount }
+        : {}),
     }
 
     dispatch({ type: 'add-transaction', payload })
@@ -216,6 +268,15 @@ function AddTransactionModal({ open, initialType, onClose }) {
       sale: ['Vente enregistrée', `${formatFCFA(value)} ajoutés à votre solde.`],
       expense: ['Dépense enregistrée', `${formatFCFA(value)} retirés de votre solde.`],
       credit: ['Crédit client enregistré', `${customer.trim()} · ${formatFCFA(value)} à recouvrer.`],
+      contribution: ['Apport enregistré', `${formatFCFA(value)} ajoutés à votre trésorerie.`],
+      withdrawal: [
+        'Retrait personnel enregistré',
+        `${formatFCFA(value)} retirés de votre solde ${(METHOD_LABELS[method] || '').toLowerCase()}, hors dépenses du commerce.`,
+      ],
+      transfer: [
+        'Transfert enregistré',
+        `${formatFCFA(value)} déplacés de ${sourceLabel} vers ${destinationLabel}.`,
+      ],
     }
     notify(...labels[type])
     reset()
@@ -223,12 +284,20 @@ function AddTransactionModal({ open, initialType, onClose }) {
   }
 
   const helper = isLive
-    ? type === 'credit'
-      ? 'Ce crédit sera suivi jusqu’au paiement. Votre solde ne change pas tout de suite.'
-      : `Votre solde ${(METHOD_LABELS[method] || '').toLowerCase()} sera mis à jour de ${formatFCFA(value)}.`
-    : type === 'sale'
+    ? type === 'transfer'
+      ? `${formatFCFA(value)} seront retirés de ${sourceLabel} et ajoutés à ${destinationLabel}. Le total de votre trésorerie ne change pas.`
+      : type === 'credit'
+        ? 'Ce crédit sera suivi jusqu’au paiement. Votre solde ne change pas tout de suite.'
+        : `Votre solde ${(METHOD_LABELS[method] || '').toLowerCase()} sera mis à jour de ${formatFCFA(value)}.`
+    : type === 'transfer'
+      ? `${formatFCFA(value)} passeront de ${sourceLabel} à ${destinationLabel}, sans changer votre trésorerie totale.`
+      : type === 'sale'
       ? `Cette vente ajoutera ${formatFCFA(value)} à votre solde ${METHOD_LABELS[method].toLowerCase()}.`
-      : type === 'expense'
+      : type === 'contribution'
+        ? `Cet apport ajoutera ${formatFCFA(value)} à votre trésorerie sans être compté comme une vente.`
+        : type === 'withdrawal'
+        ? `Ce retrait personnel retirera ${formatFCFA(value)} de votre solde ${METHOD_LABELS[method].toLowerCase()}, sans être compté comme une dépense du commerce.`
+        : type === 'expense'
         ? `Cette dépense retirera ${formatFCFA(value)} de votre solde ${METHOD_LABELS[method].toLowerCase()}.`
         : 'Ce crédit n’affecte pas votre solde tant qu’il n’est pas remboursé.'
 
@@ -239,7 +308,17 @@ function AddTransactionModal({ open, initialType, onClose }) {
         reset()
         onClose()
       }}
-      title={type === 'expense' ? 'Une dépense, notée net.' : type === 'credit' ? 'Un crédit, suivi de près.' : 'Une vente, enregistrée.'}
+      title={
+        type === 'expense'
+          ? 'Une dépense, notée net.'
+          : type === 'credit'
+            ? 'Un crédit, suivi de près.'
+            : type === 'transfer'
+              ? 'Un transfert, sans perte.'
+              : type === 'withdrawal'
+                ? 'Un retrait personnel, distinct des dépenses.'
+                : 'Une vente, enregistrée.'
+      }
       subtitle="Quelques détails maintenant. Une vision plus claire ensuite."
       footer={
         <>
@@ -255,7 +334,11 @@ function AddTransactionModal({ open, initialType, onClose }) {
                 ? 'Enregistrer la dépense'
                 : type === 'credit'
                   ? 'Enregistrer le crédit'
-                  : 'Enregistrer la vente'}
+                  : type === 'transfer'
+                    ? 'Enregistrer le transfert'
+                    : type === 'withdrawal'
+                      ? 'Enregistrer le retrait'
+                      : 'Enregistrer la vente'}
             {!submitting && value > 0 ? ` · ${formatFCFA(value)}` : ''}
           </button>
           <p className="modal__hint">
@@ -289,8 +372,20 @@ function AddTransactionModal({ open, initialType, onClose }) {
           </div>
         </div>
 
+        {type === 'transfer' && (
+          <div className="field">
+            <span className="field-label">Sens du transfert</span>
+            <Segmented
+              options={transferOptions}
+              value={transferDirection}
+              onChange={setTransferDirection}
+              ariaLabel="Sens du transfert"
+            />
+          </div>
+        )}
+
         <div className="field">
-          <label htmlFor="tx-description">Description</label>
+          <label htmlFor="tx-description">Description{type === 'transfer' ? ' (facultatif)' : ''}</label>
           <input
             id="tx-description"
             className="input"
@@ -299,28 +394,36 @@ function AddTransactionModal({ open, initialType, onClose }) {
               setDescription(e.target.value)
               setError('')
             }}
-            placeholder={type === 'expense' ? 'Ex. : stock au marché' : 'Ex. : vente de riz'}
+            placeholder={
+              type === 'expense'
+                ? 'Ex. : stock au marché'
+                : type === 'transfer'
+                  ? 'Ex. : alimentation du Mobile Money'
+                  : 'Ex. : vente de riz'
+            }
             maxLength={60}
           />
         </div>
 
-        <div className="field">
-          <label htmlFor="tx-category">Catégorie</label>
-          <select
-            id="tx-category"
-            className="select"
-            value={category}
-            onChange={(e) => setCategory(e.target.value)}
-          >
-            {categories.map((c) => (
-              <option key={c} value={c}>
-                {c}
-              </option>
-            ))}
-          </select>
-        </div>
+        {type !== 'transfer' && type !== 'withdrawal' && (
+          <div className="field">
+            <label htmlFor="tx-category">Catégorie</label>
+            <select
+              id="tx-category"
+              className="select"
+              value={category}
+              onChange={(e) => setCategory(e.target.value)}
+            >
+              {categories.map((c) => (
+                <option key={c} value={c}>
+                  {c}
+                </option>
+              ))}
+            </select>
+          </div>
+        )}
 
-        {type === 'credit' ? (
+        {type === 'transfer' ? null : type === 'credit' ? (
           <>
             <div className="field">
               <label htmlFor="tx-customer">Client</label>

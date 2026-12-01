@@ -8,7 +8,7 @@ from app.core.rbac import Permission
 from app.models.merchant import User
 from app.schemas.receivable import ReceivableRead, ReceivableRepaymentRead, RepaymentCreate
 from app.schemas.transaction import TransactionRead
-from app.services.authorization_service import get_user_business_ids, require_business_access
+from app.services.authorization_service import get_user_business_ids, resolve_business_id
 from app.services.receivable_service import (
     ReceivableServiceError,
     get_receivable,
@@ -17,16 +17,6 @@ from app.services.receivable_service import (
 )
 
 router = APIRouter(prefix="/api/receivables", tags=["receivables"])
-
-
-def _resolve_business_id(db: Session, current_user: User, business_id: str | None) -> str:
-    if business_id:
-        require_business_access(db, current_user, business_id)
-        return business_id
-    business_ids = get_user_business_ids(db, current_user)
-    if not business_ids:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Business not found")
-    return business_ids[0]
 
 
 def _receivable_or_404(db: Session, current_user: User, receivable_id: str):
@@ -52,7 +42,7 @@ def list_receivables_endpoint(
     db: Session = Depends(get_db),
     current_user: User = Depends(require_permission(Permission.FINANCE_READ)),
 ) -> list[ReceivableRead]:
-    resolved = _resolve_business_id(db, current_user, business_id)
+    resolved = resolve_business_id(db, current_user, business_id)
     rows = list_receivables(db, business_id=resolved, status=status_filter)
     return [ReceivableRead.model_validate(row) for row in rows]
 

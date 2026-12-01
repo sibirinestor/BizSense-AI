@@ -1,4 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react'
+import { applyDemoClose } from './demoClose.js'
 import {
   WEEK,
   balances as seedBalances,
@@ -18,6 +19,7 @@ import {
   clearToken,
   customersApi,
   financialAccountsApi,
+  hasSession,
   readToken,
   receivablesApi,
   reconciliationApi,
@@ -154,7 +156,7 @@ function clockLabel(iso) {
   return d.toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' })
 }
 
-function reducer(state, action) {
+export function appReducer(state, action) {
   switch (action.type) {
     case 'add-transaction': {
       const tx = action.payload
@@ -164,8 +166,27 @@ function reducer(state, action) {
         lastSaved: nowLabel(),
       }
 
-      if (tx.type === 'sale' || tx.type === 'expense' || tx.type === 'repayment') {
-        const sign = tx.type === 'expense' ? -1 : 1
+      if (tx.type === 'transfer') {
+        // Un transfert interne déplace de l'argent entre deux comptes :
+        // le total de trésorerie ne bouge pas.
+        const from = tx.transferFrom
+        const to = tx.transferTo
+        const balances = { ...state.balances }
+        if (from in balances && to in balances) {
+          balances[from] -= tx.amount
+          balances[to] += tx.amount
+          next.balances = balances
+        }
+      }
+
+      if (
+        tx.type === 'sale' ||
+        tx.type === 'expense' ||
+        tx.type === 'repayment' ||
+        tx.type === 'contribution' ||
+        tx.type === 'withdrawal'
+      ) {
+        const sign = tx.type === 'expense' || tx.type === 'withdrawal' ? -1 : 1
         const balances = { ...state.balances }
         if (tx.method === 'cash') balances.cash += sign * tx.amount
         if (tx.method === 'tmoney') balances.tmoney += sign * tx.amount
@@ -261,21 +282,7 @@ function reducer(state, action) {
       return { ...state, weekKey: action.payload }
 
     case 'confirm-close':
-      return {
-        ...state,
-        balances: { ...action.payload.balances },
-        lastClose: {
-          date: action.payload.date,
-          cash: action.payload.balances.cash,
-          mobile: action.payload.balances.tmoney + action.payload.balances.flooz,
-          by: state.user.name.split(' ')[0],
-          at: action.payload.time,
-          balanced: action.payload.difference === 0,
-          difference: action.payload.difference,
-          note: action.payload.note,
-        },
-        lastSaved: nowLabel(),
-      }
+      return applyDemoClose(state, action.payload, nowLabel())
 
     case 'touch':
       return { ...state, lastSaved: nowLabel() }
@@ -439,6 +446,9 @@ export function StoreProvider({ children }) {
       const me = await authApi.me()
       if (!me.user.is_verified && !me.user.phone_verified) {
         writeToken(null)
+        // En mode cookie, le jeton n'est plus effaçable par JavaScript :
+        // révoquer la session côté serveur pour ne pas la laisser active.
+        authApi.logout().catch(() => {})
         setAuth({ status: 'anonymous', user: null, businessIds: [] })
         setAuthMessage(
           'Ce compte n’est pas encore vérifié. Saisissez le code reçu par e-mail ou par WhatsApp, ou demandez un nouvel envoi.',
@@ -462,7 +472,7 @@ export function StoreProvider({ children }) {
   useEffect(() => {
     if (bootstrapped.current) return
     bootstrapped.current = true
-    if (readToken()) loadSession()
+    if (hasSession() || readToken()) loadSession()
   }, [loadSession])
 
   const login = useCallback(
@@ -473,6 +483,7 @@ export function StoreProvider({ children }) {
         const me = await authApi.me()
         if (!me.user.is_verified && !me.user.phone_verified) {
           writeToken(null)
+          authApi.logout().catch(() => {})
           const err = new Error(
             'Votre compte n’est pas encore vérifié. Saisissez votre code de vérification ou demandez un nouvel envoi.',
           )
@@ -500,6 +511,7 @@ export function StoreProvider({ children }) {
         const me = await authApi.me()
         if (!me.user.is_verified && !me.user.phone_verified) {
           writeToken(null)
+          authApi.logout().catch(() => {})
           const error = new Error('Compte non vérifié.')
           error.code = 'verification_required'
           throw error
@@ -537,6 +549,7 @@ export function StoreProvider({ children }) {
           throw err
         }
         writeToken(null)
+        authApi.logout().catch(() => {})
         setAuth({ status: 'anonymous', user: null, businessIds: [] })
         const message =
           created?.message ||
@@ -583,7 +596,7 @@ export function StoreProvider({ children }) {
   const enterLive = useCallback(() => {
     setMode('live')
     persistMode('live')
-    if (readToken() && authRef.current.status !== 'authenticated') loadSession()
+    if ((hasSession() || readToken()) && authRef.current.status !== 'authenticated') loadSession()
   }, [loadSession])
 
   const dispatchAction = useCallback(
@@ -596,7 +609,7 @@ export function StoreProvider({ children }) {
         )
         return
       }
-      setApp((prev) => reducer(prev, action))
+      setApp((prev) => appReducer(prev, action))
     },
     [notify],
   )
@@ -722,7 +735,9 @@ export function StoreProvider({ children }) {
             (customer.name || '').trim().toLowerCase().replace(/\s+/g, ' ') === normalized,
         )
 
-      let customer = findCustomer(await customersApi.list(currentBusinessId))
+      let customer = findCustomer(
+        await customersApi.search(currentBusinessId, customerName),
+      )
       if (!customer) {
         try {
           customer = await customersApi.create(currentBusinessId, {
@@ -731,7 +746,9 @@ export function StoreProvider({ children }) {
         } catch (error) {
           // Un autre onglet a pu créer le même client entre-temps.
           if (error.status !== 409) throw error
-          customer = findCustomer(await customersApi.list(currentBusinessId))
+          customer = findCustomer(
+            await customersApi.search(currentBusinessId, customerName),
+          )
           if (!customer) throw error
         }
       }
@@ -808,7 +825,7 @@ export function StoreProvider({ children }) {
 
   const saveLocalPreferences = useCallback(
     (settings) => {
-      setApp((prev) => reducer(prev, { type: 'save-local-settings', payload: settings }))
+      setApp((prev) => appReducer(prev, { type: 'save-local-settings', payload: settings }))
     },
     [],
   )
@@ -933,7 +950,7 @@ export function StoreProvider({ children }) {
     // période
     week,
     weeks,
-    isCurrentWeek: true,
+    isCurrentWeek: week.current,
 
     // réglages locaux
     settings: app.settings,

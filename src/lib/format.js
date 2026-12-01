@@ -84,11 +84,13 @@ export function formatRangeCompact(startIso, endIso) {
   return `${a.getDate()}${NBSP}${MONTHS_SHORT[a.getMonth()]}–${b.getDate()}${NBSP}${MONTHS_SHORT[b.getMonth()]}`
 }
 
+import { MOBILE_MONEY_SHORT } from './mobileMoney.js'
+
 export const METHOD_LABELS = {
   cash: 'Espèces',
-  momo: 'Mobile Money',
-  tmoney: 'TMoney',
-  flooz: 'Flooz',
+  momo: MOBILE_MONEY_SHORT,
+  tmoney: 'T-Money / Mixx by Yas',
+  flooz: 'Flooz (Moov Money)',
 }
 
 export const QUALITY_LABELS = {
@@ -119,6 +121,7 @@ export const TYPE_LABELS = {
   expense: 'Dépense',
   repayment: 'Remboursement',
   credit: 'Crédit',
+  withdrawal: 'Retrait personnel',
   transfer: 'Transfert',
   adjustment: 'Mise à jour de solde',
 }

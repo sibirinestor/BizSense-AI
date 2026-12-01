@@ -187,11 +187,16 @@ def test_confirmed_transaction_cancellation_is_reversible_and_traceable(
         json={"reason": "Dépense saisie par erreur"},
     )
     assert response.status_code == 200, response.text
-    assert response.json()["status"] == "cancelled"
+    assert response.json()["status"] == "confirmed"
+    assert response.json()["reversal_of_id"] == tx.id
 
     db_session.expire_all()
     refreshed = db_session.get(Transaction, tx.id)
-    assert refreshed.status == TransactionStatus.CANCELLED
+    assert refreshed.status == TransactionStatus.CONFIRMED
+    reversals = (
+        db_session.query(Transaction).filter(Transaction.reversal_of_id == tx.id).all()
+    )
+    assert len(reversals) == 1
     assert db_session.get(FinancialAccount, account.id).current_balance == 10000
     audit = db_session.execute(
         select(AuditLog).where(AuditLog.action == "transaction.cancel")
@@ -266,7 +271,11 @@ def test_whatsapp_cancel_last_operation_requires_explicit_confirmation(db_sessio
     confirmed = send("1")
     assert "C'est annulé" in confirmed.outbound_messages[0].body_text
     db_session.expire_all()
-    assert db_session.get(Transaction, tx.id).status == TransactionStatus.CANCELLED
+    assert db_session.get(Transaction, tx.id).status == TransactionStatus.CONFIRMED
+    reversals = (
+        db_session.query(Transaction).filter(Transaction.reversal_of_id == tx.id).all()
+    )
+    assert len(reversals) == 1
     assert db_session.get(FinancialAccount, account.id).current_balance == 10000
 
 

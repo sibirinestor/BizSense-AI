@@ -5,11 +5,13 @@ from app.ai.sale_extraction import SaleExtractionProvider
 from app.api.deps import (
     get_current_verified_user,
     get_db,
+    get_financial_analysis_provider,
     get_messaging_provider,
     get_sale_extraction_provider,
     get_transcription_provider,
 )
 from app.core.config import get_settings
+from app.services.financial_analysis_provider import FinancialAnalysisProvider
 from app.messaging.base import MessagingProvider
 from app.transcription.base import AudioTranscriptionProvider
 from app.models.merchant import User
@@ -27,6 +29,9 @@ async def simulate_whatsapp_message(
     provider: MessagingProvider = Depends(get_messaging_provider),
     transcription_provider: AudioTranscriptionProvider | None = Depends(get_transcription_provider),
     sale_extraction_provider: SaleExtractionProvider | None = Depends(get_sale_extraction_provider),
+    financial_analysis_provider: FinancialAnalysisProvider | None = Depends(
+        get_financial_analysis_provider
+    ),
     current_user: User = Depends(get_current_verified_user),
 ) -> SimulationResponse:
     # Le simulateur ne doit jamais utiliser le canal WhatsApp réel : sinon un
@@ -51,6 +56,7 @@ async def simulate_whatsapp_message(
         authenticated_user=current_user,
         transcription_provider=transcription_provider,
         sale_extraction_provider=sale_extraction_provider,
+        financial_analysis_provider=financial_analysis_provider,
     )
     return SimulationResponse(
         conversation=ConversationRead.model_validate(result.conversation),
