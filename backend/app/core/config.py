@@ -2,7 +2,7 @@ import secrets
 from functools import lru_cache
 from pathlib import Path
 
-from pydantic import model_validator
+from pydantic import field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -167,8 +167,9 @@ class Settings(BaseSettings):
     password_reset_token_ttl_minutes: int = 30
 
     # Preuve de possession du numéro (Phase 2). Le code est délivré par WhatsApp
-    # et n'est jamais stocké en clair.
-    phone_verification_code_ttl_minutes: int = 10
+    # et n'est jamais stocké en clair. Les bornes sont aussi imposées par le
+    # service et la base : aucune variable historique ne peut les affaiblir.
+    phone_verification_code_ttl_minutes: int = 5
     phone_verification_max_attempts: int = 5
     phone_verification_resend_cooldown_seconds: int = 60
     phone_verification_max_per_hour: int = 5
@@ -176,8 +177,35 @@ class Settings(BaseSettings):
     # explicitement acté ; ignoré en production, staging et preprod.
     phone_verification_expose_code: bool = False
 
-    # Email delivery. `console` only logs in development; production must use `smtp`.
-    email_provider: str = "console"  # console | smtp
+    # OTP unifié (e-mail Resend + WhatsApp Meta). Durable PostgreSQL.
+    # Code 6 chiffres, hash HMAC-SHA256 avec contexte + identifiant ; jamais en clair.
+    # OTP_HASH_SECRET est obligatoire, fort et distinct de AUTH_SECRET_KEY en
+    # production/staging. En local/test uniquement, AUTH_SECRET_KEY peut servir
+    # de repli explicite ; aucune valeur par défaut connue n'est utilisée.
+    otp_hash_secret: str = ""
+    otp_ttl_seconds: int = 300  # plafond absolu 300 s
+    otp_max_attempts: int = 5  # plafond absolu 5
+    otp_resend_delay_seconds: int = 60  # plancher absolu 60 s
+    otp_requests_per_hour_per_user: int = 5
+    otp_requests_per_hour_per_destination: int = 5
+    otp_requests_per_hour_per_ip: int = 20
+    otp_confirm_attempts_per_hour_per_ip: int = 50
+    otp_confirm_attempts_per_hour_per_destination: int = 50
+
+    # Resend transactionnel OTP e-mail. Secrets backend uniquement.
+    resend_api_key: str = ""  # RESEND_API_KEY ; jamais frontend
+    resend_from_email: str = ""  # RESEND_FROM_EMAIL ; domaine d'envoi vérifié
+    resend_reply_to: str = ""  # RESEND_REPLY_TO ; optionnel
+    resend_api_base_url: str = "https://api.resend.com"
+    resend_timeout_seconds: float = 10.0
+
+    # WhatsApp OTP Meta Cloud. Template d'authentification approuvé requis.
+    whatsapp_otp_template_name: str = ""  # WHATSAPP_OTP_TEMPLATE_NAME
+    whatsapp_otp_template_language: str = "fr"  # WHATSAPP_OTP_TEMPLATE_LANGUAGE
+    whatsapp_otp_template_button_index: int = 0
+
+    # Email delivery. `console` only logs in development; production must use `smtp` or `resend`.
+    email_provider: str = "console"  # console | smtp | resend
     smtp_host: str = ""
     smtp_port: int = 587
     smtp_username: str = ""
@@ -204,6 +232,91 @@ class Settings(BaseSettings):
     # Obligatoire en production : il empêche l'appel direct du backend public
     # et rend inexploitable l'usurpation de X-Forwarded-For.
     proxy_shared_secret: str = ""
+
+    @field_validator("otp_ttl_seconds", mode="before")
+    @classmethod
+    def _cap_otp_ttl(cls, value) -> int:
+        try:
+            parsed = int(value)
+        except (TypeError, ValueError):
+            return 300
+        return max(60, min(parsed, 300))
+
+    @field_validator("otp_max_attempts", mode="before")
+    @classmethod
+    def _cap_otp_attempts(cls, value) -> int:
+        try:
+            parsed = int(value)
+        except (TypeError, ValueError):
+            return 5
+        return max(1, min(parsed, 5))
+
+    @field_validator("otp_resend_delay_seconds", mode="before")
+    @classmethod
+    def _floor_otp_resend(cls, value) -> int:
+        try:
+            parsed = int(value)
+        except (TypeError, ValueError):
+            return 60
+        return max(60, parsed)
+
+    @field_validator("phone_verification_code_ttl_minutes", mode="before")
+    @classmethod
+    def _cap_legacy_otp_ttl(cls, value) -> int:
+        try:
+            parsed = int(value)
+        except (TypeError, ValueError):
+            return 5
+        return max(1, min(parsed, 5))
+
+    @field_validator("phone_verification_max_attempts", mode="before")
+    @classmethod
+    def _cap_legacy_otp_attempts(cls, value) -> int:
+        try:
+            parsed = int(value)
+        except (TypeError, ValueError):
+            return 5
+        return max(1, min(parsed, 5))
+
+    @field_validator("phone_verification_resend_cooldown_seconds", mode="before")
+    @classmethod
+    def _floor_legacy_otp_resend(cls, value) -> int:
+        try:
+            parsed = int(value)
+        except (TypeError, ValueError):
+            return 60
+        return max(60, parsed)
+
+    @field_validator(
+        "resend_timeout_seconds",
+        "whatsapp_timeout_seconds",
+        "smtp_timeout_seconds",
+        mode="before",
+    )
+    @classmethod
+    def _require_positive_timeout(cls, value) -> float:
+        try:
+            parsed = float(value)
+        except (TypeError, ValueError):
+            return 10.0
+        return parsed if parsed > 0 else 10.0
+
+    @field_validator(
+        "otp_requests_per_hour_per_user",
+        "otp_requests_per_hour_per_destination",
+        "otp_requests_per_hour_per_ip",
+        "otp_confirm_attempts_per_hour_per_ip",
+        "otp_confirm_attempts_per_hour_per_destination",
+        "phone_verification_max_per_hour",
+        mode="before",
+    )
+    @classmethod
+    def _require_positive_rate_limit(cls, value) -> int:
+        try:
+            parsed = int(value)
+        except (TypeError, ValueError):
+            return 1
+        return max(1, parsed)
 
     @model_validator(mode="after")
     def _apply_meta_whatsapp_aliases(self) -> "Settings":

@@ -184,6 +184,8 @@ def _production_settings(**overrides) -> Settings:
         "whatsapp_app_secret": "0123456789abcdef",
         "whatsapp_access_token": "EAAG-production-token",
         "whatsapp_phone_number_id": "1234567890",
+        "whatsapp_otp_template_name": "bizsense_otp_auth",
+        "otp_hash_secret": "otp-secret-production-1234567890abcdef",
     }
     values.update(overrides)
     return Settings(_env_file=None, **values)

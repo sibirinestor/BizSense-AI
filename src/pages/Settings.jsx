@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { Icon } from '../components/Icon.jsx'
 import { PageHeader, Toggle } from '../components/ui.jsx'
+import VerificationPanel from '../components/VerificationPanel.jsx'
 import { useRouter } from '../lib/router.jsx'
 import { useStore } from '../lib/store.jsx'
 
@@ -318,6 +319,16 @@ export default function Settings() {
                 Vos données, protégées.
               </h2>
               <p className="card-sub">Ce que BizSense met en place pour votre tranquillité.</p>
+
+              <div style={{ marginTop: 16 }}>
+                <VerificationPanel
+                  title="Vérifier votre identité"
+                  channels={['email', 'whatsapp']}
+                  email={auth.user?.email}
+                  phone={auth.user?.phone_e164 || auth.user?.phone_number}
+                  defaultChannel={auth.user?.email ? 'email' : 'whatsapp'}
+                />
+              </div>
 
               <div style={{ marginTop: 12 }}>
                 {(isLive

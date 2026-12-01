@@ -31,6 +31,9 @@ class User(Base):
     # Unicité appliquée en migration quand aucun doublon historique n'est détecté.
     phone_e164: Mapped[str | None] = mapped_column(String(32), nullable=True, index=True)
     email: Mapped[str | None] = mapped_column(String(255), unique=True, index=True, nullable=True)
+    # Destination en attente ; l'ancien e-mail/numéro reste actif jusqu'à validation OTP.
+    pending_email: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    pending_phone: Mapped[str | None] = mapped_column(String(32), nullable=True)
     hashed_password: Mapped[str | None] = mapped_column(String(255), nullable=True)
     display_name: Mapped[str | None] = mapped_column(String(120), nullable=True)
     role: Mapped[UserRole] = mapped_column(

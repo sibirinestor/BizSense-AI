@@ -78,6 +78,14 @@ services:
         value: https://bizsense-ai.pages.dev
       - key: EMAIL_PROVIDER
         value: smtp
+      # OTP : secret dédié obligatoire, distinct de AUTH_SECRET_KEY.
+      - key: OTP_HASH_SECRET
+        generateValue: true
+      # Template Meta d'authentification approuvé, requis par le service OTP.
+      - key: WHATSAPP_OTP_TEMPLATE_NAME
+        sync: false
+      - key: WHATSAPP_OTP_TEMPLATE_LANGUAGE
+        value: fr
       - key: SMTP_HOST
         sync: false
       - key: SMTP_PORT

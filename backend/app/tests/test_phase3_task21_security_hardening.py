@@ -36,6 +36,7 @@ def test_unverified_user_cannot_access_private_dashboard_routes(raw_client):
 
 def test_production_rejects_missing_or_weak_auth_secret(monkeypatch):
     monkeypatch.setenv("APP_ENV", "production")
+    monkeypatch.setenv("OTP_HASH_SECRET", "otp-secret-production-1234567890abcdef")
     monkeypatch.setenv("AUTH_SECRET_KEY", "change-me-in-production")
     get_settings.cache_clear()
     try:
@@ -78,6 +79,8 @@ def test_production_rejects_missing_or_weak_auth_secret(monkeypatch):
     monkeypatch.setenv("WHATSAPP_APP_SECRET", "0123456789abcdef")
     monkeypatch.setenv("WHATSAPP_ACCESS_TOKEN", "EAAG-production-token")
     monkeypatch.setenv("WHATSAPP_PHONE_NUMBER_ID", "1234567890")
+    monkeypatch.setenv("WHATSAPP_OTP_TEMPLATE_NAME", "bizsense_otp_auth")
+    monkeypatch.setenv("OTP_HASH_SECRET", "otp-secret-production-1234567890abcdef")
     get_settings.cache_clear()
     try:
         validate_runtime_security()  # should not raise

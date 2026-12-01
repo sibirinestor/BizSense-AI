@@ -65,7 +65,7 @@ def create_access_token(
     }
     if hashed_password is not None:
         payload["pwd"] = password_fingerprint(hashed_password)
-    token = jwt.encode(payload, settings.auth_secret_key, algorithm=JWT_ALGORITHM)
+    token = jwt.encode(payload, settings.auth_secret_key, algorithm=settings.auth_algorithm or JWT_ALGORITHM)
     return token, expires * 60
 
 
@@ -101,7 +101,7 @@ def create_admin_access_token(
     }
     if hashed_password is not None:
         payload["pwd"] = password_fingerprint(hashed_password)
-    token = jwt.encode(payload, settings.auth_secret_key, algorithm=JWT_ALGORITHM)
+    token = jwt.encode(payload, settings.auth_secret_key, algorithm=settings.auth_algorithm or JWT_ALGORITHM)
     return token, expires * 60
 
 
@@ -115,7 +115,7 @@ def _create_restricted_admin_token(subject: str, token_type: str, minutes: int) 
         "type": token_type,
         "jti": uuid4().hex,
     }
-    return jwt.encode(payload, settings.auth_secret_key, algorithm=JWT_ALGORITHM)
+    return jwt.encode(payload, settings.auth_secret_key, algorithm=settings.auth_algorithm or JWT_ALGORITHM)
 
 
 def create_admin_enrollment_token(subject: str) -> tuple[str, int]:
@@ -143,7 +143,7 @@ def _decode_restricted_admin_token(token: str, expected_type: str) -> dict[str, 
         payload = jwt.decode(
             token,
             settings.auth_secret_key,
-            algorithms=[JWT_ALGORITHM],
+            algorithms=[settings.auth_algorithm or JWT_ALGORITHM],
             options={"require": ["sub", "exp", "iat", "type", "jti"]},
         )
     except jwt.ExpiredSignatureError as exc:
@@ -174,7 +174,7 @@ def decode_admin_access_token(token: str) -> dict[str, Any]:
         payload = jwt.decode(
             token,
             settings.auth_secret_key,
-            algorithms=[JWT_ALGORITHM],
+            algorithms=[settings.auth_algorithm or JWT_ALGORITHM],
             options={"require": ["sub", "exp", "iat", "type", "ver", "jti"]},
         )
     except jwt.ExpiredSignatureError as exc:
@@ -200,7 +200,7 @@ def decode_access_token(token: str) -> dict[str, Any]:
         payload = jwt.decode(
             token,
             settings.auth_secret_key,
-            algorithms=[JWT_ALGORITHM],
+            algorithms=[settings.auth_algorithm or JWT_ALGORITHM],
             options={"require": ["sub", "exp", "iat", "type"]},
         )
     except jwt.ExpiredSignatureError as exc:

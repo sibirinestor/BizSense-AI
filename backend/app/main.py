@@ -38,6 +38,7 @@ from app.api.routes import (
     sales,
     simulate,
     transactions,
+    verification,
     whatsapp_status,
     whatsapp_webhook,
 )
@@ -99,14 +100,67 @@ def validate_runtime_security(cfg=None) -> None:
     whatsapp_provider = (getattr(s, "whatsapp_provider", "") or "").strip().lower()
     if whatsapp_provider not in {"simulated", "cloud", "meta"}:
         raise RuntimeError("WHATSAPP_PROVIDER must be one of: simulated, cloud, meta.")
-    if env not in PRODUCTION_ENVS:
-        if env in STAGING_ENVS and whatsapp_provider in {"cloud", "meta"}:
+    restricted_env = env in PRODUCTION_ENVS or env in STAGING_ENVS
+    if restricted_env:
+        # OTP : secret dédié, fort, distinct de AUTH_SECRET_KEY. Aucun repli
+        # connu, y compris en staging/preprod.
+        otp_secret = (getattr(s, "otp_hash_secret", "") or "").strip()
+        auth_secret = (getattr(s, "auth_secret_key", "") or "").strip()
+        weak_secrets = {
+            "",
+            "change-me",
+            "change-me-in-production",
+            "secret",
+            "dev-secret",
+            "your-secret-key",
+            "otp-secret",
+        }
+        if (
+            otp_secret in weak_secrets
+            or len(otp_secret) < 32
+            or hmac.compare_digest(otp_secret, auth_secret)
+        ):
+            raise RuntimeError(
+                "OTP_HASH_SECRET must be a strong dedicated secret (>= 32 characters) "
+                "distinct from AUTH_SECRET_KEY when APP_ENV is production or staging."
+            )
+
+        email_provider = (getattr(s, "email_provider", "") or "console").strip().lower()
+        if email_provider not in {"smtp", "resend"}:
+            raise RuntimeError(
+                "EMAIL_PROVIDER must be smtp or resend when APP_ENV is production or "
+                "staging; console mode would log verification codes and links."
+            )
+        if email_provider == "resend":
+            if not (getattr(s, "resend_api_key", "") or "").strip():
+                raise RuntimeError("RESEND_API_KEY must be configured when EMAIL_PROVIDER=resend.")
+            if not (getattr(s, "resend_from_email", "") or "").strip():
+                raise RuntimeError("RESEND_FROM_EMAIL must be configured when EMAIL_PROVIDER=resend.")
+        if not restricted_env:
+            pass
+
+        # WhatsApp : jamais le simulateur en staging/production ; template
+        # d'authentification approuvé obligatoire pour les OTP.
+        if whatsapp_provider == "simulated":
+            raise RuntimeError(
+                "WHATSAPP_PROVIDER=simulated is not allowed in production or staging: "
+                "no real message can be delivered. Configure the WhatsApp Cloud API."
+            )
+        if whatsapp_provider in {"cloud", "meta"}:
             missing = _missing_whatsapp_cloud_settings(s)
             if missing:
                 raise RuntimeError(
-                    "WhatsApp Cloud API is selected in staging but these settings "
-                    "are missing: " + ", ".join(missing) + "."
+                    "WhatsApp Cloud API is selected but these settings are missing: "
+                    + ", ".join(missing)
+                    + "."
                 )
+            if not (getattr(s, "whatsapp_otp_template_name", "") or "").strip():
+                raise RuntimeError(
+                    "WHATSAPP_OTP_TEMPLATE_NAME must reference an approved Meta "
+                    "authentication template when WHATSAPP_PROVIDER=cloud."
+                )
+
+    if env not in PRODUCTION_ENVS:
         return
 
     secret = (s.auth_secret_key or "").strip()
@@ -142,17 +196,24 @@ def validate_runtime_security(cfg=None) -> None:
                 "verify-full) when APP_ENV is production."
             )
     email_provider = (getattr(s, "email_provider", "") or "console").lower()
-    if email_provider != "smtp":
+    if email_provider not in {"smtp", "resend"}:
         raise RuntimeError(
-            "EMAIL_PROVIDER must be smtp in production; console mode would log "
+            "EMAIL_PROVIDER must be smtp or resend in production; console mode would log "
             "verification and password-reset links."
         )
+    if email_provider == "resend":
+        if not (getattr(s, "resend_api_key", "") or "").strip():
+            raise RuntimeError("RESEND_API_KEY must be configured when EMAIL_PROVIDER=resend.")
+        if not (getattr(s, "resend_from_email", "") or "").strip():
+            raise RuntimeError("RESEND_FROM_EMAIL must be configured when EMAIL_PROVIDER=resend.")
+        base_url = (getattr(s, "resend_api_base_url", "") or "").strip().lower()
+        if not base_url.startswith("https://"):
+            raise RuntimeError("RESEND_API_BASE_URL must use HTTPS.")
     smtp_from = (getattr(s, "smtp_from", "") or "").strip()
     smtp_host = (getattr(s, "smtp_host", "") or "").strip()
     if email_provider == "smtp" and (not smtp_host or not smtp_from):
-        logger.warning(
-            "SMTP_HOST/SMTP_FROM not fully configured in production; "
-            "email delivery will fail until configured."
+        raise RuntimeError(
+            "SMTP_HOST and SMTP_FROM must be configured when EMAIL_PROVIDER=smtp in production."
         )
     if email_provider == "smtp" and smtp_host and "@bizsense.local" in smtp_from.lower():
         raise RuntimeError("SMTP_FROM must use a real deliverable domain in production.")
@@ -275,9 +336,10 @@ def _is_proxy_exempt_path(path: str, method: str) -> bool:
         return True
     if normalized in {"/health", "/health/ready", "/privacy"}:
         return True
-    # Seuls les deux chemins réellement exposés par le routeur sont exemptés.
-    # L'ancien alias /api/whatsapp/webhook n'existe plus : le garder en préfixe
-    # ouvrirait une faille si une route /api/whatsapp/webhook-* était ajoutée.
+    # Seuls les chemins réellement exposés par le routeur sont exemptés, via
+    # une constante partagée avec les décorateurs de la route. L'ancien alias
+    # /api/whatsapp/webhook n'existe plus : le garder en préfixe ouvrirait une
+    # faille si une route /api/whatsapp/webhook-* était ajoutée.
     return normalized in WHATSAPP_WEBHOOK_PATHS
 
 
@@ -331,6 +393,8 @@ async def _private_response_headers(request, call_next):
     response = await call_next(request)
     response.headers.setdefault("X-Content-Type-Options", "nosniff")
     response.headers.setdefault("Referrer-Policy", "no-referrer")
+    response.headers.setdefault("X-Frame-Options", "DENY")
+    response.headers.setdefault("Permissions-Policy", "geolocation=(), microphone=(), camera=()")
     if request.url.path.startswith("/api") or request.url.path.startswith("/privacy"):
         response.headers.setdefault("Cache-Control", "no-store")
         response.headers.setdefault("Pragma", "no-cache")
@@ -364,6 +428,8 @@ app.add_middleware(
 app.include_router(health.router)
 app.include_router(privacy.router)
 app.include_router(auth.router)
+app.include_router(verification.router, prefix="/api/auth/verification")
+app.include_router(verification.router, prefix="/auth/verification")
 app.include_router(onboarding.router)
 app.include_router(admin_auth.router)
 app.include_router(admin_dashboard.router)

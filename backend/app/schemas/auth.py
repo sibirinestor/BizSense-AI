@@ -58,14 +58,14 @@ class OtpVerifyRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     phone_number: str = Field(..., min_length=4, max_length=32)
-    code: str = Field(..., min_length=4, max_length=12)
+    code: str = Field(..., pattern=r"^[0-9]{6}$", min_length=6, max_length=6)
 
 
 class PhoneChangeConfirmRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     phone_number: str = Field(..., min_length=4, max_length=32)
-    code: str = Field(..., min_length=4, max_length=12)
+    code: str = Field(..., pattern=r"^[0-9]{6}$", min_length=6, max_length=6)
 
 
 class EmailChangeRequest(BaseModel):
@@ -73,6 +73,21 @@ class EmailChangeRequest(BaseModel):
 
     email: str = Field(..., min_length=3, max_length=255)
     password: str | None = Field(default=None, max_length=128)
+
+    @field_validator("email")
+    @classmethod
+    def normalize_email(cls, value: str) -> str:
+        email = value.strip().lower()
+        if "@" not in email or email.startswith("@") or email.endswith("@"):
+            raise ValueError("Invalid email address")
+        return email
+
+
+class EmailChangeConfirmRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+
+    email: str = Field(..., min_length=3, max_length=255)
+    code: str = Field(..., min_length=6, max_length=6, pattern=r"^\d{6}$")
 
     @field_validator("email")
     @classmethod
@@ -127,7 +142,7 @@ class TokenResponse(BaseModel):
 class PhoneVerificationConfirmRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    code: str = Field(..., min_length=4, max_length=12)
+    code: str = Field(..., pattern=r"^[0-9]{6}$", min_length=6, max_length=6)
 
 
 class PreferencesUpdate(BaseModel):

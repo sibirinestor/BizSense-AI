@@ -78,8 +78,14 @@ export const authApi = {
     api.post('/api/auth/phone/change/confirm', { phone_number: phoneNumber, code }),
   changeEmail: (email, password) =>
     api.post('/api/auth/email/change', { email, password }),
+  confirmEmailChange: (email, code) =>
+    api.post('/api/auth/email/change/confirm', { email, code }),
   verify: (token) => api.post('/api/auth/verify', { token }),
   resendVerification: (email) => api.post('/api/auth/resend-verification', { email }),
+  // Vérification OTP commune (e-mail Resend + WhatsApp Meta). Canal explicite.
+  requestVerification: (payload) => api.post('/api/auth/verification/request', payload),
+  confirmVerification: (payload) => api.post('/api/auth/verification/confirm', payload),
+  resendVerificationOtp: (payload) => api.post('/api/auth/verification/resend', payload),
   forgotPassword: (email) => api.post('/api/auth/forgot-password', { email }),
   resetPassword: (token, newPassword) =>
     api.post('/api/auth/reset-password', { token, new_password: newPassword }),
