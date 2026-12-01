@@ -22,9 +22,10 @@ from app.api.routes import auth as auth_module
 from app.api.routes import whatsapp_webhook
 from app.db.session import SessionLocal
 from app.models.audit import AuditLog
-from app.models.identity_verification import PhoneVerificationCode
 from app.models.merchant import User
+from app.models.verification_request import VerificationRequest
 from app.services import phone_verification_service as pvs
+from app.services.otp_service import CHANNEL_WHATSAPP, PURPOSE_VERIFY_CHANNEL, STATUS_PENDING
 from app.tests.conftest import register_user
 from app.tests.test_phase6_whatsapp_webhook import _payload, _post, cloud  # noqa: F401
 
@@ -64,18 +65,25 @@ def test_request_sends_code_and_stores_only_hash(raw_client, db_session):
     ctx = _register_with_phone(raw_client)
     code = _request_code(raw_client, ctx["headers"])
 
-    row = db_session.execute(select(PhoneVerificationCode)).scalars().one()
-    assert row.code_hash != code
-    assert code not in row.code_hash
-    assert row.phone_e164 == PHONE
+    row = (
+        db_session.execute(select(VerificationRequest))
+        .scalars()
+        .one()
+    )
+    assert row.otp_hash != code
+    assert code not in row.otp_hash
+    assert row.channel == CHANNEL_WHATSAPP
+    assert row.purpose == PURPOSE_VERIFY_CHANNEL
+    assert row.destination_masked and row.destination_masked != PHONE
     assert row.attempts == 0
-    assert row.used_at is None
+    assert row.status == STATUS_PENDING
 
-    # Aucune colonne de la table ne contient le code en clair.
+    # Aucune colonne de la table ne contient le code ni la destination en clair.
     raw_row = db_session.execute(
-        text("SELECT * FROM phone_verification_codes")
+        text("SELECT * FROM verification_requests")
     ).mappings().one()
     assert all(code not in str(value) for value in raw_row.values())
+    assert all(PHONE not in str(value) for value in raw_row.values())
 
     # Le message envoyé ne contient aucune donnée financière.
     body = deps._simulated_provider.sent_messages[-1]["body"]
@@ -163,10 +171,10 @@ def test_wrong_code_is_generic_and_counts_attempts(raw_client, db_session):
         "/api/auth/phone/verification/confirm", json={"code": "000000"}, headers=ctx["headers"]
     )
     assert resp.status_code in (400, 429)
-    row = db_session.execute(select(PhoneVerificationCode)).scalars().one()
+    row = db_session.execute(select(VerificationRequest)).scalars().one()
     db_session.refresh(row)
     assert row.attempts == 1
-    assert row.used_at is None
+    assert row.status == STATUS_PENDING
 
 
 def test_attempt_cap_blocks_brute_force(raw_client, db_session):
@@ -191,8 +199,12 @@ def test_attempt_cap_blocks_brute_force(raw_client, db_session):
 def test_expired_code_is_rejected(raw_client, db_session):
     ctx = _register_with_phone(raw_client)
     code = _request_code(raw_client, ctx["headers"])
-    row = db_session.execute(select(PhoneVerificationCode)).scalars().one()
-    row.expires_at = datetime.now(timezone.utc) - timedelta(minutes=1)
+    row = db_session.execute(select(VerificationRequest)).scalars().one()
+    now = datetime.now(timezone.utc)
+    row.created_at = now - timedelta(minutes=10)
+    row.last_sent_at = now - timedelta(minutes=10)
+    row.resend_available_at = now - timedelta(minutes=9)
+    row.expires_at = now - timedelta(minutes=1)
     db_session.commit()
 
     resp = raw_client.post(

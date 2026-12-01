@@ -41,8 +41,6 @@ os.environ["MESSAGE_UNDERSTANDING_PROVIDER"] = "none"
 
 from app.api.deps import _simulated_provider  # noqa: E402
 from app.api.routes.auth import (  # noqa: E402
-    _reset_request_last_sent,
-    _resend_verification_last_sent,
     login_rate_limiter,
     registration_limiter,
     reset_request_ip_limiter,
@@ -95,16 +93,12 @@ def clean_database():
     registration_limiter.clear()
     reset_request_ip_limiter.clear()
     access_exchange_limiter.clear()
-    _resend_verification_last_sent.clear()
-    _reset_request_last_sent.clear()
     yield
     _simulated_provider.clear()
     login_rate_limiter.clear()
     registration_limiter.clear()
     reset_request_ip_limiter.clear()
     access_exchange_limiter.clear()
-    _resend_verification_last_sent.clear()
-    _reset_request_last_sent.clear()
 
 
 def _register_user(client: TestClient, *, email: str, password: str = "Password123!", phone_number: str | None = None, display_name: str | None = None, business_name: str | None = None, verify: bool = True):

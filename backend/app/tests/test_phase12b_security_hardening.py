@@ -58,6 +58,7 @@ def _production_settings(**overrides):
         "app_env": "production",
         "debug": False,
         "auth_secret_key": "a-very-strong-production-secret-key-123456",
+        "otp_hash_secret": "a-dedicated-strong-otp-hmac-secret-9876543210",
         "cors_origins": "https://app.example.com",
         "email_provider": "smtp",
         "smtp_host": "smtp.example.com",
@@ -69,6 +70,7 @@ def _production_settings(**overrides):
         "whatsapp_app_secret": "0123456789abcdef",
         "whatsapp_access_token": "EAAG-production-token",
         "whatsapp_phone_number_id": "1234567890",
+        "whatsapp_otp_template_name": "bizsense_otp_auth",
     }
     values.update(overrides)
     return Settings(_env_file=None, **values)
@@ -366,6 +368,11 @@ def test_production_never_returns_the_code_to_the_api(raw_client, monkeypatch):
         phone_verification_resend_cooldown_seconds=60,
     )
     monkeypatch.setattr(auth_module, "get_settings", lambda: production)
+
+    async def _noop_delivery(*_args, **_kwargs):
+        return None
+
+    monkeypatch.setattr(auth_module, "deliver_whatsapp_otp", _noop_delivery)
     response = raw_client.post(
         "/api/auth/phone/verification/request", headers=ctx["headers"]
     )
@@ -382,6 +389,8 @@ def test_dev_exposure_requires_the_explicit_flag(raw_client, monkeypatch):
         phone_verification_expose_code=False,
         phone_verification_code_ttl_minutes=10,
         phone_verification_resend_cooldown_seconds=60,
+        forwarded_allow_ips="127.0.0.1",
+        whatsapp_provider="simulated",
     )
     monkeypatch.setattr(auth_module, "get_settings", lambda: local)
     response = raw_client.post(

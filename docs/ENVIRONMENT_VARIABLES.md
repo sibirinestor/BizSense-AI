@@ -76,7 +76,7 @@ Générer un secret : `python -c "import secrets; print(secrets.token_urlsafe(32
 
 | Variable | Obligatoire | Format | Défaut | Rôle |
 | --- | --- | --- | --- | --- |
-| `CORS_ORIGINS` | **oui en prod** | origines séparées par virgule | `http://localhost:5173,http://127.0.0.1:5173,http://localhost:3000` | Origines autorisées. `*` est refusé. En production, l'origine de `FRONTEND_APP_URL` et `https://bizsense-web.onrender.com` sont ajoutées automatiquement. |
+| `CORS_ORIGINS` | **oui en prod** | origines séparées par virgule | `http://localhost:5173,http://127.0.0.1:5173,http://localhost:3000` | Origines autorisées. `*` est refusé. **Aucune origine Render ni `FRONTEND_APP_URL` n'est ajoutée automatiquement** dans le code actuel : tout est listé explicitement. Voir `docs/ENVIRONMENT_MATRIX.md`. |
 | `FRONTEND_APP_URL` | oui pour les e-mails | URL absolue | `http://localhost:5173` | Base des liens de vérification et de réinitialisation. |
 | `PRIVACY_CONTACT_EMAIL` | **oui en prod** | e-mail | vide | Contact affiché sur `/privacy` (exigé par Meta). |
 | `SUPPORT_PHONE` | non | numéro international | vide | Ligne d’assistance humaine, distincte du bot. Vide = aucun numéro inventé ; la page l’annonce comme à venir. |

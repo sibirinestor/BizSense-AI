@@ -46,7 +46,6 @@ def test_resend_verification_sends_a_new_email(raw_client, monkeypatch):
         sent["token"] = token
 
     monkeypatch.setattr(auth_routes, "send_verification_email", fake_send)
-    auth_routes._resend_verification_last_sent.clear()
     resend = raw_client.post(
         "/api/auth/resend-verification", json={"email": "resend@example.com"}
     )
@@ -158,7 +157,6 @@ def test_resend_known_and_unknown_emails_have_same_production_response(
     get_settings.cache_clear()
     raw_client.headers["X-BizSense-Proxy-Secret"] = secret
     try:
-        auth_routes._resend_verification_last_sent.clear()
         known = raw_client.post(
             "/api/auth/resend-verification", json={"email": "enum@example.com"}
         )

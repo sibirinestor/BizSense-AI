@@ -45,7 +45,7 @@ Deux parcours, un seul compte : le même commerçant peut utiliser WhatsApp puis
 
 1. Ouvrir le frontend : onglet **Téléphone** sélectionné par défaut.
 2. Saisir le numéro (format international, ex. `+228 90 00 12 34`) → **Recevoir mon code**.
-   Le backend envoie un code à 6 chiffres sur WhatsApp (`PHONE_VERIFICATION_PROVIDER`).
+   Le backend envoie un code à 6 chiffres sur WhatsApp (`WHATSAPP_PROVIDER /* OTP: cloud/meta vs simulated; pas de PHONE_VERIFICATION_PROVIDER */`).
 3. Saisir le code → **Se connecter**. Aucun e-mail, aucun mot de passe.
 4. Pour créer un compte : onglet **Créer un compte**, renseigner le numéro, le commerce,
    accepter les conditions, puis valider le code reçu sur WhatsApp.

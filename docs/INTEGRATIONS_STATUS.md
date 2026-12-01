@@ -12,9 +12,9 @@ contient une validation antérieure.
 | RodiumAI | Oui : analyse de clôture (modèle de secours), extraction des ventes, reformulation des messages, transcription. | Oui en local (`backend/.env`) ; clé à saisir dans Render. | Oui le 25/11/2026 : appels réels aux trois modèles, parcours complet avec Meta simulé. | **Validé en réel, hors WhatsApp réel.** |
 | Transcription | Oui : endpoint RodiumAI (ou OpenAI), plafonds format/taille/durée. | Oui : `TRANSCRIPTION_PROVIDER=rodium`. | Oui : un vocal français de synthèse en OGG/Opus avec Gemini 3.8 Flash. Aucune voix humaine, ni Mina/Éwé. | **Fonctionnel, à éprouver sur de vraies voix.** |
 | E-mail transactionnel | Oui : `app/services/email_service.py`, SMTP et mode console, vérification + reset. | Partielle : serveur SMTP local de validation ; aucun fournisseur externe. | Oui pour SMTP local : messages réellement livrés et utilisés. Non pour un fournisseur externe. | **Fonctionnel localement ; fournisseur externe à configurer.** |
-| PostgreSQL | Oui : SQLAlchemy, migrations Alembic, compose. | Oui en validation : PostgreSQL 16 éphémère sur `127.0.0.1:5436`. | Oui : 8 migrations, downgrade/upgrade, parcours API complet. | **Validé en conditions locales.** |
+| PostgreSQL | Oui : SQLAlchemy, migrations Alembic, compose. | Oui en validation : PostgreSQL 16 éphémère sur `127.0.0.1:5436`. | Chaîne Alembic, tête `0028_ai_usage_costs`, tests migration chaîne + schéma ; production non vérifiée. | **Validé en conditions locales.** |
 | Livraison SMS | Non. | Non. | Non. | **Absent — non requis si l'e-mail suffit.** |
-| Sauvegarde/restauration | Non. | Non. | Non. | **Absent — bloquant pilote.** |
+| Sauvegarde/restauration | Oui : `backend/scripts/backup_database.py`, `verify_backup.py`, `backups/backup_prod.sh`, `.github/workflows/backup.yml`. | Préparation documentée ; destination off-site non vérifiée ici. | **Non exécutée sur base réelle dans cette mission.** | **Scripts présents ; restauration réelle, off-site, encryption et RPO/RTO à valider.** |
 | Envoi planifié du résumé WhatsApp | Non : résumé calculé et affiché, aucun scheduler. | Non. | Non. | **Absent — hors MVP actuel.** |
 
 ## 0. Corrections de préparation du 24/11/2026
@@ -217,6 +217,6 @@ métier complet et les migrations ont été exécutés sur PostgreSQL 16.
   webhook répond `503` plutôt que de traiter en aveugle.
 - Aucun secret n'est renvoyé par `/api/whatsapp/status`.
 - Les réponses de renvoi de vérification et de mot de passe oublié sont génériques.
-- L'inscription d'un e-mail existant renvoie encore `409` : énumération possible à l'inscription.
-- Rate limiting en mémoire uniquement ; Redis requis avant plusieurs workers.
-- Jetons stockés en `localStorage` ; cookies `httpOnly` recommandés en production.
+- Inscription non-énumérative : identité existante renvoie réponse générique sans changement. `ACCOUNT_EXISTS_MESSAGE` reste sur changement e-mail/numéro authentifié.
+- Rate limiting `SharedRateLimiter` DB (`rate_limit_counters`) + mémoire fallback ; **multi-instance non prouvé en production** ; Redis n'est pas requis présent.
+- Navigateur marchand + admin : session cookie `HttpOnly` + `Secure` + `SameSite=lax` + CSRF `X-CSRF-Token` ; Bearer pour clients non-navigateur. `localStorage` legacy historique, pas session navigateur actuelle. `src/lib/api.js`, `backend/app/core/session_cookies.py`.

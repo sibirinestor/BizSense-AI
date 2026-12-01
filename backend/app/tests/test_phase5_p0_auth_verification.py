@@ -3,14 +3,6 @@ import pytest
 from datetime import datetime, timedelta, timezone
 
 from app.core.config import get_settings
-from app.api.routes import auth as auth_routes
-
-
-@pytest.fixture(autouse=True)
-def clear_resend_state():
-    auth_routes._resend_verification_last_sent.clear()
-    yield
-    auth_routes._resend_verification_last_sent.clear()
 
 
 def _register(client, email="verify@example.com", password="Password123!"):
@@ -91,8 +83,6 @@ def test_resend_verification_does_not_expose_token_in_production(raw_client, mon
 
     _enter_production_with_proxy(raw_client, monkeypatch)
     try:
-        # Clear cooldown so we can test the response shape.
-        auth_routes._resend_verification_last_sent.clear()
         resp = raw_client.post("/api/auth/resend-verification", json={"email": "prodresend@example.com"})
         assert resp.status_code == 200
         data = resp.json()
@@ -124,7 +114,6 @@ def test_verify_then_resend_returns_generic_ok(raw_client):
     v = raw_client.post("/api/auth/verify", json={"token": token})
     assert v.status_code == 200
 
-    auth_routes._resend_verification_last_sent.clear()
     resp = raw_client.post("/api/auth/resend-verification", json={"email": "already@example.com"})
     assert resp.status_code == 200
     assert resp.json()["status"] == "ok"

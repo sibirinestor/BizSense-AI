@@ -97,17 +97,56 @@ Une opération confirmée n’est jamais supprimée.
 
 - **Correction** : montant, catégorie ou description ; le solde est ajusté de
   l’écart et l’avant/après est audité.
-- **Annulation** : le statut passe à `cancelled`, les effets sur les comptes sont
-  inversés et le motif est audité.
+- **Annulation** : aucune suppression ; une **contre-écriture confirmée** inverse
+  exactement les effets sur les comptes ; le motif est audité. L'opération
+  d'origine reste **`confirmed`** dans le comportement actuel, et la
+  contre-écriture porte `reversal_of_id`. `TransactionStatus.CANCELLED`
+  (`cancelled`) existe dans l'enum, mais `cancel_transaction()` ne change pas le
+  statut de l'opération d'origine ; `CANCELLED` ne doit pas être présenté comme
+  le résultat observé du flux d'annulation actuel. L'annulation d'un
+  `PendingConfirmation` (`cancel_pending`, statut `cancelled`) est distincte :
+  elle n'a aucun effet financier.
 - Les opérations liées à une vente, une créance ou un remboursement doivent être
   traitées dans leur flux métier afin de préserver la cohérence de la dette.
+  `cancel_transaction` refuse l'annulation isolée et impose le flux dédié.
 
 Depuis WhatsApp, « annuler la dernière opération » crée un aperçu de confirmation.
 Rien n’est annulé avant une réponse `1`.
 
-L’annulation crée une contre-écriture confirmée reliée par `reversal_of_id`
-(contrainte d’unicité : une opération ne peut être annulée qu’une seule fois).
-L’opération d’origine reste en base avec le statut `cancelled`.
+### Modèle documentaire d'annulation et de contrepassation
+
+- **Opération originale** : conservée dans l'historique, `confirmed`, montant
+  strictement positif, non supprimée. En période, son agrégat net est ensuite
+  compensé par la contrepassation ; elle n'est pas effacée.
+- **Annulation** : commande avec motif, revalidée côté backend, confirmée par
+  l'utilisateur côté conversation, exécutée atomiquement sous verrou.
+- **Contrepassation** : nouvelle opération `confirmed`, même type, même montant,
+  sens inverse exact (`reversal_of_id`, clé `reversal:<id>`, contrainte d'unicité
+  `uq_transactions_reversal_of_id`, `_existing_reversal_for`, anti-rejeu). Une
+  opération d'annulation ne peut pas elle-même être annulée. Les comptes sont
+  recalculés/ajustés sous verrou `FOR UPDATE`.
+- **Correction** : distincte de l'annulation. `correct_transaction()` ajuste le
+  solde de l'écart, ne change ni montant global ni statut `confirmed`, exige une
+  opération `confirmed` non reversal, interdit vente/créance liée sans flux
+  dédié, enregistre `transaction_corrections` `before_json`/`after_json`, audit
+  `transaction.correct`. `TransactionStatus.CORRECTED` existe mais n'est pas
+  utilisé pour ce flux.
+- **Historique d'audit** : `transaction.cancel`, `transaction.correct`,
+  `reversal_id`, `original_status`, motif, avant/après, acteur, horodatage ;
+  journal append-only. L'annulation et la correction ne réécrivent pas la
+  provenance (`source_message_id`, `idempotency_key`, `reversal_of_id`) ni les
+  enregistrements d'audit.
+- **Effet sur les soldes et périodes** : une contrepassation inverse exactement
+  les deltas. Sur une période, les agrégats sont **nets signés** ; une annulation
+  d'opération née avant la période peut rendre des totaux nets négatifs. Si la
+  contrepassation est hors période, la période d'origine reste inchangée. Soldes
+  déclarés, `opening_balance`, `opening_balance_effective_at`, et calcul
+  d'écart suivent `financial_integrity` ; un écart nul ne prouve pas que toutes
+  les opérations ont été saisies. Rien n'est corrigé automatiquement.
+
+**Décision** : conserver le comportement financier existant ; la documentation
+annule l'ancienne formulation `cancelled`. Aucune formule financière n'est
+modifiée par cette reconciliation.
 
 Implémentation : `backend/app/services/transaction_service.py`.
 
