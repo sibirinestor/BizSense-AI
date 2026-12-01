@@ -16,55 +16,56 @@ import {
 
 const NAV_LINKS = [
   { href: '#fonctionnalites', label: 'Fonctionnalités' },
-  { href: '#fonctionnement', label: 'Comment ça marche' },
+  { href: '#fonctionnement', label: 'Fonctionnement' },
+  { href: '#securite', label: 'Sécurité' },
   { href: '#a-propos', label: 'À propos' },
 ]
 
 const HERO_PROOF = [
-  'Sans installation',
-  'Confirmation avant enregistrement',
+  'Sur WhatsApp ou dans l’espace Web',
+  'Confirmation avant chaque enregistrement',
   'Données séparées par commerce',
 ]
 
 const BENEFITS = [
   {
     icon: 'whatsapp',
-    title: 'Aucune application à installer',
-    text: 'Vous utilisez le WhatsApp que vous connaissez déjà.',
+    title: 'Sur WhatsApp ou sur le Web',
+    text: 'Vous enregistrez là où vous êtes, vous consultez les chiffres quand vous en avez besoin.',
   },
   {
     icon: 'check',
     title: 'Confirmation avant enregistrement',
-    text: 'L’assistant reformule. Rien n’est écrit sans votre accord.',
+    text: 'L’assistant reformule l’opération et attend votre accord.',
   },
   {
     icon: 'shield',
     title: 'Données séparées par commerce',
-    text: 'Chaque boutique ne voit que ses propres opérations.',
+    text: 'Chaque commerce n’accède qu’à ses propres opérations et à ses propres soldes.',
   },
   {
     icon: 'reconcile',
-    title: 'Historique des opérations',
-    text: 'Ventes, dépenses, crédits et remboursements restent consultables.',
+    title: 'Corrections traçables',
+    text: 'Une correction ou une annulation conserve la trace du changement.',
   },
 ]
 
 const PROBLEMS = [
   {
-    title: 'L’argent est dispersé',
-    text: 'Espèces, Flooz, T-Money, Orange Money, crédits clients : chaque poche raconte une histoire différente.',
+    title: 'L’argent est réparti entre plusieurs poches',
+    text: 'Espèces en caisse, solde Flooz, solde T-Money : chaque compte a son montant, et le total de ce qui est réellement disponible n’apparaît nulle part.',
   },
   {
     title: 'Les dépenses sortent de la mémoire',
-    text: 'Transport, électricité, réassort : sans trace, elles disparaissent du calcul.',
+    text: 'Transport, électricité, réassort, petites avances : sans trace écrite, ces sorties ne sont plus comptées au moment de faire les comptes.',
   },
   {
-    title: 'Les crédits vivent dans un cahier',
-    text: 'Qui doit quoi ? Depuis quand ? Les relances deviennent approximatives.',
+    title: 'Les crédits accordés sont suivis de loin',
+    text: 'Un carnet, quelques notes, un souvenir. Le reste dû devient approximatif et les relances arrivent souvent trop tard.',
   },
   {
-    title: 'Le solde réel reste flou',
-    text: 'L’argent attendu n’est pas toujours celui que l’on peut réellement utiliser.',
+    title: 'L’écart apparaît seulement à la clôture',
+    text: 'Le solde attendu et l’argent compté ne coïncident pas toujours, sans explication claire sur ce qui a manqué ou été oublié.',
   },
 ]
 
@@ -73,8 +74,8 @@ const STEPS = [
     number: '01',
     icon: 'whatsapp',
     kicker: 'Sur WhatsApp',
-    title: 'Enregistrez',
-    text: 'Écrivez une vente, une dépense ou un crédit comme vous le diriez à un collègue. L’assistant comprend et reformule.',
+    title: 'Vous décrivez l’opération',
+    text: 'Une phrase suffit, comme vous l’expliqueriez à un employé : le montant, la nature de l’opération et le moyen de paiement.',
     image: '/media/step-enregistrer.jpg',
     alt: 'Commerçante à son étal, un produit à la main, dans un marché animé.',
   },
@@ -82,8 +83,8 @@ const STEPS = [
     number: '02',
     icon: 'check',
     kicker: 'Avant l’écriture',
-    title: 'Confirmez',
-    text: 'BizSense reformule l’opération et vous demande validation. Rien n’est enregistré tant que vous n’avez pas dit oui.',
+    title: 'L’assistant reformule et vous confirmez',
+    text: 'BizSense AI reprend le montant, la catégorie et le compte concerné. Rien n’est enregistré sans votre accord, et une correction reste possible après coup.',
     image: '/media/step-confirmer.jpg',
     alt: 'Commerçante souriante à son étal, dans un marché de quartier.',
   },
@@ -91,72 +92,64 @@ const STEPS = [
     number: '03',
     icon: 'overview',
     kicker: 'Sur le Web',
-    title: 'Consultez',
-    text: 'Retrouvez vos soldes, vos crédits et vos rapports quand vous en avez besoin, depuis votre espace commerçant.',
+    title: 'L’opération rejoint votre suivi',
+    text: 'Le solde du compte concerné est recalculé. L’opération apparaît dans le journal et dans les rapports de la période.',
     image: '/media/step-consulter.jpg',
     alt: 'Commerçant dans une boutique de quartier colorée, entouré de ses produits.',
   },
 ]
 
-const FEATURES = [
+const FEATURE_GROUPS = [
   {
-    icon: 'transactions',
-    title: 'Ventes encaissées',
-    text: 'Espèces, Flooz ou T-Money. Chaque vente confirmée entre dans le bon compte.',
+    title: 'Enregistrer les opérations',
+    items: [
+      { title: 'Vente comptoir', text: 'Espèces, Mobile Money ou crédit client.' },
+      { title: 'Dépense et achat de stock', text: 'Paiement fournisseur et sorties du quotidien.' },
+      { title: 'Retrait et transfert interne', text: 'Déplacement d’argent entre vos comptes.' },
+    ],
   },
   {
-    icon: 'arrowUpRight',
-    title: 'Dépenses et retraits',
-    text: 'Les sorties du commerce et l’argent pris pour vous sont distingués.',
+    title: 'Suivre les mouvements',
+    items: [
+      { title: 'Journal des opérations', text: 'Historique lisible, filtres par compte et par période.' },
+      { title: 'Corrections et annulations', text: 'Chaque changement est conservé dans l’historique.' },
+      { title: 'Créances clients', text: 'Reste dû, remboursements partiels et retards.' },
+    ],
   },
   {
-    icon: 'users',
-    title: 'Crédits et remboursements',
-    text: 'La créance client est suivie à part. Le solde augmente au remboursement.',
+    title: 'Comprendre les soldes',
+    items: [
+      { title: 'Soldes recalculés', text: 'Caisse, Flooz et T-Money suivis séparément.' },
+      { title: 'Déclaration du solde compté', text: 'Ce que vous avez réellement en main, saisi par vous.' },
+      { title: 'Clôture quotidienne', text: 'Écart chiffré entre le solde attendu et le solde compté.' },
+    ],
   },
   {
-    icon: 'store',
-    title: 'Caisse et Mobile Money',
-    text: 'Flooz et T-Money. Les transferts sont neutres pour le total.',
-  },
-  {
-    icon: 'reconcile',
-    title: 'Clôture',
-    text: 'Vous déclarez le solde compté. BizSense compare à l’attendu et propose des causes possibles.',
-  },
-  {
-    icon: 'overview',
-    title: 'Catalogue',
-    text: 'Vos produits et vos catégories, au même endroit que vos opérations.',
-  },
-  {
-    icon: 'reports',
-    title: 'Rapports',
-    text: 'La semaine et le mois : ventes, dépenses, mouvements enregistrés.',
-  },
-  {
-    icon: 'reports',
-    title: 'Analyse financière',
-    text: 'Des explications sur les opérations enregistrées. Pas de prévision, pas de bénéfice net certifié.',
+    title: 'Consulter les rapports',
+    items: [
+      { title: 'Résumé hebdomadaire', text: 'Entrées, sorties, argent attendu et solde déclaré.' },
+      { title: 'Analyse de la clôture', text: 'Faits vérifiés et questions de contrôle, lorsque l’analyse est configurée.' },
+      { title: 'Catalogue du commerce', text: 'Produits et catégories, au même endroit que les opérations.' },
+    ],
   },
 ]
 
 const TRUST = [
   {
     title: 'Confirmation avant enregistrement',
-    text: 'L’assistant reformule. Vous validez. Aucune opération ne passe sans votre accord.',
+    text: 'L’assistant reformule l’opération et attend votre accord. Aucune écriture ne passe sans validation.',
   },
   {
-    title: 'Données privées',
-    text: 'Vos informations ne sont ni vendues ni utilisées à des fins publicitaires.',
-  },
-  {
-    title: 'Accès vérifié',
-    text: 'Les accès sont vérifiés côté serveur. Chaque commerce ne voit que ses propres données.',
+    title: 'Données séparées par commerce',
+    text: 'Chaque commerce n’accède qu’à ses propres opérations et à ses propres soldes, avec un contrôle côté serveur.',
   },
   {
     title: 'Corrections traçables',
-    text: 'Les modifications et annulations sont journalisées pour garder un historique fiable.',
+    text: 'Une correction ou une annulation conserve la trace du montant, de la catégorie et de la date du changement.',
+  },
+  {
+    title: 'Accès vérifiés',
+    text: 'Numéro WhatsApp ou adresse e-mail : un compte n’est activé qu’après vérification du code reçu.',
   },
 ]
 
@@ -231,7 +224,7 @@ function LandingImage({ src, alt, width, height, loading = 'lazy', priority = fa
         width={width}
         height={height}
         loading={priority ? 'eager' : loading}
-        fetchPriority={priority ? 'high' : undefined}
+        {...(priority ? { fetchpriority: 'high' } : {})}
         className={className}
       />
     </picture>
@@ -277,6 +270,7 @@ export default function Landing() {
       '#fonctionnement',
       '#a-propos',
       '#fonctionnalites',
+      '#securite',
     ])
     const hash = window.location.hash
 
@@ -422,19 +416,19 @@ export default function Landing() {
               </p>
 
               <h1 className="lp-hero__title" id="lp-hero-title">
-                <span>Comprenez enfin</span>
-                <span className="lp-hero__accent">où va l’argent</span>
-                <span>de votre commerce.</span>
+                <span>Gardez</span>
+                <span className="lp-hero__accent">le contrôle</span>
+                <span>sur les finances de votre commerce.</span>
               </h1>
 
               <p className="lp-hero__lead">
-                Vous vendez, vous dépensez, vous faites crédit. BizSense rassemble ces opérations
-                au même endroit et vous montre l’argent attendu, l’argent compté et l’écart à
-                vérifier.
+                BizSense AI vous aide à suivre vos ventes, dépenses, crédits et soldes, puis à
+                comprendre les écarts entre l’argent attendu et celui réellement disponible.
               </p>
 
               <p className="lp-hero__fact">
-                Pas de nouvelle application. Vous écrivez, l’assistant reformule, vous confirmez.
+                Conçu pour les commerces de Lomé et du Togo, à partir de leurs moyens de paiement
+                réels.
               </p>
 
               <div className="lp-hero__actions">
@@ -443,23 +437,13 @@ export default function Landing() {
                   className="lp-btn lp-btn--lime lp-btn--lg"
                   onClick={startDemo}
                 >
-                  Voir la démonstration
+                  Découvrir BizSense AI
                   <Icon name="arrowRight" size={16} />
                 </button>
-                {WHATSAPP_CONFIGURED && (
-                  <WhatsAppButton className="lp-btn lp-btn--outline-light lp-btn--lg">
-                    <Icon name="whatsapp" size={18} />
-                    Discuter avec BizSense AI sur WhatsApp
-                  </WhatsAppButton>
-                )}
+                <a className="lp-btn lp-btn--outline-light lp-btn--lg" href="#connexion">
+                  Accéder à mon espace
+                </a>
               </div>
-
-              {!WHATSAPP_CONFIGURED && (
-                <p className="lp-hero__wa-note">
-                  Le numéro WhatsApp officiel n’est pas encore disponible. La démonstration Web,
-                  elle, est ouverte.
-                </p>
-              )}
 
               <ul className="lp-hero__proof" aria-label="Points clés">
                 {HERO_PROOF.map((item) => (
@@ -520,13 +504,14 @@ export default function Landing() {
               <div>
                 <Kicker>Le quotidien</Kicker>
                 <h2 className="lp-h2" id="lp-problem-title">
-                  Le problème n’est pas de vendre. C’est de savoir ce qui reste.
+                  Vendre ne suffit pas. Il faut aussi savoir ce qu’il reste.
                 </h2>
               </div>
               <p className="lp-lead">
-                Entre la caisse, Flooz, T-Money, Orange Money, les dépenses et les crédits, les
-                chiffres se dispersent. À la fin de la journée, il est difficile de savoir ce qui
-                est réellement disponible.
+                Dans un commerce de proximité, l’argent ne circule pas dans un seul endroit. Entre
+                la caisse, les comptes Mobile Money, les dépenses du jour et les crédits accordés
+                aux clients, les chiffres se dispersent. À la fin de la journée, il reste une
+                question simple : combien est réellement disponible ?
               </p>
             </div>
 
@@ -551,11 +536,12 @@ export default function Landing() {
               <div>
                 <Kicker>Comment ça marche</Kicker>
                 <h2 className="lp-h2" id="lp-how-title">
-                  De la parole au chiffre, en trois temps.
+                  Une opération, du message au chiffre.
                 </h2>
               </div>
               <p className="lp-lead">
-                Vous gardez WhatsApp. Le Web ne remplace rien : il complète.
+                Le parcours est le même à chaque fois. Vous décrivez, l’assistant reformule, vous
+                confirmez, puis l’opération rejoint votre suivi financier.
               </p>
             </div>
 
@@ -593,33 +579,29 @@ export default function Landing() {
               <div>
                 <Kicker tone="light">La réponse</Kicker>
                 <h2 className="lp-h2" id="lp-solution-title">
-                  Trois messages. Trois opérations comprises.
+                  Un seul endroit pour les opérations du commerce.
                 </h2>
               </div>
               <p className="lp-lead">
-                Pas de formulaire à remplir. Vous écrivez comme vous parlez. BizSense reformule,
-                vous confirmez.
+                BizSense AI rassemble les mouvements de votre commerce et recalcule les soldes à
+                partir de ce qui a été enregistré. Vous n’avez pas à tenir un second cahier à côté.
               </p>
               <p className="lp-demo-notice">
                 <Icon name="help" size={14} />
-                Scénario fictif — données de démonstration.
+                Exemple de conversation — données de démonstration.
               </p>
             </div>
 
             <div className="lp-chat-grid">
               <div className="lp-chat-column">
-                <ChatCard label="Vente" className="lp-chat--lead">
+                <ChatCard label="Exemple de conversation" className="lp-chat--lead">
                   <Bubble>Vente de 12 500 FCFA de riz, payée en espèces.</Bubble>
                   <Bubble from="assistant">
-                    J’ai compris : vente de 12 500 FCFA en espèces. Je l’enregistre ?
+                    J’ai compris cette vente. Je l’enregistre ?
                   </Bubble>
                   <Bubble>Oui.</Bubble>
                   <Bubble from="assistant">
-                    C’est noté. La vente est enregistrée dans votre caisse.
-                  </Bubble>
-                  <Bubble>Et le total de la journée ?</Bubble>
-                  <Bubble from="assistant">
-                    Dans cet exemple : 51 ventes, 12 dépenses. Solde espèces : 260 000 FCFA.
+                    Vente enregistrée. Le solde espèces de cet exemple passe à 260 000 FCFA.
                   </Bubble>
                 </ChatCard>
 
@@ -635,37 +617,53 @@ export default function Landing() {
                       <dd>12 500 FCFA</dd>
                     </div>
                     <div>
+                      <dt>Catégorie</dt>
+                      <dd>Épicerie</dd>
+                    </div>
+                    <div>
                       <dt>Paiement</dt>
                       <dd>Espèces</dd>
                     </div>
-                    <div>
-                      <dt>Solde caisse</dt>
-                      <dd>260 000 FCFA</dd>
-                    </div>
                   </dl>
                 </div>
+
+                <p className="lp-demo-footnote">
+                  Montants et conversation fictifs, utilisés pour illustrer le fonctionnement.
+                </p>
               </div>
 
-              <div className="lp-chat-stack">
-                <ChatCard label="Dépense">
-                  <Bubble>Dépense de 4 000 FCFA pour le transport.</Bubble>
-                  <Bubble from="assistant">
-                    Dépense de 4 000 FCFA, transport. Je l’enregistre ?
-                  </Bubble>
-                  <Bubble>Oui.</Bubble>
-                  <Bubble from="assistant">Enregistrée. Vos dépenses du jour sont à jour.</Bubble>
-                </ChatCard>
-
-                <ChatCard label="Crédit client">
-                  <Bubble>Awa prend 8 000 FCFA de marchandises à crédit.</Bubble>
-                  <Bubble from="assistant">
-                    Crédit de 8 000 FCFA pour Awa. Je l’enregistre ?
-                  </Bubble>
-                  <Bubble>Oui.</Bubble>
-                  <Bubble from="assistant">
-                    Noté. Awa doit 8 000 FCFA. Son remboursement pourra être suivi ici.
-                  </Bubble>
-                </ChatCard>
+              <div className="lp-solution-list">
+                <h3>Ce que BizSense AI enregistre et suit</h3>
+                <dl>
+                  <div>
+                    <dt>Ventes</dt>
+                    <dd>En espèces, en Flooz ou en T-Money, ou accordées à crédit.</dd>
+                  </div>
+                  <div>
+                    <dt>Dépenses</dt>
+                    <dd>Stock, fournisseur, transport et frais du quotidien.</dd>
+                  </div>
+                  <div>
+                    <dt>Crédits clients</dt>
+                    <dd>Montant dû, remboursements partiels et retards.</dd>
+                  </div>
+                  <div>
+                    <dt>Remboursements</dt>
+                    <dd>La créance diminue sans gonfler les ventes du jour.</dd>
+                  </div>
+                  <div>
+                    <dt>Espèces et Mobile Money</dt>
+                    <dd>Soldes distincts, transferts internes neutres pour le total.</dd>
+                  </div>
+                  <div>
+                    <dt>Clôture de caisse</dt>
+                    <dd>Le solde compté est comparé au solde attendu.</dd>
+                  </div>
+                  <div>
+                    <dt>Rapports</dt>
+                    <dd>Ventes, dépenses, remboursements et écarts de la période.</dd>
+                  </div>
+                </dl>
               </div>
             </div>
 
@@ -678,11 +676,11 @@ export default function Landing() {
             <div className="lp-head lp-head--center">
               <Kicker>Un seul commerce, deux accès</Kicker>
               <h2 className="lp-h2" id="lp-channels-title">
-                Le quotidien sur WhatsApp. La vue d’ensemble sur le Web.
+                WhatsApp au quotidien, l’espace Web pour prendre du recul.
               </h2>
               <p className="lp-lead">
-                Les mêmes données, une fois le numéro WhatsApp lié à votre compte Web. Vous
-                enregistrez d’un côté, vous comprenez de l’autre.
+                Les deux canaux travaillent sur le même commerce. Vous enregistrez là où vous êtes,
+                vous consultez les chiffres quand vous en avez besoin.
               </p>
             </div>
 
@@ -695,7 +693,7 @@ export default function Landing() {
                     Sur WhatsApp
                   </span>
                 </header>
-                <h3>Pour enregistrer, sans quitter la conversation.</h3>
+                <h3>Enregistrer sans quitter la conversation.</h3>
                 <ul>
                   <li>
                     <Icon name="check" size={13} strokeWidth={2.4} />
@@ -707,7 +705,7 @@ export default function Landing() {
                   </li>
                   <li>
                     <Icon name="check" size={13} strokeWidth={2.4} />
-                    Confirmation avant chaque enregistrement
+                    Messages vocaux transcrits lorsqu’une transcription est configurée
                   </li>
                 </ul>
                 <div className="lp-channel__media lp-channel__media--phone">
@@ -728,11 +726,11 @@ export default function Landing() {
                     Sur le Web
                   </span>
                 </header>
-                <h3>Pour comprendre, comparer et préparer.</h3>
+                <h3>Consulter, corriger et clôturer.</h3>
                 <ul>
                   <li>
                     <Icon name="check" size={13} strokeWidth={2.4} />
-                    Soldes, opérations et clients
+                    Soldes, journal des opérations et créances
                   </li>
                   <li>
                     <Icon name="check" size={13} strokeWidth={2.4} />
@@ -740,7 +738,7 @@ export default function Landing() {
                   </li>
                   <li>
                     <Icon name="check" size={13} strokeWidth={2.4} />
-                    Rapports et analyse financière
+                    Rapports et analyse de la clôture
                   </li>
                 </ul>
                 <div className="lp-channel__media lp-channel__media--browser">
@@ -759,6 +757,11 @@ export default function Landing() {
               </article>
             </div>
 
+            <p className="lp-pwa-note">
+              <strong>Application installable (PWA) — en préparation.</strong> Une saisie textuelle
+              et vocale est prévue. Aucune fiabilité n’est annoncée pour la reconnaissance de l’éwé
+              ou du mina : elle dépendra des tests menés sur le terrain.
+            </p>
           </div>
         </section>
 
@@ -796,17 +799,17 @@ export default function Landing() {
             <div className="lp-about__copy">
               <Kicker>À propos</Kicker>
               <h2 className="lp-h2" id="lp-about-title">
-                Un outil qui part de votre réalité, pas d’un tableur.
+                Un outil construit à partir du commerce tel qu’il se pratique ici.
               </h2>
               <p>
-                BizSense AI est conçu pour les petits commerces de Lomé et du Togo. Nous partons
-                d’un principe simple : la gestion financière doit s’adapter à votre façon de
-                travailler, pas l’inverse.
+                BizSense AI est conçu pour les petits commerces de Lomé et du Togo. La gestion
+                financière doit s’adapter à votre façon de travailler : les paiements en espèces,
+                les transferts Flooz et T-Money, les crédits accordés à des clients que vous
+                connaissez.
               </p>
               <p>
-                C’est pourquoi l’assistant vit dans WhatsApp, l’outil que vous utilisez déjà pour
-                parler à vos clients. Le site Web prend le relais pour la vue d’ensemble, les
-                détails et les rapports.
+                L’assistant prend place là où vous écrivez déjà à vos clients. L’espace Web complète
+                ce geste quotidien pour la consultation, la clôture et les rapports.
               </p>
 
               <div className="lp-about__pillars">
@@ -822,13 +825,13 @@ export default function Landing() {
                     <Icon name="overview" size={18} />
                   </span>
                   <h3>La vue d’ensemble</h3>
-                  <p>Retrouvez vos soldes, vos rapports et vos analyses sur le Web.</p>
+                  <p>Consultez vos soldes, vos rapports et vos analyses sur le Web.</p>
                 </div>
               </div>
 
               <div className="lp-promise">
                 <span className="lp-promise__label">Notre promesse</span>
-                <p>Vous voyez ce qui est entré, ce qui est sorti et ce qu’il reste à vérifier.</p>
+                <p>BizSense AI prépare l’opération, vous la validez, et chaque correction reste consultable.</p>
               </div>
             </div>
           </div>
@@ -845,23 +848,27 @@ export default function Landing() {
               <div>
                 <Kicker>Fonctionnalités</Kicker>
                 <h2 className="lp-h2" id="lp-features-title">
-                  Tout ce qui est nécessaire. Rien qui ne soit pas prêt.
+                  Les fonctions disponibles aujourd’hui.
                 </h2>
               </div>
               <p className="lp-lead">
-                Les fonctions ci-dessous sont disponibles aujourd’hui dans BizSense AI, dans
-                l’espace commerçant.
+                Quatre usages, un même historique. Toutes les fonctions ci-dessous sont accessibles
+                dans l’espace commerçant ; celles qui dépendent d’un service externe sont signalées.
               </p>
             </div>
 
-            <div className="lp-feature-grid lp-feature-grid--landing">
-              {FEATURES.map((feature) => (
-                <article key={feature.title} className="lp-feature">
-                  <span className="lp-feature__icon" aria-hidden="true">
-                    <Icon name={feature.icon} size={20} />
-                  </span>
-                  <h3>{feature.title}</h3>
-                  <p>{feature.text}</p>
+            <div className="lp-feature-groups">
+              {FEATURE_GROUPS.map((group) => (
+                <article key={group.title} className="lp-feature-group">
+                  <h3>{group.title}</h3>
+                  <ul>
+                    {group.items.map((item) => (
+                      <li key={item.title}>
+                        <strong>{item.title}</strong>
+                        <span>{item.text}</span>
+                      </li>
+                    ))}
+                  </ul>
                 </article>
               ))}
             </div>
@@ -870,7 +877,7 @@ export default function Landing() {
         </section>
 
         {/* Confiance */}
-        <section className="lp-section lp-trust" aria-labelledby="lp-trust-title">
+        <section className="lp-section lp-trust" id="securite" aria-labelledby="lp-trust-title">
           <div className="lp-wrap lp-trust__grid">
             <div className="lp-trust__intro">
               <span className="lp-trust__seal" aria-hidden="true">
@@ -878,11 +885,11 @@ export default function Landing() {
               </span>
               <Kicker>Confiance et sécurité</Kicker>
               <h2 className="lp-h2" id="lp-trust-title">
-                Vous gardez le contrôle, à chaque étape.
+                Vous gardez la main sur chaque écriture.
               </h2>
               <p className="lp-lead">
-                BizSense AI ne décide pas à votre place. Il prépare, vous confirmez, et chaque
-                correction reste traçable.
+                BizSense AI ne décide pas à votre place. Il prépare l’opération, vous la validez,
+                et les changements ultérieurs restent consultables.
               </p>
               <a className="lp-text-link" href={PRIVACY_URL} target="_blank" rel="noreferrer">
                 Lire la politique de confidentialité
@@ -916,11 +923,11 @@ export default function Landing() {
           <div className="lp-wrap lp-cta__inner">
             <Kicker tone="light">Passer à la clarté</Kicker>
             <h2 className="lp-cta__title" id="lp-cta-title">
-              Votre commerce mérite une meilleure visibilité financière.
+              Commencez par regarder le produit fonctionner.
             </h2>
             <p className="lp-cta__lead">
-              Ouvrez la démonstration pour voir comment vos opérations deviennent des chiffres
-              clairs. Vous gardez la main à chaque étape.
+              La démonstration ouvre l’espace commerçant avec des données fictives, sans création de
+              compte. Vous pouvez aussi écrire au numéro WhatsApp officiel.
             </p>
 
             <div className="lp-cta__actions">
@@ -929,7 +936,7 @@ export default function Landing() {
                 className="lp-btn lp-btn--lime lp-btn--lg"
                 onClick={startDemo}
               >
-                Voir la démonstration
+                Découvrir BizSense AI
                 <Icon name="arrowRight" size={16} />
               </button>
               {WHATSAPP_CONFIGURED && (
@@ -1011,6 +1018,7 @@ export default function Landing() {
         </section>
       </main>
 
+
       <footer className="lp-footer">
         <div className="lp-wrap">
           <div className="lp-footer__grid">
@@ -1018,17 +1026,18 @@ export default function Landing() {
               <a href="#accueil" aria-label="BizSense AI, retour à l’accueil">
                 <Logo />
               </a>
-              <p>Comprendre son argent, simplement.</p>
+              <p>Suivi des ventes, dépenses, crédits et soldes des commerces de Lomé.</p>
               <span className="lp-footer__place">
                 <Icon name="store" size={14} />
-                Pensé pour les commerces de Lomé
+                Lomé, Togo
               </span>
             </div>
 
             <div className="lp-footer__col">
               <h3>Produit</h3>
               <a href="#fonctionnalites">Fonctionnalités</a>
-              <a href="#fonctionnement">Comment ça marche</a>
+              <a href="#fonctionnement">Fonctionnement</a>
+              <a href="#securite">Sécurité</a>
               <a href="#a-propos">À propos</a>
             </div>
 
@@ -1068,7 +1077,10 @@ export default function Landing() {
 
           <div className="lp-footer__bottom">
             <p>© 2026 BizSense AI. Tous droits réservés.</p>
-            <p>Photos d’illustration : Pexels · WhatsApp est une marque de Meta Platforms, Inc.</p>
+            <p>
+              Photos d’illustration : Pexels ·
+              WhatsApp est une marque de Meta Platforms, Inc.
+            </p>
           </div>
         </div>
       </footer>

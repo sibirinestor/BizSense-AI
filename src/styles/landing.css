@@ -511,7 +511,7 @@
   z-index: 2;
   display: flex;
   align-items: center;
-  min-height: clamp(640px, 84vh, 780px);
+  min-height: clamp(660px, 86vh, 820px);
   padding-block: 88px 108px;
 }
 
@@ -577,7 +577,7 @@
 }
 
 .lp-hero__proof {
-  margin-top: 30px;
+  margin-top: 20px;
   display: flex;
   flex-wrap: wrap;
   gap: 9px 22px;
@@ -2449,6 +2449,8 @@
   display: flex;
   align-items: center;
   gap: 8px;
+  width: fit-content;
+  max-width: 100%;
   margin-top: 18px;
   padding: 10px 14px;
   border: 1px solid rgba(217, 246, 94, 0.35);
@@ -2563,7 +2565,8 @@
 .lp #contenu,
 .lp #fonctionnement,
 .lp #a-propos,
-.lp #fonctionnalites {
+.lp #fonctionnalites,
+.lp #securite {
   scroll-margin-top: 112px;
 }
 
@@ -2704,5 +2707,189 @@
 @media (max-width: 560px) {
   .lp-feature-grid--landing {
     grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+/* ------------------------------------------------------------------
+   Compléments : liste de la démonstration, note PWA, groupes de
+   fonctionnalités, bandeau RodiumAI.
+   ------------------------------------------------------------------ */
+
+.lp-demo-footnote {
+  margin-top: 12px;
+  font-size: 10.5px;
+  line-height: 1.55;
+  color: rgba(255, 255, 255, 0.55);
+}
+
+.lp-solution-list {
+  padding: 26px 28px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: 14px;
+  background: rgba(255, 255, 255, 0.04);
+}
+
+.lp-solution-list h3 {
+  padding-bottom: 14px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.12);
+  font-size: 17px;
+  letter-spacing: -0.02em;
+  line-height: 1.3;
+  color: #fff;
+}
+
+.lp-solution-list dl {
+  margin: 0;
+}
+
+.lp-solution-list dl > div {
+  padding: 13px 0;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+.lp-solution-list dl > div:last-child {
+  padding-bottom: 0;
+  border-bottom: 0;
+}
+
+.lp-solution-list dt {
+  font-size: 12.8px;
+  font-weight: 700;
+  line-height: 1.35;
+  color: #fff;
+}
+
+.lp-solution-list dd {
+  margin: 4px 0 0;
+  font-size: 12.2px;
+  line-height: 1.6;
+  color: #9fb9b0;
+}
+
+.lp-pwa-note {
+  margin-top: 20px;
+  padding: 16px 20px;
+  border: 1px dashed var(--lp-line-strong);
+  border-radius: 12px;
+  background: var(--lp-surface);
+  font-size: 12.3px;
+  line-height: 1.62;
+  color: var(--lp-muted);
+}
+
+.lp-pwa-note strong {
+  color: var(--lp-green);
+  font-weight: 700;
+}
+
+.lp-feature-groups {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px;
+  margin-top: 48px;
+}
+
+.lp-feature-group {
+  padding: 24px 26px 8px;
+  border: 1px solid var(--lp-line);
+  border-radius: 16px;
+  background: var(--lp-surface);
+}
+
+.lp-feature-group h3 {
+  padding-bottom: 14px;
+  border-bottom: 1px solid var(--lp-line);
+  font-size: 18px;
+  letter-spacing: -0.022em;
+  line-height: 1.3;
+  color: var(--lp-green-deep);
+}
+
+.lp-feature-group li {
+  padding: 13px 0;
+  border-bottom: 1px solid var(--lp-line);
+}
+
+.lp-feature-group li:last-child {
+  border-bottom: 0;
+}
+
+.lp-feature-group strong {
+  display: block;
+  font-size: 13.5px;
+  font-weight: 700;
+  line-height: 1.4;
+  color: var(--lp-ink);
+}
+
+.lp-feature-group span {
+  display: block;
+  margin-top: 3px;
+  font-size: 12.3px;
+  line-height: 1.6;
+  color: var(--lp-muted);
+}
+
+.lp-rodium {
+  background: var(--lp-surface);
+  border-top: 1px solid var(--lp-line);
+}
+
+.lp-rodium__inner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 18px;
+  padding-block: 20px;
+}
+
+.lp-rodium__text {
+  font-size: 12px;
+  line-height: 1.55;
+  color: var(--lp-muted);
+}
+
+/* Wordmark provisoire : remplacer par le logo officiel dès réception. */
+.lp-rodium__mark {
+  padding: 6px 12px;
+  border: 1px solid var(--lp-line);
+  border-radius: 6px;
+  font-family: 'Prompt', 'Manrope', sans-serif;
+  font-size: 14px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  line-height: 1.2;
+  color: var(--lp-green-deep);
+}
+
+@media (max-width: 820px) {
+  .lp-feature-groups {
+    grid-template-columns: minmax(0, 1fr);
+    margin-top: 36px;
+  }
+
+  .lp-solution-list {
+    padding: 20px 22px;
+  }
+}
+
+@media (max-width: 560px) {
+  .lp-feature-group {
+    padding: 20px 20px 6px;
+  }
+
+  .lp-feature-group h3 {
+    font-size: 16.5px;
+  }
+
+  .lp-pwa-note {
+    padding: 13px 15px;
+    font-size: 11.8px;
+  }
+
+  .lp-rodium__inner {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 10px;
   }
 }
