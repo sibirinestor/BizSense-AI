@@ -35,7 +35,7 @@ from app.services.ai_gateway.errors import (
     AIQuotaExceeded,  # noqa: F401 - réexporté pour les appelants
     AIRequestRejected,
 )
-from app.services.ai_gateway.registry import model_is_allowed
+from app.services.ai_gateway.registry import model_is_allowed, model_publisher
 
 try:
     from app.services.ai_usage_service import GLOBAL_QUOTA_FEATURE
@@ -275,7 +275,9 @@ def _record(
             record_usage(
                 accounting,
                 provider=provider,
+                access_provider=provider,
                 model=model,
+                model_provider=model_publisher(model),
                 merchant_id=ctx.merchant_id,
                 user_id=ctx.user_id,
                 feature=feature,

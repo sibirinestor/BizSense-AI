@@ -129,6 +129,15 @@ def model_is_allowed(provider: str, model: str) -> bool:
     return pair in allowlist
 
 
+def model_publisher(model: str) -> str | None:
+    """Éditeur du modèle vérifié, ou ``None`` si le modèle n'est pas connu."""
+    info = _VERIFIED_MODELS.get((model or "").strip())
+    if not info:
+        return None
+    value = info.get("publisher")
+    return str(value) if value is not None else None
+
+
 def is_allowlist_configured() -> bool:
     """Vrai si au moins une paire explicite est configurée."""
     return bool(get_allowlist())

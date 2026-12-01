@@ -96,7 +96,9 @@ def clear_session_cookies(response: Response, *, admin: bool = False) -> None:
         csrf_cookie_name(admin),
         presence_cookie_name(admin),
     ):
-        response.delete_cookie(name, path="/", samesite="lax")
+        response.delete_cookie(
+            name, path="/", samesite="lax", httponly=True, secure=_secure_cookies()
+        )
 
 
 def csrf_is_valid(request: Request, *, admin: bool = False) -> bool:

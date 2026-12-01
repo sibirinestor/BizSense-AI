@@ -10,6 +10,8 @@ from sqlalchemy.orm import Session
 from app.models.audit import AuditLog
 from app.models.merchant import User
 
+from app.services.audit_redaction import sanitize_audit_metadata
+
 
 def utcnow() -> datetime:
     return datetime.now(timezone.utc)
@@ -46,6 +48,9 @@ def record_audit(
     """
     meta = request_metadata(request)
     role = actor_role or (actor.role.value if actor is not None and hasattr(actor.role, "value") else str(actor.role) if actor is not None and actor.role else "system")
+    # Rédaction défensive à l'écriture : aucune clé sensible ne doit persister
+    # dans le journal, même si un appelant transmet des métadonnées brutes.
+    sanitized_metadata = sanitize_audit_metadata(metadata or {})
     log = AuditLog(
         business_id=business_id,
         actor_user_id=actor.id if actor is not None else None,
@@ -56,7 +61,7 @@ def record_audit(
         status=status,
         ip_address=meta["ip_address"],
         user_agent=(meta["user_agent"] or "")[:255] or None,
-        metadata_json=json.dumps(metadata or {}, ensure_ascii=False, default=str),
+        metadata_json=json.dumps(sanitized_metadata, ensure_ascii=False, default=str),
         created_at=utcnow(),
     )
     db.add(log)
