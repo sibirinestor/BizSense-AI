@@ -111,7 +111,8 @@ def send_email(
                 smtp.ehlo()
                 if (cfg.smtp_username or "").strip():
                     smtp.login(cfg.smtp_username, cfg.smtp_password)
-                smtp.send_message(message)
+                if smtp.send_message(message):
+                    raise EmailDeliveryError("Email delivery failed.")
         else:
             with smtplib.SMTP(cfg.smtp_host, int(cfg.smtp_port), timeout=timeout) as smtp:
                 smtp.ehlo()
@@ -120,7 +121,8 @@ def send_email(
                     smtp.ehlo()
                 if (cfg.smtp_username or "").strip():
                     smtp.login(cfg.smtp_username, cfg.smtp_password)
-                smtp.send_message(message)
+                if smtp.send_message(message):
+                    raise EmailDeliveryError("Email delivery failed.")
     except (OSError, smtplib.SMTPException) as exc:
         smtp_code = getattr(exc, "smtp_code", None)
         logger.warning(

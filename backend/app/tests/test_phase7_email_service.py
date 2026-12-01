@@ -111,3 +111,26 @@ def test_smtp_logs_sanitized_error_without_secrets(monkeypatch, caplog):
     assert "super-secret-app-password" not in text
     assert "merchant@example.com" not in text
     assert "123456" not in text
+
+
+def test_smtp_refused_recipient_is_not_reported_as_sent(monkeypatch):
+    class _RefusedSMTP(_FakeSMTP):
+        def send_message(self, message):
+            return {message["To"]: (550, b"recipient refused")}
+
+    monkeypatch.setattr(smtplib, "SMTP", _RefusedSMTP)
+    settings = Settings(
+        email_provider="smtp",
+        smtp_host="smtp.gmail.com",
+        smtp_port=587,
+        smtp_from="BizSense AI <bizsensecontact@gmail.com>",
+        smtp_starttls=True,
+        smtp_ssl=False,
+    )
+    with pytest.raises(EmailDeliveryError):
+        send_email(
+            to="merchant@example.com",
+            subject="Code OTP",
+            text_body="Votre code est 123456",
+            settings=settings,
+        )
