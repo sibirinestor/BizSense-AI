@@ -188,6 +188,11 @@ def test_proxy_exemption_covers_the_official_meta_paths():
     assert _is_proxy_exempt_path("/webhooks/whatsapp/", "POST")
     assert _is_proxy_exempt_path("/api/webhooks/whatsapp", "GET")
     assert _is_proxy_exempt_path("/api/webhooks/whatsapp/", "POST")
+    # Alias singulier : même route, mêmes exemptions, jamais un préfixe large.
+    assert _is_proxy_exempt_path("/webhook/whatsapp", "GET")
+    assert _is_proxy_exempt_path("/webhook/whatsapp/", "POST")
+    assert _is_proxy_exempt_path("/api/webhook/whatsapp", "GET")
+    assert not _is_proxy_exempt_path("/webhook/whatsapp-admin", "POST")
     # L'ancien alias n'est plus exposé par le routeur et ne doit pas être exempté.
     assert not _is_proxy_exempt_path("/api/whatsapp/webhook", "POST")
     assert not _is_proxy_exempt_path("/api/whatsapp/webhook-admin", "POST")

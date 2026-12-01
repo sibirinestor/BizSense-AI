@@ -181,6 +181,9 @@ transaction et ne recalcule pas les soldes.
 | `DELETE` | `/api/whatsapp/link` | Délie le numéro WhatsApp. |
 | `GET` | `/webhooks/whatsapp` | Vérification Meta (`hub.mode`, `hub.verify_token`, `hub.challenge`). |
 | `POST` | `/webhooks/whatsapp` | Réception signée (`X-Hub-Signature-256`), dédupliquée. |
+| `GET` | `/webhook/whatsapp` | Même route, alias singulier (URL souvent saisie dans Meta). |
+| `POST` | `/webhook/whatsapp` | Même route, alias singulier, signature et déduplication identiques. |
+| `GET`/`POST` | `/api/webhooks/whatsapp`, `/api/webhook/whatsapp` | Variantes accessibles via le proxy Pages. |
 
 Le webhook n'utilise pas le JWT : il vérifie la signature Meta avec
 `WHATSAPP_APP_SECRET`, filtre le `phone_number_id` et déduplique par identifiant

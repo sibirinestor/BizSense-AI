@@ -46,9 +46,23 @@ from app.transcription.base import AudioTranscriptionProvider
 
 logger = logging.getLogger(__name__)
 
-# Deux chemins pour la même route : le chemin historique reste servi pendant la
-# migration, le chemin de la mission Meta est la cible documentée.
+# Chemins servis par la même route, sans préfixe de routeur :
+# - /webhooks/whatsapp      : chemin canonique documenté (docs/ENDPOINTS.md) ;
+# - /webhook/whatsapp       : alias singulier, utilisé par certaines
+#                             configurations Meta et par les tests manuels ;
+# - /api/*                  : variante historique derrière le proxy Pages.
+# Toute modification doit être répercutée dans _is_proxy_exempt_path() et
+# _maintenance_gate() de app/main.py, ainsi que dans les tests de non-régression.
 router = APIRouter(tags=["whatsapp"])
+
+WHATSAPP_WEBHOOK_PATHS = frozenset(
+    {
+        "/webhooks/whatsapp",
+        "/webhook/whatsapp",
+        "/api/webhooks/whatsapp",
+        "/api/webhook/whatsapp",
+    }
+)
 
 _CLOUD_PROVIDERS = {"cloud", "meta"}
 _UNSUPPORTED_MESSAGE = (
@@ -82,7 +96,9 @@ def _is_cloud(provider: str | None) -> bool:
 
 
 @router.get("/webhooks/whatsapp")
+@router.get("/webhook/whatsapp")
 @router.get("/api/webhooks/whatsapp")
+@router.get("/api/webhook/whatsapp")
 async def verify_whatsapp_webhook(
     mode: str | None = Query(default=None, alias="hub.mode"),
     token: str | None = Query(default=None, alias="hub.verify_token"),
@@ -354,7 +370,9 @@ async def _process_in_background(provider, jobs: list[dict[str, Any]], **context
 
 
 @router.post("/webhooks/whatsapp")
+@router.post("/webhook/whatsapp")
 @router.post("/api/webhooks/whatsapp")
+@router.post("/api/webhook/whatsapp")
 async def receive_whatsapp_webhook(
     request: Request,
     background_tasks: BackgroundTasks,

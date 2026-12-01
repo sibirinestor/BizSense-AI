@@ -41,7 +41,7 @@ from app.api.routes import (
     whatsapp_status,
     whatsapp_webhook,
 )
-from app.api.routes.whatsapp_webhook import recover_pending_events
+from app.api.routes.whatsapp_webhook import WHATSAPP_WEBHOOK_PATHS, recover_pending_events
 from app.core.config import KNOWN_ENVS, PRODUCTION_ENVS, STAGING_ENVS, get_settings
 from app.core.logging_setup import setup_logging
 from app.core.observability import install_observability
@@ -235,7 +235,7 @@ async def _maintenance_gate(request, call_next):
     if (
         path in {"/health", "/health/ready", "/privacy"}
         or path.startswith("/api/admin")
-        or path in {"/webhooks/whatsapp", "/api/webhooks/whatsapp"}
+        or path in WHATSAPP_WEBHOOK_PATHS
     ):
         return await call_next(request)
     return JSONResponse(
@@ -278,7 +278,7 @@ def _is_proxy_exempt_path(path: str, method: str) -> bool:
     # Seuls les deux chemins réellement exposés par le routeur sont exemptés.
     # L'ancien alias /api/whatsapp/webhook n'existe plus : le garder en préfixe
     # ouvrirait une faille si une route /api/whatsapp/webhook-* était ajoutée.
-    return normalized in {"/webhooks/whatsapp", "/api/webhooks/whatsapp"}
+    return normalized in WHATSAPP_WEBHOOK_PATHS
 
 
 @app.middleware("http")

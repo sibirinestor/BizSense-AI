@@ -241,6 +241,78 @@ def test_legacy_webhook_path_remains_available(client, cloud):
     assert ok.text == "legacy"
 
 
+SINGULAR_WEBHOOK_PATHS = ["/webhook/whatsapp", "/api/webhook/whatsapp"]
+
+
+def test_singular_webhook_alias_verifies_challenge(client, cloud):
+    """L'alias singulier (URL souvent saisie dans Meta) répond comme le canonique."""
+    settings, _ = cloud
+    for path in SINGULAR_WEBHOOK_PATHS:
+        ok = client.get(
+            path,
+            params={
+                "hub.mode": "subscribe",
+                "hub.verify_token": settings.whatsapp_verify_token,
+                "hub.challenge": "challenge-alias",
+            },
+        )
+        assert ok.status_code == 200, ok.text
+        assert ok.text == "challenge-alias"
+        assert ok.headers["content-type"].startswith("text/plain")
+
+        for params in (
+            {"hub.mode": "subscribe", "hub.verify_token": "wrong", "hub.challenge": "x"},
+            {
+                "hub.mode": "unsubscribe",
+                "hub.verify_token": settings.whatsapp_verify_token,
+                "hub.challenge": "x",
+            },
+            {"hub.mode": "subscribe", "hub.challenge": "x"},
+        ):
+            assert client.get(path, params=params).status_code == 403
+
+
+def test_singular_webhook_alias_receives_signed_text_once(client, cloud, db_session):
+    settings, provider = cloud
+    _seed_account(db_session)
+    raw = _payload(_text("Bonjour"))
+
+    for path in SINGULAR_WEBHOOK_PATHS:
+        bad = client.post(
+            path, content=raw, headers={"X-Hub-Signature-256": "sha256=deadbeef"}
+        )
+        assert bad.status_code == 403
+        assert provider.sent == []
+
+    # Le même message livré sur les deux alias reste un seul traitement :
+    # l'idempotence ne dépend pas du chemin appelé.
+    for path in SINGULAR_WEBHOOK_PATHS:
+        response = _post(client, raw, settings, path=path)
+        assert response.status_code == 200, response.text
+        assert response.json()["handled"] == 1
+        assert len(provider.sent) == 1
+
+
+def test_singular_webhook_alias_accepts_status_events(client, cloud, db_session):
+    settings, provider = cloud
+    raw = _payload(
+        statuses=[
+            {
+                "id": "wamid.unknown.status",
+                "status": "delivered",
+                "timestamp": "1700000000",
+                "recipient_id": WA,
+            }
+        ],
+        contacts=False,
+    )
+    for path in SINGULAR_WEBHOOK_PATHS:
+        response = _post(client, raw, settings, path=path)
+        assert response.status_code == 200, response.text
+        assert response.json()["handled"] == 0
+        assert provider.sent == []
+
+
 def test_invalid_signature_is_rejected_without_side_effect(client, cloud, db_session):
     settings, provider = cloud
     raw = _payload(_text("Bonjour"))

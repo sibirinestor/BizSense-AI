@@ -68,8 +68,20 @@ Les messages simples (« vente 5000 cash », « 1 », soldes) sont compris sans 
    ```
 
 6. Une fois le backend en ligne, dans *WhatsApp → Configuration* : URL de rappel
-   `https://<votre-backend>/webhooks/whatsapp`, jeton `WHATSAPP_VERIFY_TOKEN`, puis s'abonner au
-   champ **messages**.
+   `https://<votre-backend>/webhooks/whatsapp` (le singulier `/webhook/whatsapp` est
+   aussi accepté), jeton `WHATSAPP_VERIFY_TOKEN`, puis s'abonner au champ **messages**.
+
+   Vérification rapide, sans exposer le jeton dans l'historique du shell :
+
+   ```bash
+   curl -i -G "https://<votre-backend>/webhooks/whatsapp" \
+     --data-urlencode "hub.mode=subscribe" \
+     --data-urlencode "hub.verify_token=$WHATSAPP_VERIFY_TOKEN" \
+     --data-urlencode "hub.challenge=123456"
+   ```
+
+   Attendu : `HTTP 200`, `content-type: text/plain`, corps `123456`. Un jeton faux
+   renvoie `403` ; un chemin inconnu renvoie `404` (vérifier alors le déploiement).
 7. Passer l'application en mode **Live** : en mode Dev, Meta n'envoie pas tous les webhooks.
 
 Pour un essai local, exposer le port 8000 avec un tunnel HTTPS (par exemple
