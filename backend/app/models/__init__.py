@@ -26,6 +26,7 @@ from app.models.onboarding import WhatsAppAccessLink, WhatsAppOnboardingSession
 from app.models.rate_limit import RateLimitCounter
 from app.models.support import SupportTicket, SupportTicketComment
 from app.models.stock import StockMovement
+from app.models.verification_request import VerificationRequest
 from app.models.suppliers import Supplier, SupplierDebt, SupplierDebtPayment
 
 __all__ = [
@@ -65,4 +66,5 @@ __all__ = [
     "SupplierDebtPayment",
     "SupportTicketComment",
     "RateLimitCounter",
+    "VerificationRequest",
 ]

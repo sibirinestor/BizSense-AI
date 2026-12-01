@@ -204,7 +204,7 @@ def _verify_admin_mfa(
             detail="Code de vérification invalide",
         )
 
-    admin_mfa_limiter.reset(limiter_key)
+    admin_mfa_limiter.reset(limiter_key, db=db)
 
 
 def _admin_user_from_payload(db: Session, payload: dict) -> User:
@@ -300,7 +300,7 @@ def _activate_pending_mfa(db: Session, user: User, code: str, request: Request) 
         version=user.admin_token_version,
         hashed_password=user.hashed_password,
     )
-    admin_mfa_limiter.reset(limiter_key)
+    admin_mfa_limiter.reset(limiter_key, db=db)
     record_audit(
         db,
         action="admin.mfa.activated",
@@ -389,7 +389,7 @@ def admin_login(
         _verify_admin_mfa(db, user, payload.mfa_code, request, f"admin-mfa:{user.id}")
     elif _admin_mfa_required():
         enrollment_token, enrollment_ttl = create_admin_enrollment_token(user.id)
-        admin_login_limiter.reset(limiter_key)
+        admin_login_limiter.reset(limiter_key, db=db)
         record_audit(
             db,
             action="admin.mfa.enrollment_required",
@@ -416,7 +416,7 @@ def admin_login(
         version=user.admin_token_version,
         hashed_password=user.hashed_password,
     )
-    admin_login_limiter.reset(limiter_key)
+    admin_login_limiter.reset(limiter_key, db=db)
     record_audit(
         db,
         action="admin.login",
