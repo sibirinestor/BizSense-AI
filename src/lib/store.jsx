@@ -548,8 +548,16 @@ export function StoreProvider({ children }) {
           err.accessToken = created.access_token
           throw err
         }
-        writeToken(null)
-        authApi.logout().catch(() => {})
+        const canRequestOtp = Boolean(created?.user?.id)
+        if (canRequestOtp) {
+          // Conserver la session temporaire en mémoire/cookie pour permettre
+          // la vérification par OTP e-mail (/api/auth/verification/*) tout en
+          // maintenant l'écran d'activation tant que le compte n'est pas vérifié.
+          writeToken(created.access_token)
+        } else {
+          writeToken(null)
+          authApi.logout().catch(() => {})
+        }
         setAuth({ status: 'anonymous', user: null, businessIds: [] })
         const message =
           created?.message ||
@@ -558,6 +566,7 @@ export function StoreProvider({ children }) {
         const err = new Error(message)
         err.code = 'verification_required'
         err.email = payload.email
+        err.canRequestOtp = canRequestOtp
         throw err
       }
       return adoptSession(created.access_token)
