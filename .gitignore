@@ -67,3 +67,6 @@ yarn-error.log*
 # OS / editor
 .idea/
 .DS_Store
+
+# Claude Code local settings
+.claude/settings.local.json

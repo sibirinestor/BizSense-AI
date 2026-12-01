@@ -235,6 +235,9 @@ def _run_migrate_check(database_url: str) -> subprocess.CompletedProcess:
         **os.environ,
         "DATABASE_URL": database_url,
         "PYTHONDONTWRITEBYTECODE": "1",
+        # Sortie accentuée : UTF-8 imposé des deux côtés, sinon Windows décode en
+        # cp1252 et « à jour » devient « Ã  jour ».
+        "PYTHONIOENCODING": "utf-8",
     }
     return subprocess.run(
         [sys.executable, "-m", "scripts.migrate", "--check"],
@@ -242,6 +245,7 @@ def _run_migrate_check(database_url: str) -> subprocess.CompletedProcess:
         env=env,
         capture_output=True,
         text=True,
+        encoding="utf-8",
     )
 
 
