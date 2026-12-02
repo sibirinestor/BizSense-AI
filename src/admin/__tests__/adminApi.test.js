@@ -58,6 +58,35 @@ test('la connexion admin suit le contrat backend et ne lit jamais le jeton march
   assert.equal(unauthorizedCount, 0)
 })
 
+test('la connexion admin transmet le code MFA TOTP ou de récupération', async () => {
+  const calls = []
+  const api = createAdminApi({
+    storage: memoryStorage(),
+    baseUrl: 'http://api.test',
+    fetchImpl: async (url, options) => {
+      calls.push({ url, options })
+      return jsonResponse({
+        access_token: 'admin-token',
+        token_type: 'admin_access',
+        expires_in: 86400,
+        role: 'super_admin',
+      })
+    },
+  })
+
+  await api.login({
+    email: 'admin@bizsense.ai',
+    password: 'secret',
+    mfa_code: '123456',
+  })
+
+  assert.deepEqual(JSON.parse(calls[0].options.body), {
+    email: 'admin@bizsense.ai',
+    password: 'secret',
+    mfa_code: '123456',
+  })
+})
+
 test('un 401 de connexion reste un échec d’identifiants, sans purger le jeton marchand', async () => {
   const storage = memoryStorage({ 'bizsense.auth.token': 'merchant-token' })
   let unauthorizedCount = 0

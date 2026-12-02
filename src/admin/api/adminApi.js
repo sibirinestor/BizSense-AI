@@ -91,15 +91,18 @@ export function createAdminApi({
     fetchImpl,
   })
 
-  async function login({ email, password } = {}) {
+  async function login({ email, password, mfa_code = null } = {}) {
     const normalizedEmail = typeof email === 'string' ? email.trim().toLowerCase() : ''
+    const body = {
+      email: normalizedEmail,
+      password,
+    }
+    // Code TOTP ou code de récupération admin : ne pas le perdre avant l'appel.
+    if (mfa_code) body.mfa_code = mfa_code
 
     let data
     try {
-      data = await publicClient.post('/api/admin/auth/login', {
-        email: normalizedEmail,
-        password,
-      })
+      data = await publicClient.post('/api/admin/auth/login', body)
     } catch (error) {
       if (error instanceof ApiError && error.status === 429) {
         throw new ApiError(
