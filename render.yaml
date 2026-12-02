@@ -77,7 +77,7 @@ services:
       - key: FRONTEND_APP_URL
         value: https://bizsense-ai.pages.dev
       - key: EMAIL_PROVIDER
-        value: smtp
+        value: resend
       # OTP : secret dédié obligatoire, distinct de AUTH_SECRET_KEY.
       - key: OTP_HASH_SECRET
         generateValue: true
