@@ -209,6 +209,15 @@ class Settings(BaseSettings):
     gmail_api_base_url: str = "https://gmail.googleapis.com"
     gmail_timeout_seconds: float = 10.0
 
+    # Google Sign-In OAuth2 (client Web). Distinct du client Gmail API :
+    # le frontend redirige vers Google, le backend échange le code.
+    google_oauth_client_id: str = ""  # GOOGLE_OAUTH_CLIENT_ID ; public
+    google_oauth_client_secret: str = ""  # GOOGLE_OAUTH_CLIENT_SECRET ; backend
+    google_oauth_redirect_uri: str = ""  # GOOGLE_OAUTH_REDIRECT_URI ; callback frontend
+    google_oauth_token_url: str = "https://oauth2.googleapis.com/token"
+    google_oauth_userinfo_url: str = "https://www.googleapis.com/oauth2/v3/userinfo"
+    google_oauth_timeout_seconds: float = 10.0
+
     # WhatsApp OTP Meta Cloud. Template d'authentification approuvé requis.
     whatsapp_otp_template_name: str = ""  # WHATSAPP_OTP_TEMPLATE_NAME
     whatsapp_otp_template_language: str = "fr"  # WHATSAPP_OTP_TEMPLATE_LANGUAGE
@@ -303,6 +312,7 @@ class Settings(BaseSettings):
         "whatsapp_timeout_seconds",
         "smtp_timeout_seconds",
         "gmail_timeout_seconds",
+        "google_oauth_timeout_seconds",
         mode="before",
     )
     @classmethod

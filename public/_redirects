@@ -1,0 +1,3 @@
+# Retour OAuth Google : le chemin réel est réécrit vers l'application, qui
+# échange le code puis nettoie l'URL (routage par hash).
+/auth/google/callback /index.html 200

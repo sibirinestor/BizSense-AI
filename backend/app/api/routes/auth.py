@@ -43,6 +43,7 @@ from app.schemas.auth import (
     EmailChangeConfirmRequest,
     EmailChangeRequest,
     ForgotPasswordRequest,
+    GoogleLoginRequest,
     LoginRequest,
     OtpRequest,
     OtpVerifyRequest,
@@ -61,6 +62,11 @@ from app.services.email_service import (
     EmailDeliveryError,
     send_password_reset_email,
     send_verification_email,
+)
+from app.services.google_oauth_service import (
+    GoogleOAuthError,
+    exchange_code_for_identity,
+    google_oauth_configured,
 )
 from app.services.merchant_signup_service import (
     SignupError,
@@ -106,6 +112,11 @@ resend_verification_ip_limiter = SharedRateLimiter(
     max_attempts=10, window_seconds=3600, prefix="resend-verification-ip"
 )
 registration_limiter = SharedRateLimiter(max_attempts=5, window_seconds=3600, prefix="register")
+# La connexion Google est publique : plafond par IP pour éviter la création
+# massive de comptes. Un succès remet le compteur à zéro.
+google_login_limiter = SharedRateLimiter(
+    max_attempts=10, window_seconds=3600, prefix="google-login"
+)
 # Une demande de code par numéro, plafonnée par IP : le débit par compte est
 # déjà contrôlé en base (cooldown + plafond horaire).
 otp_request_limiter = SharedRateLimiter(max_attempts=10, window_seconds=3600, prefix="otp-request")
@@ -425,6 +436,202 @@ def login(
         set_session_cookies(response, token=token, expires_in=expires_in)
         return TokenResponse(access_token=None, token_type="cookie", expires_in=expires_in)
     return TokenResponse(access_token=token, token_type="bearer", expires_in=expires_in)
+
+
+@router.get("/google/config")
+def google_oauth_config():
+    """Configuration publique du bouton Google (jamais le client secret)."""
+    s = get_settings()
+    enabled = google_oauth_configured(s)
+    return {
+        "enabled": enabled,
+        "client_id": (getattr(s, "google_oauth_client_id", "") or "").strip()
+        if enabled
+        else "",
+        "redirect_uri": (getattr(s, "google_oauth_redirect_uri", "") or "").strip()
+        if enabled
+        else "",
+    }
+
+
+@router.post("/google", response_model=dict)
+def google_login(
+    payload: GoogleLoginRequest,
+    request: Request,
+    http_response: Response,
+    db: Session = Depends(get_db),
+):
+    """Connexion ou création de compte via Google OAuth2 + PKCE.
+
+    Un compte existant doit avoir un e-mail vérifié : sans cela, un compte
+    pré-enregistré avec l'adresse d'autrui pourrait être pris par le vrai
+    propriétaire de l'adresse, tout en laissant le mot de passe à l'attaquant.
+    """
+    s = get_settings()
+    if not google_oauth_configured(s):
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Google sign-in is not configured.",
+        )
+
+    configured_redirect = (getattr(s, "google_oauth_redirect_uri", "") or "").strip()
+    if payload.redirect_uri.strip() != configured_redirect:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Invalid redirect URI.",
+        )
+
+    limiter_key = f"google:{_client_ip(request)}"
+    if _consume_or_503(google_login_limiter, limiter_key, db):
+        record_audit(
+            db,
+            action="auth.login",
+            resource_type="user",
+            request=request,
+            status="blocked",
+            metadata={"reason": "rate_limited", "method": "google"},
+        )
+        db.commit()
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            detail="Too many attempts. Please retry later.",
+            headers={"Retry-After": str(google_login_limiter.window_seconds)},
+        )
+
+    try:
+        identity = exchange_code_for_identity(
+            code=payload.code,
+            code_verifier=payload.code_verifier,
+            redirect_uri=payload.redirect_uri.strip(),
+            settings=s,
+        )
+    except GoogleOAuthError as exc:
+        record_audit(
+            db,
+            action="auth.login",
+            resource_type="user",
+            request=request,
+            status="failure",
+            metadata={"reason": exc.reason, "method": "google"},
+        )
+        db.commit()
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Google authentication failed.",
+        ) from exc
+
+    email = identity.email
+    user = db.execute(select(User).where(User.email == email)).scalar_one_or_none()
+    created = False
+
+    if user is None:
+        if not payload.accept_terms:
+            record_audit(
+                db,
+                action="auth.register",
+                resource_type="user",
+                request=request,
+                status="blocked",
+                metadata={"reason": "consent_required", "method": "google"},
+            )
+            db.commit()
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail={
+                    "code": "signup_required",
+                    "email": email,
+                    "display_name": identity.name,
+                },
+            )
+        try:
+            created_account = create_merchant_account(
+                db,
+                consent_accepted=True,
+                email=email,
+                hashed_password=None,
+                display_name=identity.name or None,
+                verified=True,
+                audit_action="auth.register.google",
+                request=request,
+                metadata={"method": "google"},
+            )
+        except SignupError as exc:
+            db.rollback()
+            if exc.code != "email_already_registered":
+                raise HTTPException(status_code=exc.status_code, detail=exc.message) from exc
+            # Course entre deux clics : relire le compte créé par l'autre requête.
+            user = db.execute(select(User).where(User.email == email)).scalar_one_or_none()
+            if user is None:
+                raise HTTPException(
+                    status_code=status.HTTP_409_CONFLICT,
+                    detail={
+                        "code": "signup_required",
+                        "email": email,
+                        "display_name": identity.name,
+                    },
+                ) from exc
+        else:
+            user = created_account.user
+            created = True
+
+    if not created:
+        if not user.is_active:
+            raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Inactive user")
+        role = user.role.value if isinstance(user.role, UserRole) else str(user.role)
+        if role != UserRole.MERCHANT_OWNER.value:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Platform accounts must use the administrative login",
+            )
+        if not user.is_verified:
+            record_audit(
+                db,
+                action="auth.login",
+                resource_type="user",
+                resource_id=user.id,
+                actor=user,
+                request=request,
+                status="denied",
+                metadata={"reason": "email_not_verified", "method": "google"},
+            )
+            db.commit()
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail={"code": "email_verification_required", "email": email},
+            )
+
+    token, expires_in = create_access_token(
+        subject=user.id,
+        hashed_password=user.hashed_password,
+        version=user.auth_token_version,
+    )
+    if not created:
+        record_audit(
+            db,
+            action="auth.login",
+            resource_type="user",
+            resource_id=user.id,
+            actor=user,
+            request=request,
+            metadata={"method": "google"},
+        )
+    google_login_limiter.reset(limiter_key, db=db)
+    db.commit()
+
+    if cookie_mode(request):
+        set_session_cookies(http_response, token=token, expires_in=expires_in)
+        return {
+            "access_token": None,
+            "token_type": "cookie",
+            "expires_in": expires_in,
+            "created": created,
+        }
+    return {
+        "access_token": token,
+        "token_type": "bearer",
+        "expires_in": expires_in,
+        "created": created,
+    }
 
 
 @router.post("/verify")

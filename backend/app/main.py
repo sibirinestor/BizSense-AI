@@ -68,6 +68,15 @@ def _missing_gmail_settings(s) -> list[str]:
     return [name for name, value in checks if not (value or "").strip()]
 
 
+def _google_oauth_values(s) -> dict[str, str]:
+    """Réglages Google Sign-In, sans jamais exposer le client secret."""
+    return {
+        "GOOGLE_OAUTH_CLIENT_ID": (getattr(s, "google_oauth_client_id", "") or "").strip(),
+        "GOOGLE_OAUTH_CLIENT_SECRET": (getattr(s, "google_oauth_client_secret", "") or "").strip(),
+        "GOOGLE_OAUTH_REDIRECT_URI": (getattr(s, "google_oauth_redirect_uri", "") or "").strip(),
+    }
+
+
 def _missing_whatsapp_cloud_settings(s) -> list[str]:
     """Noms des réglages Cloud absents, jamais leurs valeurs."""
     checks = (
@@ -153,6 +162,26 @@ def validate_runtime_security(cfg=None) -> None:
                 raise RuntimeError(
                     f"{', '.join(missing)} must be configured when EMAIL_PROVIDER=gmail."
                 )
+
+        # Google Sign-In : fonctionnalité optionnelle, mais jamais à moitié
+        # configurée en staging/production. Le callback doit être HTTPS.
+        google_values = _google_oauth_values(s)
+        if any(google_values.values()) and not all(google_values.values()):
+            missing = [name for name, value in google_values.items() if not value]
+            raise RuntimeError(
+                f"{', '.join(missing)} must be configured together for Google sign-in."
+            )
+        if all(google_values.values()):
+            if not google_values["GOOGLE_OAUTH_REDIRECT_URI"].lower().startswith("https://"):
+                raise RuntimeError(
+                    "GOOGLE_OAUTH_REDIRECT_URI must use HTTPS when APP_ENV is production or staging."
+                )
+            for name, attr in (
+                ("GOOGLE_OAUTH_TOKEN_URL", "google_oauth_token_url"),
+                ("GOOGLE_OAUTH_USERINFO_URL", "google_oauth_userinfo_url"),
+            ):
+                if not (getattr(s, attr, "") or "").strip().lower().startswith("https://"):
+                    raise RuntimeError(f"{name} must use HTTPS.")
         if not restricted_env:
             pass
 

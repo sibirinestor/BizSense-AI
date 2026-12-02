@@ -223,6 +223,36 @@ def test_production_accepts_gmail_provider():
     )
 
 
+def test_production_requires_google_oauth_settings_together():
+    with pytest.raises(RuntimeError, match="GOOGLE_OAUTH_CLIENT_SECRET"):
+        validate_runtime_security(
+            _production_settings(
+                google_oauth_client_id="client-id.apps.googleusercontent.com",
+            )
+        )
+
+
+def test_production_rejects_google_oauth_http_redirect():
+    with pytest.raises(RuntimeError, match="HTTPS"):
+        validate_runtime_security(
+            _production_settings(
+                google_oauth_client_id="client-id.apps.googleusercontent.com",
+                google_oauth_client_secret="client-secret",
+                google_oauth_redirect_uri="http://app.example.com/auth/google/callback",
+            )
+        )
+
+
+def test_production_accepts_google_oauth_settings():
+    validate_runtime_security(
+        _production_settings(
+            google_oauth_client_id="client-id.apps.googleusercontent.com",
+            google_oauth_client_secret="client-secret",
+            google_oauth_redirect_uri="https://app.example.com/auth/google/callback",
+        )
+    )
+
+
 def test_production_rejects_rodium_without_key_or_model():
     with pytest.raises(RuntimeError, match="RODIUM_API_KEY"):
         validate_runtime_security(

@@ -3,6 +3,7 @@ import { AppShell } from './components/AppShell.jsx'
 import { Skeleton, Toasts } from './components/ui.jsx'
 import { UIProvider } from './components/modals.jsx'
 import { clearAccessFragment } from './lib/accessLink.js'
+import { GOOGLE_CALLBACK_PATH } from './lib/googleAuth.js'
 import { RouterProvider, useRouter, ROUTES } from './lib/router.jsx'
 import { StoreProvider, useStore } from './lib/store.jsx'
 import { isAdminPathname } from './admin/router/adminRoutes.js'
@@ -46,6 +47,10 @@ function readPublicView() {
   // l'écran de connexion, jamais une session.
   if (hash.startsWith('acces=')) return 'auth'
   if (hash === 'accueil') return 'landing'
+  // Retour de Google : le chemin réel (pas un fragment) doit ouvrir Auth pour
+  // que le code soit échangé, même si aucun hash n'est présent.
+  const pathname = window.location.pathname.replace(/\/+$/, '') || '/'
+  if (pathname === GOOGLE_CALLBACK_PATH) return 'auth'
   const params = new URLSearchParams(window.location.search)
   if (params.has('verify_token') || params.has('reset_token')) return 'auth'
   return 'landing'

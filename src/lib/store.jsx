@@ -585,6 +585,27 @@ export function StoreProvider({ children }) {
     [applySession, refresh],
   )
 
+  // Le backend échange le code Google et renvoie une session BizSense classique.
+  // En mode cookie, `access_token` est nul : le cookie HttpOnly suffit.
+  const loginWithGoogle = useCallback(
+    async ({ code, codeVerifier, redirectUri, acceptTerms = true }) => {
+      const session = await authApi.googleLogin({
+        code,
+        code_verifier: codeVerifier,
+        redirect_uri: redirectUri,
+        accept_terms: Boolean(acceptTerms),
+      })
+      if (session?.created) {
+        notify(
+          'Compte créé avec Google',
+          'Votre espace est prêt. Complétez le nom de votre commerce dans Paramètres.',
+        )
+      }
+      return adoptSession(session?.access_token ?? null)
+    },
+    [adoptSession, notify],
+  )
+
   const logout = useCallback(() => {
     // Lancer la révocation avant effacer le token local ; ne pas bloquer l’UI.
     authApi.logout().catch(() => {})
@@ -924,6 +945,7 @@ export function StoreProvider({ children }) {
     authMessage,
     login,
     loginWithOtp,
+    loginWithGoogle,
     adoptSession,
     register,
     logout,

@@ -210,7 +210,10 @@ export function createApiClient({
       // Une session existante est purgée uniquement si un jeton était présent
       // ou si le navigateur utilise les cookies. Un échec de connexion ne doit
       // pas être présenté comme une session expirée.
-      const isLogin = path.startsWith('/api/auth/login') || path.startsWith('/api/admin/auth/login')
+      const isLogin =
+        path.startsWith('/api/auth/login') ||
+        path.startsWith('/api/auth/google') ||
+        path.startsWith('/api/admin/auth/login')
       if (token || (cookieAuth && !isLogin)) onUnauthorized()
       throw new ApiError(
         token || (cookieAuth && !isLogin)

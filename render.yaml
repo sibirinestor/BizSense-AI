@@ -118,6 +118,20 @@ services:
         value: https://gmail.googleapis.com
       - key: GMAIL_TIMEOUT_SECONDS
         value: "10"
+      # Google Sign-In : client OAuth Web distinct du client Gmail API.
+      # Renseigner les trois premières valeurs dans le dashboard Render.
+      - key: GOOGLE_OAUTH_CLIENT_ID
+        sync: false
+      - key: GOOGLE_OAUTH_CLIENT_SECRET
+        sync: false
+      - key: GOOGLE_OAUTH_REDIRECT_URI
+        sync: false
+      - key: GOOGLE_OAUTH_TOKEN_URL
+        value: https://oauth2.googleapis.com/token
+      - key: GOOGLE_OAUTH_USERINFO_URL
+        value: https://www.googleapis.com/oauth2/v3/userinfo
+      - key: GOOGLE_OAUTH_TIMEOUT_SECONDS
+        value: "10"
       - key: WHATSAPP_PROVIDER
         value: cloud
       - key: WHATSAPP_VERIFY_TOKEN
