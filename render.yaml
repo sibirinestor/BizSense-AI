@@ -76,6 +76,8 @@ services:
       # Utilisée dans les liens de vérification et de réinitialisation.
       - key: FRONTEND_APP_URL
         value: https://bizsense-ai.pages.dev
+      # Pour tester Gmail API OAuth, passer à `gmail` après avoir renseigné
+      # GMAIL_CLIENT_ID, GMAIL_CLIENT_SECRET, GMAIL_REFRESH_TOKEN et GMAIL_SENDER.
       - key: EMAIL_PROVIDER
         value: resend
       # OTP : secret dédié obligatoire, distinct de AUTH_SECRET_KEY.
@@ -101,6 +103,20 @@ services:
       - key: SMTP_SSL
         value: "false"
       - key: SMTP_TIMEOUT_SECONDS
+        value: "10"
+      - key: GMAIL_CLIENT_ID
+        sync: false
+      - key: GMAIL_CLIENT_SECRET
+        sync: false
+      - key: GMAIL_REFRESH_TOKEN
+        sync: false
+      - key: GMAIL_SENDER
+        sync: false
+      - key: GMAIL_TOKEN_URL
+        value: https://oauth2.googleapis.com/token
+      - key: GMAIL_API_BASE_URL
+        value: https://gmail.googleapis.com
+      - key: GMAIL_TIMEOUT_SECONDS
         value: "10"
       - key: WHATSAPP_PROVIDER
         value: cloud

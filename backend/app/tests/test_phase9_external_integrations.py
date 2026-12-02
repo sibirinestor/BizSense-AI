@@ -198,6 +198,31 @@ def test_production_rejects_placeholder_smtp_sender():
         )
 
 
+def test_production_requires_gmail_credentials():
+    with pytest.raises(RuntimeError, match="GMAIL_CLIENT_ID"):
+        validate_runtime_security(
+            _production_settings(
+                email_provider="gmail",
+                gmail_client_id="",
+                gmail_client_secret="",
+                gmail_refresh_token="",
+                gmail_sender="",
+            )
+        )
+
+
+def test_production_accepts_gmail_provider():
+    validate_runtime_security(
+        _production_settings(
+            email_provider="gmail",
+            gmail_client_id="client-id.apps.googleusercontent.com",
+            gmail_client_secret="client-secret",
+            gmail_refresh_token="refresh-token",
+            gmail_sender="BizSense AI <no-reply@example.com>",
+        )
+    )
+
+
 def test_production_rejects_rodium_without_key_or_model():
     with pytest.raises(RuntimeError, match="RODIUM_API_KEY"):
         validate_runtime_security(
