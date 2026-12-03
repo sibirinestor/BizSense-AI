@@ -71,6 +71,7 @@ def _usage(
     cost_kind="unavailable",
     token_measurement="unavailable",
     days_ago=1,
+    created_at=None,
 ):
     record = AIUsageRecord(
         provider=provider,
@@ -90,16 +91,27 @@ def _usage(
         token_measurement=token_measurement,
         # Jamais de prompt ni de secret : seul un identifiant technique opaque.
         provider_request_id="sk-secret-never-exposed",
-        created_at=datetime.now(timezone.utc) - timedelta(days=days_ago),
+        created_at=created_at
+        if created_at is not None
+        else datetime.now(timezone.utc) - timedelta(days=days_ago),
     )
     db_session.add(record)
     db_session.flush()
     return record
 
 
-def test_ai_usage_summary_aggregates_real_records(raw_client, db_session):
+def test_ai_usage_summary_aggregates_real_records(raw_client, db_session, monkeypatch):
+    # Date de référence contrôlée : les deux enregistrements restent dans le
+    # même mois, indépendamment de la date réelle d'exécution.
+    from datetime import date as _date
+
+    monkeypatch.setattr(
+        "app.services.admin_ai_usage_service._period_start",
+        lambda days: _date(2026, 6, 9),
+    )
+    fixed_now = datetime(2026, 6, 10, 12, 0, tzinfo=timezone.utc)
     headers = _admin_headers(raw_client, db_session)
-    _usage(db_session, merchant_id="merchant-1")
+    _usage(db_session, merchant_id="merchant-1", created_at=fixed_now)
     _usage(
         db_session,
         merchant_id="merchant-2",
@@ -110,7 +122,7 @@ def test_ai_usage_summary_aggregates_real_records(raw_client, db_session):
         input_tokens=None,
         output_tokens=None,
         latency_ms=500,
-        days_ago=2,
+        created_at=fixed_now - timedelta(days=1),
     )
     db_session.commit()
 
@@ -510,3 +522,39 @@ def test_admin_ai_usage_endpoints_validate_days(raw_client, db_session):
     for path in ("/api/admin/analytics/ai-usage", "/api/admin/ai-quotas"):
         assert raw_client.get(f"{path}?days=0", headers=headers).status_code == 422
         assert raw_client.get(f"{path}?days=366", headers=headers).status_code == 422
+
+
+def test_admin_ai_budgets_require_admin_permission(client):
+    usage = client.get("/api/admin/ai-budgets")
+    assert usage.status_code in (401, 403)
+
+
+def test_admin_ai_budgets_endpoints_work_for_super_admin(raw_client, db_session):
+    headers = _admin_headers(raw_client, db_session, "aicost.budget-admin@example.com")
+    put = raw_client.put(
+        "/api/admin/ai-budgets",
+        headers=headers,
+        json={
+            "scope_type": "global",
+            "limit_amount": 10,
+            "currency": "USD",
+            "warning_threshold_percent": 70,
+            "critical_threshold_percent": 90,
+            "block_on_exceed": True,
+        },
+    )
+    assert put.status_code == 200, put.text
+    assert put.json()["limit_amount"] == 10
+    get = raw_client.get("/api/admin/ai-budgets", headers=headers)
+    assert get.status_code == 200, get.text
+    assert len(get.json()["budgets"]) >= 1
+
+
+def test_admin_ai_budgets_write_requires_settings_write(raw_client, db_session):
+    headers, _ = _plain_admin_headers(raw_client, db_session, "aicost.budget-limited@example.com")
+    resp = raw_client.put(
+        "/api/admin/ai-budgets",
+        headers=headers,
+        json={"scope_type": "global", "limit_amount": 1, "currency": "USD"},
+    )
+    assert resp.status_code in (401, 403)

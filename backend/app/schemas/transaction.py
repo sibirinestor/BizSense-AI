@@ -4,7 +4,13 @@ from typing import Any, Literal
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from app.schemas.amounts import MAX_MONEY_AMOUNT
-from app.models.enums import PaymentMethod, PendingConfirmationStatus, TransactionStatus, TransactionType
+from app.models.enums import (
+    ConversationState,
+    PaymentMethod,
+    PendingConfirmationStatus,
+    TransactionStatus,
+    TransactionType,
+)
 
 
 class StrictSchema(BaseModel):
@@ -205,6 +211,24 @@ class TransactionCorrectionRead(StrictSchema):
     actor_user_id: str | None = None
 
     model_config = ConfigDict(from_attributes=True, extra="forbid")
+
+
+class PendingConfirmationDecision(StrictSchema):
+    """Résultat d'une confirmation ou d'une annulation depuis l'interface.
+
+    ``ok=False`` n'est pas une erreur HTTP : la confirmation a été refusée
+    (expirée, déjà traitée, validation) et le message explique pourquoi. Aucune
+    opération n'est alors enregistrée.
+    """
+
+    id: str
+    kind: str = "transaction_preview"
+    status: PendingConfirmationStatus
+    ok: bool
+    message: str
+    transactions: list[TransactionRead] = Field(default_factory=list)
+    sale_id: str | None = None
+    conversation_state: ConversationState = ConversationState.IDLE
 
 
 class PendingConfirmationRead(StrictSchema):

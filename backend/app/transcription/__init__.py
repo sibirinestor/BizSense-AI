@@ -1,4 +1,5 @@
 from app.transcription.base import AudioTranscriptionProvider, TranscriptionResult, TranscriptionError
+from app.transcription.fallback import FallbackTranscriptionProvider
 from app.transcription.simulated import SimulatedTranscriptionProvider
 from app.transcription.openai_whisper import OpenAITranscriptionProvider
 
@@ -8,4 +9,5 @@ __all__ = [
     "TranscriptionError",
     "SimulatedTranscriptionProvider",
     "OpenAITranscriptionProvider",
+    "FallbackTranscriptionProvider",
 ]

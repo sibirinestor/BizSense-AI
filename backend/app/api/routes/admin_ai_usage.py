@@ -12,6 +12,7 @@ from app.core.rbac import Permission
 from app.services import ai_usage_service as usage_service
 from app.services.admin_ai_usage_service import _scope, get_ai_quotas
 from app.services.ai_gateway import registry
+from app.services import ai_budget_service
 from app.services.audit_service import record_audit
 
 router = APIRouter(prefix="/api/admin", tags=["admin-ai-usage"])
@@ -25,6 +26,21 @@ class AiQuotaUpdateRequest(BaseModel):
     merchant_id: str | None = None
     feature: str
     limit: int | None = None
+
+
+class AiBudgetUpdateRequest(BaseModel):
+    """Budget financier mensuel complémentaire aux quotas d'appels."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    scope_type: str = Field(..., min_length=1, max_length=16)
+    merchant_id: str | None = None
+    feature: str | None = None
+    limit_amount: Decimal | None = Field(default=None, ge=0)
+    currency: str = Field(default="USD", min_length=3, max_length=8)
+    warning_threshold_percent: int = Field(default=70, ge=1, le=100)
+    critical_threshold_percent: int = Field(default=90, ge=1, le=100)
+    block_on_exceed: bool = True
 
 
 class AiPriceUpsertRequest(BaseModel):
@@ -252,3 +268,87 @@ def admin_update_ai_quota(
         "period_end": period_end,
         "period_timezone": period_timezone,
     }
+
+
+@router.get("/ai-budgets")
+def admin_ai_budgets(
+    _admin=Depends(require_admin_permission(Permission.ADMIN_DASHBOARD_READ)),
+    db: Session = Depends(get_db),
+):
+    """Budgets financiers de la période courante (global, marchands, fonctionnalités)."""
+    rows = ai_budget_service.list_budgets(db)
+    return {
+        "budgets": [ai_budget_service.budget_status(row) for row in rows],
+        "note": (
+            "Les montants sont conservés dans leur devise d'origine. Aucune conversion "
+            "implicite n'est effectuée entre devises différentes."
+        ),
+    }
+
+
+@router.put("/ai-budgets")
+def admin_update_ai_budget(
+    payload: AiBudgetUpdateRequest,
+    request: Request,
+    admin=Depends(require_admin_permission(Permission.ADMIN_SETTINGS_WRITE)),
+    db: Session = Depends(get_db),
+):
+    """Définit ou met à jour un budget mensuel (audité)."""
+    scope_type = (payload.scope_type or "").strip().lower()
+    if scope_type not in {"global", "merchant", "feature"}:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Invalid scope_type (global, merchant or feature)",
+        )
+    merchant_id = (payload.merchant_id or "").strip() or None
+    feature = (payload.feature or "").strip() or None
+    if scope_type == "merchant" and not merchant_id:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="merchant_id required")
+    if scope_type == "feature" and not feature:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="feature required")
+    if scope_type == "global":
+        merchant_id = None
+        feature = None
+    if scope_type == "merchant":
+        feature = None
+    if scope_type == "feature":
+        merchant_id = None
+
+    if payload.critical_threshold_percent < payload.warning_threshold_percent:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="critical_threshold_percent must be >= warning_threshold_percent",
+        )
+
+    try:
+        budget = ai_budget_service.set_budget(
+            db,
+            scope_type=scope_type,
+            merchant_id=merchant_id,
+            feature=feature,
+            limit_amount=payload.limit_amount,
+            currency=payload.currency,
+            warning_threshold_percent=payload.warning_threshold_percent,
+            critical_threshold_percent=payload.critical_threshold_percent,
+            block_on_exceed=payload.block_on_exceed,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=str(exc)) from exc
+
+    record_audit(
+        db,
+        action="admin.ai_budget.updated",
+        resource_type="ai_budget",
+        resource_id=str(budget.id),
+        actor=admin,
+        request=request,
+        metadata={
+            "scope_type": scope_type,
+            "merchant_id": merchant_id,
+            "feature": feature,
+            "limit_amount": (None if payload.limit_amount is None else str(payload.limit_amount)),
+            "currency": (payload.currency or "USD").strip().upper(),
+        },
+    )
+    db.commit()
+    return ai_budget_service.budget_status(budget)

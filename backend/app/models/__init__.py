@@ -1,7 +1,7 @@
 from app.models.accounting import AccountBalanceDeclaration, DailyAccountClose
 from app.models.admin import PlatformSetting, RolePermissionOverride
 from app.models.ai_analysis import AIFinancialAnalysis
-from app.models.ai_usage import AIQuota, AIPrice, AIUsageRecord
+from app.models.ai_usage import AIQuota, AIPrice, AIUsageRecord, AIBudget, AIBudgetReservation
 from app.models.audit import AuditLog
 from app.models.catalog import Category, Product
 from app.models.identity_verification import PhoneVerificationCode
@@ -30,6 +30,7 @@ from app.models.verification_request import VerificationRequest
 from app.models.suppliers import Supplier, SupplierDebt, SupplierDebtPayment
 
 __all__ = [
+    "AIBudgetReservation",
     "AIFinancialAnalysis",
     "AIQuota",
     "AIPrice",

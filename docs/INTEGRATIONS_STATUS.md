@@ -15,6 +15,7 @@ contient une validation antérieure.
 | PostgreSQL | Oui : SQLAlchemy, migrations Alembic, compose. | Oui en validation : PostgreSQL 16 éphémère sur `127.0.0.1:5436`. | Chaîne Alembic, tête `0028_ai_usage_costs`, tests migration chaîne + schéma ; production non vérifiée. | **Validé en conditions locales.** |
 | Livraison SMS | Non. | Non. | Non. | **Absent — non requis si l'e-mail suffit.** |
 | Sauvegarde/restauration | Oui : `backend/scripts/backup_database.py`, `verify_backup.py`, `backups/backup_prod.sh`, `.github/workflows/backup.yml`. | Préparation documentée ; destination off-site non vérifiée ici. | **Non exécutée sur base réelle dans cette mission.** | **Scripts présents ; restauration réelle, off-site, encryption et RPO/RTO à valider.** |
+| Synthèse vocale sortante (TTS) | Web : oui, via `speechSynthesis` du navigateur (`src/lib/speech.js`). Backend/WhatsApp : non, aucune génération audio ; `send_audio` envoie seulement un média existant. | Web : aucune clé, voix fournie par l'appareil. Backend : aucun fournisseur ni clé. | Non sur un fournisseur TTS serveur ; la voix navigateur n'a pas été testée ici sur appareil réel. | **Web : lecture vocale disponible avec repli texte. WhatsApp : réponses textuelles.** |
 | Envoi planifié du résumé WhatsApp | Non : résumé calculé et affiché, aucun scheduler. | Non. | Non. | **Absent — hors MVP actuel.** |
 
 ## 0. Corrections de préparation du 24/11/2026
@@ -134,6 +135,50 @@ Recette transcription :
    l'activer dans `get_transcription_provider` ; le parcours métier et la confirmation ne changent
    pas.
 
+#### Groq Whisper Large V3
+
+Groq est un fournisseur STT direct, indépendant de Rodium et d'OpenAI. Il est opt-in :
+la configuration ci-dessous est un exemple et ne l'active pas automatiquement.
+
+```dotenv
+TRANSCRIPTION_PROVIDER=groq
+GROQ_API_KEY=<clé dédiée Groq>
+GROQ_API_URL=https://api.groq.com/openai/v1
+GROQ_STT_MODEL=whisper-large-v3
+AI_GATEWAY_ALLOWED_MODELS=rodium:google/gemini-3.5-transcribe,rodium:openai/gpt-4o-mini-transcribe,groq:whisper-large-v3
+```
+
+Le endpoint appelé est `POST {GROQ_API_URL}/audio/transcriptions`, soit
+`https://api.groq.com/openai/v1/audio/transcriptions`. Le modèle est transmis nu
+(`whisper-large-v3`) : ne pas ajouter de préfixe `groq/`. La clé Groq est dédiée et n'est
+jamais remplacée par `RODIUM_API_KEY` ou `TRANSCRIPTION_API_KEY`.
+
+En production, le démarrage refuse `TRANSCRIPTION_PROVIDER=groq` sans `GROQ_API_KEY` et
+la paire `groq:whisper-large-v3` doit figurer explicitement dans
+`AI_GATEWAY_ALLOWED_MODELS`. Une allowlist vide refuse l'appel (échec fermé).
+
+Vérifier ensuite `GET /api/whatsapp/status` : `transcription_provider=groq`,
+`transcription_model=whisper-large-v3`, `transcription_allowed=true` et
+`transcription_enabled=true`.
+
+#### Secours STT opt-in
+
+Le fallback automatique est désactivé par défaut. Il s'active explicitement avec une liste
+ordonnée de fournisseurs :
+
+```dotenv
+TRANSCRIPTION_PROVIDER=rodium
+TRANSCRIPTION_FALLBACK_PROVIDERS=groq
+AI_GATEWAY_ALLOWED_MODELS=rodium:google/gemini-3.5-transcribe,groq:whisper-large-v3
+```
+
+Chaque fournisseur listé est essayé au plus une fois, dans l'ordre, après une erreur
+récupérable du précédent. Les erreurs d'audio invalide (400/413/415/422) et un quota épuisé
+ne déclenchent jamais de second appel. Aucune transcription réussie n'est rejouée. Le fallback reste soumis aux mêmes clés, modèles et
+allowlist que le fournisseur principal. `GET /health/ready` expose
+`transcription_fallback_providers`, `transcription_fallback_configured` et
+`transcription_fallback_ready`.
+
 Langues : le français est la langue envoyée comme indice. **Mina et Éwé ne sont pas validés** :
 OpenAI ne fournit pas de score de confiance dans cette réponse, et aucun audio réel n'a été testé.
 Une transcription incertaine passe tout de même par l'extraction, les questions de clarification
@@ -220,3 +265,28 @@ métier complet et les migrations ont été exécutés sur PostgreSQL 16.
 - Inscription non-énumérative : identité existante renvoie réponse générique sans changement. `ACCOUNT_EXISTS_MESSAGE` reste sur changement e-mail/numéro authentifié.
 - Rate limiting `SharedRateLimiter` DB (`rate_limit_counters`) + mémoire fallback ; **multi-instance non prouvé en production** ; Redis n'est pas requis présent.
 - Navigateur marchand + admin : session cookie `HttpOnly` + `Secure` + `SameSite=lax` + CSRF `X-CSRF-Token` ; Bearer pour clients non-navigateur. `localStorage` legacy historique, pas session navigateur actuelle. `src/lib/api.js`, `backend/app/core/session_cookies.py`.
+
+## 5. Assistant vocal — état vérifié au 2026-12-03
+
+Cette section distingue les niveaux de validation ; elle ne remplace pas les preuves
+antérieures de transcription réelle.
+
+| Niveau | État |
+| --- | --- |
+| Validé par mocks/déterministe | Oui : compréhension des montants en lettres, ventes produits, dépenses, crédits, corrections, confirmations, idempotence, isolation marchand. |
+| Validé avec fournisseur STT réel | Non dans cette session : `GROQ_API_KEY` absent de `backend/.env` et de l'environnement. Les preuves Rodium antérieures ne sont pas rejouées ici. |
+| Validé en intégration | Oui sur SQLite avec le canal simulé `POST /api/simulate/whatsapp` ; aucun appel Meta réel. |
+| Validé en conditions réelles | Non : ni WhatsApp Meta, ni voix humaine réelle, ni TTS. |
+
+**Chemin vocal actuel :** audio entrant → téléchargement/validation → transcription →
+compréhension et aperçu → confirmation explicite → écriture métier → réponse **texte**.
+
+**Sortie vocale :** l'interface Web lit les réponses avec la synthèse du navigateur
+(`speechSynthesis`, `src/lib/speech.js`, activable/désactivable dans `VoiceAssistant.jsx`).
+Si l'appareil n'a pas de voix française, le texte reste affiché. Ce n'est pas un TTS serveur
+et cela n'a pas été rejoué ici sur un appareil réel.
+
+**Limite WhatsApp :** aucun TTS serveur n'est configuré. Une réponse envoyée par WhatsApp
+reste textuelle ; `send_audio` ne fait qu'envoyer un média déjà disponible. Il ne faut donc
+pas annoncer une conversation vocale bidirectionnelle sur WhatsApp. Ajouter ce TTS exigerait
+un provider, une clé, un stockage ou une URL HTTPS du média, puis un test réel distinct.

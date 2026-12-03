@@ -15,6 +15,7 @@ from zoneinfo import ZoneInfo
 
 from app.models.enums import PaymentMethod, TransactionType
 from app.schemas.transaction import ExtractionResult, TransactionOperationDraft
+from app.services.french_numbers import find_word_amounts
 
 AMOUNT_TOKEN_RE = re.compile(
     r"(?<!\d)(\d{1,3}(?:[ \u00A0.,]\d{3})+|\d+)(?:\s*(fcfa|f\s*cfa|cfa|f|xof))?(?!\d)",
@@ -106,6 +107,15 @@ def _extract_amounts(text: str) -> list[_Candidate]:
         if not has_currency and amount < 50:
             continue
         candidates.append(_Candidate(text=raw, amount=amount, start=match.start(), end=match.end()))
+
+    # Les montants dictés en lettres (« quinze mille ») sont fréquents à l'oral.
+    # On ignore les doublons si la même valeur a déjà été trouvée en chiffres.
+    for word_amount in find_word_amounts(text):
+        if any(candidate.amount == word_amount.amount for candidate in candidates):
+            continue
+        candidates.append(
+            _Candidate(text=word_amount.text, amount=word_amount.amount, start=0, end=0)
+        )
     return candidates
 
 

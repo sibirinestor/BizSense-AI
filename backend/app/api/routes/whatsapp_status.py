@@ -8,6 +8,7 @@ from app.api.deps import get_current_verified_user, get_db, require_permission
 from app.core.config import get_settings
 from app.core.rbac import Permission
 from app.models.merchant import User
+from app.services.ai_gateway.registry import model_is_verified
 from app.services.authorization_service import get_user_business_ids, require_business_access
 from app.services.whatsapp_link_service import (
     WhatsAppLinkError,
@@ -47,19 +48,46 @@ def whatsapp_status(
     configured = _cloud_configured(settings)
     transcription_provider = (settings.transcription_provider or "none").strip().lower()
     transcription_enabled = transcription_provider not in {"", "none", "disabled"}
+    _stt_model = ""
     if transcription_provider == "openai":
         transcription_enabled = bool(
             (settings.transcription_api_key or "").strip()
             or (settings.stt_api_key or "").strip()
         )
+        _stt_model = (getattr(settings, "transcription_model", "") or "").strip()
     elif transcription_provider == "rodium":
         transcription_enabled = bool((settings.rodium_api_key or "").strip())
+        _stt_model = (getattr(settings, "rodium_stt_model", "") or "").strip()
+    elif transcription_provider == "groq":
+        transcription_enabled = bool(
+            (getattr(settings, "groq_api_key", "") or "").strip()
+        )
+        _stt_model = (getattr(settings, "groq_stt_model", "") or "").strip()
+    # La passerelle exige à la fois un modèle vérifié et la paire explicite
+    # ``provider:model``. Une allowlist vide n'est jamais une autorisation.
+    _allowed_pairs = {
+        (access.strip().lower(), model.strip())
+        for item in (getattr(settings, "ai_gateway_allowed_models", "") or "").split(",")
+        if ":" in item
+        for access, model in (item.split(":", 1),)
+    }
+    if transcription_provider in {"", "none", "disabled", "simulated"}:
+        transcription_allowed = True
+    else:
+        transcription_allowed = bool(
+            _stt_model
+            and model_is_verified(_stt_model)
+            and (transcription_provider, _stt_model) in _allowed_pairs
+        )
+        transcription_enabled = transcription_enabled and transcription_allowed
     return {
         "provider": (settings.whatsapp_provider or "simulated").strip().lower(),
         "channel": "whatsapp_cloud" if configured else "simulation",
         "cloud_configured": configured,
         "transcription_provider": transcription_provider,
+        "transcription_model": _stt_model or None,
         "transcription_enabled": transcription_enabled,
+        "transcription_allowed": transcription_allowed,
         "business_number": _business_number(settings) or None,
         "linked_numbers": list_linked_numbers(db, user=current_user),
     }

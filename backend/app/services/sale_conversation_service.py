@@ -856,6 +856,38 @@ def _confirm_payload(
 def handle_sale_confirmation(
     db: Session, *, pending: PendingConfirmation, text: str, now: datetime | None = None
 ) -> SaleFlowResult:
+    now_dt = now or utcnow()
+    pending = expire_if_needed(db, pending, now=now_dt)
+    if pending.status == PendingConfirmationStatus.EXPIRED:
+        return SaleFlowResult(
+            ok=False,
+            message="Cette confirmation n'est plus active. Envoie une nouvelle opération si nécessaire.",
+            new_state=ConversationState.IDLE,
+            pending=pending,
+        )
+    if pending.status == PendingConfirmationStatus.CONFIRMED:
+        payload = load_sale_payload(pending)
+        if payload.confirmed_sale_id:
+            return SaleFlowResult(
+                ok=True,
+                message="Cette vente est déjà enregistrée. Rien n'a été enregistré de nouveau.",
+                new_state=ConversationState.IDLE,
+                pending=pending,
+                sale=None,
+            )
+        return SaleFlowResult(
+            ok=False,
+            message="Cette vente est déjà enregistrée et ne peut plus être confirmée par ce message.",
+            new_state=ConversationState.IDLE,
+            pending=pending,
+        )
+    if pending.status != PendingConfirmationStatus.PENDING:
+        return SaleFlowResult(
+            ok=False,
+            message="Cette confirmation n'est plus active. Envoie une nouvelle opération si nécessaire.",
+            new_state=ConversationState.IDLE,
+            pending=pending,
+        )
     payload = load_sale_payload(pending)
 
     if payload.confirmed_sale_id:
@@ -934,6 +966,11 @@ _PRICE_CHANGE_RE = re.compile(
     r"\bprix\s+(?:du|de\s+la|de\s+l'|des|de)\s*(?P<target>.+?)\s+(?:a|à)\s*(?P<amount>\d[\d \u00a0.,]*)\s*(?:fcfa|f|francs?)?",
     re.IGNORECASE,
 )
+_WORD_PRICE_CHANGE_RE = re.compile(
+    r"\bprix\s+(?:du|de\s+la|de\s+l'|des|de)\s*(?P<target>.+?)\s+(?:a|à)\s*"
+    r"(?P<amount>[a-zà-ÿ' -]+)$",
+    re.IGNORECASE,
+)
 _ADD_RE = re.compile(r"^(?:ajoute|ajouter|rajoute|rajouter)\s+(?P<body>.+)$", re.IGNORECASE)
 _REMOVE_RE = re.compile(
     r"^(?:supprime|supprimer|retire|retirer|enleve|enlever)\s+(?:le\s+|la\s+|les\s+|l'|du\s+|de\s+la\s+|des\s+)?(?P<target>.+)$",
@@ -964,7 +1001,12 @@ def _find_line_index(payload: SaleDraftPayload, target: str) -> int | None:
 def _looks_like_correction_command(text: str) -> bool:
     value = text or ""
     stripped = value.strip()
-    if _PRICE_CHANGE_RE.search(value) or _ADD_RE.match(stripped) or _REMOVE_RE.match(stripped):
+    if (
+        _PRICE_CHANGE_RE.search(value)
+        or _WORD_PRICE_CHANGE_RE.search(stripped)
+        or _ADD_RE.match(stripped)
+        or _REMOVE_RE.match(stripped)
+    ):
         return True
     if re.search(r"\bclient\s+", value, re.IGNORECASE):
         return True
@@ -1006,7 +1048,9 @@ def handle_sale_correction(
 
     changed = False
 
-    m_price = _PRICE_CHANGE_RE.search(text or "")
+    m_price = _PRICE_CHANGE_RE.search(text or "") or _WORD_PRICE_CHANGE_RE.search(
+        (text or "").strip()
+    )
     if m_price:
         index = _find_line_index(payload, m_price.group("target"))
         amount = parse_amount_value(m_price.group("amount"))
