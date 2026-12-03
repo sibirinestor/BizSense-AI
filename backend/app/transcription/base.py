@@ -5,7 +5,25 @@ from dataclasses import dataclass
 
 
 class TranscriptionError(RuntimeError):
-    pass
+    """Erreur de transcription contrôlée.
+
+    ``fallback_allowed`` permet au fournisseur composite de distinguer une
+    panne récupérable (timeout, 429, 5xx, clé refusée) d'un échec qui se
+    reproduirait à l'identique chez un autre fournisseur (audio invalide,
+    format refusé). Par défaut, une erreur reste éligible au fallback afin de
+    préserver le comportement des fournisseurs qui ne renseignent pas ce champ.
+    """
+
+    def __init__(
+        self,
+        message: str,
+        *,
+        fallback_allowed: bool = True,
+        status_code: int | None = None,
+    ) -> None:
+        super().__init__(message)
+        self.fallback_allowed = fallback_allowed
+        self.status_code = status_code
 
 
 @dataclass

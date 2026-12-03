@@ -386,6 +386,16 @@ def test_confirmed_transaction_cannot_be_corrected_or_cancelled(db_session):
     assert balances(db_session, business) == {"cash": 25000}
 
 
+def test_fractional_xof_amount_is_rejected(db_session):
+    """Mission 2 - Precision financiere : aucun montant XOF fractionnaire."""
+    with pytest.raises(ValidationError):
+        draft(amount=100.5)
+    with pytest.raises(ValidationError):
+        draft(amount="100.5")
+    result = validate_operations([])
+    assert result.ok is False
+
+
 def test_invalid_amounts_are_rejected_at_schema_and_database_levels(db_session):
     with pytest.raises(ValidationError):
         draft(amount=0)

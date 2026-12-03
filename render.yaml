@@ -77,7 +77,7 @@ services:
       - key: FRONTEND_APP_URL
         value: https://bizsense-ai.pages.dev
       - key: EMAIL_PROVIDER
-        value: smtp
+        value: resend
       # OTP : secret dédié obligatoire, distinct de AUTH_SECRET_KEY.
       - key: OTP_HASH_SECRET
         generateValue: true
@@ -96,6 +96,12 @@ services:
         sync: false
       - key: SMTP_FROM
         sync: false
+      - key: SMTP_STARTTLS
+        value: "true"
+      - key: SMTP_SSL
+        value: "false"
+      - key: SMTP_TIMEOUT_SECONDS
+        value: "10"
       - key: WHATSAPP_PROVIDER
         value: cloud
       - key: WHATSAPP_VERIFY_TOKEN

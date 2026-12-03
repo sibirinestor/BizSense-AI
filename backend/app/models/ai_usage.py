@@ -211,4 +211,109 @@ class AIPrice(Base):
     )
 
 
-__all__ = ["AIUsageRecord", "AIQuota", "AIPrice"]
+class AIBudget(Base):
+    """Budget financier mensuel complémentaire aux quotas d'appels.
+
+    Les montants sont conservés dans la devise configurée par l'administrateur.
+    Aucune conversion implicite n'est effectuée : un budget n'est appliqué qu'aux
+    coûts exprimés dans la même devise. ``limit_amount = None`` signifie aucun
+    budget (contrôle désactivé pour ce périmètre).
+    """
+
+    __tablename__ = "ai_budgets"
+    __table_args__ = (
+        UniqueConstraint(
+            "scope_type",
+            "merchant_id",
+            "feature",
+            "period_start",
+            name="uq_ai_budgets_scope_period",
+        ),
+    )
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=uuid_str)
+    scope_type: Mapped[str] = mapped_column(String(16), nullable=False, default="global")
+    merchant_id: Mapped[str | None] = mapped_column(String(36), nullable=True)
+    feature: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    period_start: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, default=quota_period_now_start
+    )
+    period_end: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, default=quota_period_now_end
+    )
+    period_timezone: Mapped[str] = mapped_column(
+        String(64), nullable=False, default=quota_period_default_timezone
+    )
+    currency: Mapped[str] = mapped_column(String(8), nullable=False, default="USD")
+    limit_amount: Mapped[Decimal | None] = mapped_column(Numeric(20, 8), nullable=True)
+    consumed_amount: Mapped[Decimal] = mapped_column(
+        Numeric(20, 8), nullable=False, default=Decimal("0")
+    )
+    reserved_amount: Mapped[Decimal] = mapped_column(
+        Numeric(20, 8), nullable=False, default=Decimal("0")
+    )
+    warning_threshold_percent: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=70
+    )
+    critical_threshold_percent: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=90
+    )
+    block_on_exceed: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, default=utcnow
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, default=utcnow, onupdate=utcnow
+    )
+
+
+class AIBudgetReservation(Base):
+    """Réservation idempotente d'un budget IA.
+
+    Une ligne est créée lors de ``reserve_budget`` et transitionne une seule
+    fois vers ``regularized``, ``released`` ou ``expired``. Les transitions
+    sont atomiques (``UPDATE ... WHERE status='reserved'``) afin qu'une même
+    réservation ne puisse jamais être réglée deux fois, même en concurrence.
+    """
+
+    __tablename__ = "ai_budget_reservations"
+    __table_args__ = (
+        Index("ix_ai_budget_reservations_budget_status", "budget_id", "status"),
+        Index("ix_ai_budget_reservations_created", "created_at"),
+    )
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=uuid_str)
+    budget_id: Mapped[str | None] = mapped_column(String(36), nullable=True)
+    scope_type: Mapped[str] = mapped_column(String(16), nullable=False, default="global")
+    merchant_id: Mapped[str | None] = mapped_column(String(36), nullable=True)
+    feature: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    period_start: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    period_end: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    amount_reserved: Mapped[Decimal] = mapped_column(
+        Numeric(20, 8), nullable=False, default=Decimal("0")
+    )
+    currency: Mapped[str] = mapped_column(String(8), nullable=False, default="USD")
+    status: Mapped[str] = mapped_column(String(16), nullable=False, default="reserved")
+    consumed_amount: Mapped[Decimal | None] = mapped_column(Numeric(20, 8), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, default=utcnow
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, default=utcnow, onupdate=utcnow
+    )
+    regularized_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    released_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    expired_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+
+
+__all__ = ["AIUsageRecord", "AIQuota", "AIPrice", "AIBudget", "AIBudgetReservation"]

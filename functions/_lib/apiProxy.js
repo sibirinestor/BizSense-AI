@@ -10,9 +10,9 @@
  * Ce fichier commence par `_` : Cloudflare Pages ne l'expose pas comme route.
  */
 
-// Valeur de repli si `API_ORIGIN` n'est pas défini dans le projet Pages. Elle
-// évite qu'un oubli de configuration casse silencieusement le site publié.
-const FALLBACK_API_ORIGIN = 'https://bizsense-backend.onrender.com'
+// `API_ORIGIN` est obligatoire : jamais de repli vers un backend de production.
+// Un environnement preview/staging ne doit pas pouvoir atteindre la prod par oubli.
+const FALLBACK_API_ORIGIN = ''
 
 // En-têtes propres à Cloudflare, retirés pour que le backend ne voie que ce que
 // ce proxy décide de transmettre.
@@ -32,7 +32,11 @@ const STRIPPED_HEADERS = [
 const IP_PATTERN = /^[0-9a-fA-F:.]{3,45}$/
 
 export function resolveApiOrigin(env) {
-  return String(env?.API_ORIGIN || FALLBACK_API_ORIGIN).replace(/\/+$/, '')
+  const origin = String(env?.API_ORIGIN || FALLBACK_API_ORIGIN || '').trim().replace(/\/+$/, '')
+  if (!origin) {
+    throw new Error('API_ORIGIN is required for the API proxy')
+  }
+  return origin
 }
 
 export async function forwardToApi(context, { pathname, search = '' } = {}) {

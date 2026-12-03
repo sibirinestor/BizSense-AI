@@ -61,7 +61,7 @@ base ; renvoie 200 même si WhatsApp ou l'IA ne sont pas configurés).
 - la même image Docker (`backend/Dockerfile`) et le même `DATABASE_URL` ;
 - les mêmes migrations Alembic, appliquées dans le même ordre ;
 - la même validation stricte au démarrage (`APP_ENV=production`) ;
-- le même frontend statique, construit avec `VITE_API_URL` ;
+- le même frontend statique, construit avec `VITE_API_URL` / `VITE_API_BASE_URL` ;
 - les mêmes procédures de sauvegarde, restauration et rollback.
 
 Les adaptations se limitent à : terminaison TLS, injection des secrets, sauvegardes,
@@ -108,11 +108,11 @@ session peuvent être limitées : testez les parcours complets, pas seulement `/
 | Élément | Fichier | Effet |
 | --- | --- | --- |
 | Blueprint Render | `render.yaml` | Ignoré hors Render ; à remplacer par votre automatisation. |
-| Origine Render autorisée en CORS | `backend/app/main.py` (`PRODUCTION_WEB_ORIGINS`) | `https://bizsense-web.onrender.com` reste autorisée même si `CORS_ORIGINS` l'omet. Sans effet de sécurité hors Render. |
-| Repli d'API sur Render | `src/lib/apiClient.js` | Si la page est servie depuis `*.onrender.com` **sans** `VITE_API_URL`, l'API appelée est `https://bizsense-backend.onrender.com`. Ailleurs, le repli est `http://127.0.0.1:8000` : définissez toujours `VITE_API_URL` au build. |
+| Origine Render autorisée en CORS | `backend/app/main.py` `_cors_allowed_origins()` | **Faux dans le code actuel** : CORS est strictement `CORS_ORIGINS`, aucune origine Render ajoutée automatiquement. `PRODUCTION_WEB_ORIGINS` n'existe pas. |
+| Repli d'API sur Render | `src/lib/apiClient.js` | Si la page est servie depuis `*.onrender.com` **sans** `VITE_API_URL` / `VITE_API_BASE_URL`, l'API appelée est `https://bizsense-backend.onrender.com`. Ailleurs, le repli est `http://127.0.0.1:8000` : définissez toujours `VITE_API_URL` / `VITE_API_BASE_URL` au build. |
 
 Aucun de ces points ne bloque un autre hébergeur, mais aucun ne doit être oublié lors d'une
-migration : un frontend déployé sans `VITE_API_URL` appellerait la mauvaise API.
+migration : un frontend déployé sans `VITE_API_URL` / `VITE_API_BASE_URL` appellerait la mauvaise API.
 
 ## Découpage des responsabilités
 

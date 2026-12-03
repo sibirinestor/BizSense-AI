@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from datetime import datetime, timezone
 
-from sqlalchemy import DateTime, Integer, String
+from sqlalchemy import CheckConstraint, DateTime, Integer, String
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.db.session import Base
@@ -12,6 +12,9 @@ from app.db.session import Base
 
 class RateLimitCounter(Base):
     __tablename__ = "rate_limit_counters"
+    __table_args__ = (
+        CheckConstraint("count >= 0", name="ck_rate_limit_counters_count_nonneg"),
+    )
 
     key: Mapped[str] = mapped_column(String(255), primary_key=True)
     count: Mapped[int] = mapped_column(Integer, nullable=False, default=0)

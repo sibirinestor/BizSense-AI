@@ -23,6 +23,7 @@ from app.models.merchant import FinancialAccount
 from app.schemas.transaction import PendingConfirmationPayload, TransactionOperationDraft
 from app.services.db_locking import lock_instance
 from app.services.financial_rules import evaluate_operation, validate_operations
+from app.services.french_numbers import first_amount as first_french_amount
 
 
 def utcnow() -> datetime:
@@ -598,6 +599,20 @@ def apply_correction(db: Session, *, pending: PendingConfirmation, text: str, no
         if amount:
             op.amount = amount
             changed = True
+    else:
+        # « En fait, c'était 20 000 FCFA » : un montant numérique dicté dans
+        # une phrase naturelle reste une correction de montant valide.
+        amount = _parse_amount(normalized)
+        if amount:
+            op.amount = amount
+            changed = True
+        else:
+            # « Non, je voulais dire vingt mille » : un montant dicté en lettres
+            # reste une correction de montant valide.
+            amount = first_french_amount(normalized)
+            if amount:
+                op.amount = amount
+                changed = True
 
     cat_match = re.search(r"(?:cat[eé]gorie|categorie)\s*[:=]?\s*([a-zà-ÿ0-9 _\-]{2,60})", normalized)
     if cat_match:

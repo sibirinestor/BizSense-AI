@@ -7,6 +7,7 @@ credentials/template ; mode mock local uniquement.
 
 from __future__ import annotations
 
+import asyncio
 import logging
 from dataclasses import dataclass
 
@@ -227,10 +228,12 @@ async def send_otp_email(
         from app.services.email_service import EmailDeliveryError, send_email
 
         try:
-            send_email(
+            await asyncio.to_thread(
+                send_email,
                 to=to,
                 subject=OTP_SUBJECT,
                 text_body=build_otp_email_text(code, ttl_seconds),
+                html_body=build_otp_email_html(code, ttl_seconds),
                 settings=cfg,
             )
         except EmailDeliveryError as exc:

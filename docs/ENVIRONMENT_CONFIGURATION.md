@@ -116,7 +116,7 @@ vides**. Ne jamais définir les deux avec des valeurs différentes.
 | `RODIUM_FAST_REASONING_EFFORT` | RodiumAI | Non | Tous | Effort de raisonnement (`low` ou vide) | `low` |
 | `RODIUM_STT_MODEL` | RodiumAI | Non | Tous | Modèle de transcription | `google/gemini-3.5-transcribe` |
 | `AI_GATEWAY_ALLOWED_MODELS` | AI Gateway | Oui pour tout appel IA | Tous | Paires `provider_access:model` séparées par des virgules ; vide = tout refusé | `rodium:google/gemini-3.8-flash` |
-| `AI_GATEWAY_MAX_INPUT_CHARS` | AI Gateway | Non | Tous | Borne d'entrée ; `0` = aucune | `0` |
+| `AI_GATEWAY_MAX_INPUT_CHARS` | AI Gateway | Non | Tous | Borne d'entrée ; `0` = aucune (historique) | `12000` |
 | `AI_QUOTA_TIMEZONE` | AI Gateway | Non | Tous | Fuseau du mois de quota | `UTC` |
 | `TRANSCRIPTION_TIMEOUT_SECONDS` | AI Gateway | Non | Tous | Délai STT | `60` |
 | `TRANSCRIPTION_MODEL` | OpenAI STT | Non | Tous | Modèle si transcription OpenAI | `gpt-4o-mini-transcribe` |

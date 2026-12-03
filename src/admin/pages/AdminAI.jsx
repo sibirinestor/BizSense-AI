@@ -52,14 +52,22 @@ export default function AdminAI() {
     (signal) => api.aiQuotas({ days }, { signal }),
     { deps: [days] },
   )
+  const budgetResource = useAdminResource(
+    (signal) => api.aiBudgets({ signal }),
+    { deps: [] },
+  )
   const [quotaForm, setQuotaForm] = useState({ merchantId: '', feature: GLOBAL_FEATURE, limit: '' })
   const [quotaBusy, setQuotaBusy] = useState(false)
   const [quotaError, setQuotaError] = useState(null)
+  const [budgetBusy, setBudgetBusy] = useState(false)
+  const [budgetError, setBudgetError] = useState(null)
+  const [budgetForm, setBudgetForm] = useState({ scopeType: 'global', merchantId: '', feature: '', limit: '', currency: 'USD', warning: '70', critical: '90', block: true })
 
   const data = resource.data
   const usage = usageResource.data
   const quotaData = quotaResource.data
   const quotas = quotaData?.quotas || []
+  const budgets = budgetResource.data?.budgets || []
   const quotaAlerts = quotaData?.alerts || []
   const timeouts = quotaData?.timeouts || {}
   const period = quotas[0] || null
@@ -96,6 +104,30 @@ export default function AdminAI() {
       setQuotaError(operationsErrorMessage(error, 'Le plafond n’a pas pu être enregistré.'))
     } finally {
       setQuotaBusy(false)
+    }
+  }
+
+  async function saveBudget(event) {
+    event.preventDefault()
+    setBudgetBusy(true)
+    setBudgetError(null)
+    try {
+      const rawLimit = String(budgetForm.limit || '').trim()
+      await api.updateAiBudget({
+        scope_type: budgetForm.scopeType,
+        merchant_id: budgetForm.merchantId.trim() || null,
+        feature: budgetForm.feature.trim() || null,
+        limit_amount: rawLimit === '' ? null : Number(rawLimit),
+        currency: budgetForm.currency.trim() || 'USD',
+        warning_threshold_percent: Number(budgetForm.warning || 70),
+        critical_threshold_percent: Number(budgetForm.critical || 90),
+        block_on_exceed: Boolean(budgetForm.block),
+      })
+      budgetResource.reload()
+    } catch (error) {
+      setBudgetError(operationsErrorMessage(error, 'Le budget n’a pas pu être enregistré.'))
+    } finally {
+      setBudgetBusy(false)
     }
   }
 
@@ -292,6 +324,84 @@ export default function AdminAI() {
                   Enregistrer le plafond
                 </button>
                 {quotaError ? <p className="admin-field__error" role="alert">{quotaError}</p> : null}
+              </form>
+            ) : null}
+          </section>
+
+          <section className="admin-card" aria-label="Budgets IA">
+            <header className="admin-card__head"><h2>Budgets financiers IA</h2></header>
+            {budgets.length > 0 ? (
+              <ul className="admin-breakdown">
+                {budgets.map((budget) => (
+                  <li key={budget.id} className="admin-breakdown__row">
+                    <div className="admin-breakdown__head">
+                      <span className="admin-breakdown__label">
+                        {budget.scope_type}{budget.merchant_id ? ` · ${budget.merchant_id}` : ''}{budget.feature ? ` · ${budget.feature}` : ''}
+                      </span>
+                      <span className="admin-breakdown__value">
+                        {budget.limit_amount === null ? 'Illimité' : `${budget.consumed_amount} / ${budget.limit_amount} ${budget.currency}`} · {budget.status} · {budget.percent === null ? '—' : `${Math.round(budget.percent)} %`}
+                      </span>
+                    </div>
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              <p className="admin-empty">Aucun budget configuré sur la période.</p>
+            )}
+            {budgetResource.status === 'error' ? (
+              <p className="admin-hint">Budgets indisponibles : {operationsErrorMessage(budgetResource.error, 'Les budgets IA n’ont pas pu être chargés.')}</p>
+            ) : null}
+
+            {canWriteQuota ? (
+              <form className="admin-filters" onSubmit={saveBudget}>
+                <label className="admin-field">
+                  <span className="admin-field__label">Périmètre</span>
+                  <select
+                    className="admin-input admin-select"
+                    value={budgetForm.scopeType}
+                    onChange={(event) => setBudgetForm((current) => ({ ...current, scopeType: event.target.value }))}
+                  >
+                    <option value="global">Global</option>
+                    <option value="merchant">Commerce</option>
+                    <option value="feature">Fonctionnalité</option>
+                  </select>
+                </label>
+                {budgetForm.scopeType === 'merchant' ? (
+                  <label className="admin-field">
+                    <span className="admin-field__label">Commerce</span>
+                    <input className="admin-input" value={budgetForm.merchantId} onChange={(event) => setBudgetForm((current) => ({ ...current, merchantId: event.target.value }))} />
+                  </label>
+                ) : null}
+                {budgetForm.scopeType === 'feature' ? (
+                  <label className="admin-field">
+                    <span className="admin-field__label">Fonctionnalité</span>
+                    <input className="admin-input" value={budgetForm.feature} onChange={(event) => setBudgetForm((current) => ({ ...current, feature: event.target.value }))} />
+                  </label>
+                ) : null}
+                <label className="admin-field">
+                  <span className="admin-field__label">Plafond (vide = aucun)</span>
+                  <input className="admin-input" type="number" min="0" step="0.01" value={budgetForm.limit} onChange={(event) => setBudgetForm((current) => ({ ...current, limit: event.target.value }))} />
+                </label>
+                <label className="admin-field">
+                  <span className="admin-field__label">Devise</span>
+                  <input className="admin-input" value={budgetForm.currency} onChange={(event) => setBudgetForm((current) => ({ ...current, currency: event.target.value }))} />
+                </label>
+                <label className="admin-field">
+                  <span className="admin-field__label">Seuil alerte %</span>
+                  <input className="admin-input" type="number" min="1" max="100" value={budgetForm.warning} onChange={(event) => setBudgetForm((current) => ({ ...current, warning: event.target.value }))} />
+                </label>
+                <label className="admin-field">
+                  <span className="admin-field__label">Seuil critique %</span>
+                  <input className="admin-input" type="number" min="1" max="100" value={budgetForm.critical} onChange={(event) => setBudgetForm((current) => ({ ...current, critical: event.target.value }))} />
+                </label>
+                <label className="admin-field">
+                  <span className="admin-field__label">Bloquer au dépassement</span>
+                  <input type="checkbox" checked={budgetForm.block} onChange={(event) => setBudgetForm((current) => ({ ...current, block: event.target.checked }))} />
+                </label>
+                <button type="submit" className="admin-btn admin-btn--primary" disabled={budgetBusy}>
+                  Enregistrer le budget
+                </button>
+                {budgetError ? <p className="admin-field__error" role="alert">{budgetError}</p> : null}
               </form>
             ) : null}
           </section>

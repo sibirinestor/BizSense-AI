@@ -716,6 +716,9 @@ def test_gateway_uses_the_bound_db_for_quota_and_usage(monkeypatch):
     monkeypatch.setattr(
         gateway, "estimate_cost", lambda db, **kwargs: (None, None)
     )
+    monkeypatch.setattr(gateway._ai_budgets, "reserve_budget", lambda *a, **k: None)
+    monkeypatch.setattr(gateway._ai_budgets, "regularize_budget", lambda *a, **k: None)
+    monkeypatch.setattr(gateway._ai_budgets, "release_budget", lambda *a, **k: None)
     try:
         transport, _ = _transport(lambda request: _completion(with_usage=True))
         asyncio.run(gateway.execute_http_call(transport=transport, **_call()))
@@ -824,3 +827,227 @@ def test_all_four_providers_go_through_the_gateway(monkeypatch, usage_sink):
 
     assert len(seen) == 4
     assert len(usage_sink.reserved) == 8
+
+
+# --- Limite textuelle de 12 000 caractères (mission coûts/entrées) ----------
+
+def test_input_limit_accepts_exactly_twelve_thousand_chars(monkeypatch):
+    monkeypatch.setattr(
+        gateway, "get_settings", lambda: _settings(ai_gateway_max_input_chars=12000)
+    )
+    transport, calls = _transport(lambda request: httpx.Response(200, json={"ok": True}))
+
+    asyncio.run(
+        gateway.execute_http_call(
+            transport=transport,
+            **_call(json_payload={"messages": [{"role": "user", "content": "x" * 12000}]}),
+        )
+    )
+
+    assert len(calls) == 1
+
+
+def test_input_limit_accepts_twelve_thousand_with_binary_audio(monkeypatch):
+    monkeypatch.setattr(
+        gateway, "get_settings", lambda: _settings(ai_gateway_max_input_chars=12000)
+    )
+    transport, calls = _transport(lambda request: httpx.Response(200, json={"ok": True}))
+
+    asyncio.run(
+        gateway.execute_http_call(
+            transport=transport,
+            **_call(
+                json_payload={"messages": [{"role": "user", "content": "x" * 12000}]},
+                files={"file": ("audio.ogg", b"\x00" * 1_000_000, "audio/ogg")},
+            ),
+        )
+    )
+
+    assert len(calls) == 1
+
+
+def test_input_limit_rejects_twelve_thousand_and_one_chars(monkeypatch, usage_sink):
+    monkeypatch.setattr(
+        gateway, "get_settings", lambda: _settings(ai_gateway_max_input_chars=12000)
+    )
+    transport, calls = _transport(lambda request: httpx.Response(200, json={"ok": True}))
+    monkeypatch.setattr(
+        gateway, "reserve_quota", lambda db, **kw: pytest.fail("quota reserved before refusal")
+    )
+    monkeypatch.setattr(
+        gateway, "record_usage", lambda db, **kw: pytest.fail("usage recorded after refusal")
+    )
+
+    with pytest.raises(AIRequestRejected) as exc:
+        asyncio.run(
+            gateway.execute_http_call(
+                transport=transport,
+                **_call(json_payload={"messages": [{"role": "user", "content": "x" * 12001}]}),
+            )
+        )
+
+    assert calls == []
+    assert usage_sink.records == []
+    assert usage_sink.reserved == []
+    assert getattr(exc.value, "limit", None) == 12000
+    assert getattr(exc.value, "actual", None) == 12001
+
+
+def test_input_limit_custom_value_is_respected(monkeypatch):
+    monkeypatch.setattr(
+        gateway, "get_settings", lambda: _settings(ai_gateway_max_input_chars=5)
+    )
+    transport, calls = _transport(lambda request: httpx.Response(200, json={"ok": True}))
+
+    asyncio.run(
+        gateway.execute_http_call(
+            transport=transport,
+            **_call(json_payload={"messages": [{"role": "user", "content": "abcde"}]}),
+        )
+    )
+    assert len(calls) == 1
+
+    transport2, calls2 = _transport(lambda request: httpx.Response(200, json={"ok": True}))
+    monkeypatch.setattr(
+        gateway, "reserve_quota", lambda db, **kw: pytest.fail("quota reserved before refusal")
+    )
+    with pytest.raises(AIRequestRejected):
+        asyncio.run(
+            gateway.execute_http_call(
+                transport=transport2,
+                **_call(json_payload={"messages": [{"role": "user", "content": "abcdef"}]}),
+            )
+        )
+    assert calls2 == []
+
+
+def test_input_limit_default_is_twelve_thousand():
+    from app.core.config import Settings
+
+    assert Settings.model_fields["ai_gateway_max_input_chars"].default == 12000
+
+
+def test_input_limit_zero_keeps_legacy_unlimited(monkeypatch):
+    monkeypatch.setattr(
+        gateway, "get_settings", lambda: _settings(ai_gateway_max_input_chars=0)
+    )
+    transport, calls = _transport(lambda request: httpx.Response(200, json={"ok": True}))
+
+    asyncio.run(
+        gateway.execute_http_call(
+            transport=transport,
+            **_call(json_payload={"messages": [{"role": "user", "content": "x" * 50000}]}),
+        )
+    )
+
+    assert len(calls) == 1
+
+
+def test_input_limit_rejects_before_quota_and_network(monkeypatch, usage_sink):
+    monkeypatch.setattr(
+        gateway, "get_settings", lambda: _settings(ai_gateway_max_input_chars=12)
+    )
+    transport, calls = _transport(lambda request: httpx.Response(200, json={"ok": True}))
+    monkeypatch.setattr(
+        gateway, "reserve_quota", lambda db, **kw: pytest.fail("quota reserved before refusal")
+    )
+    monkeypatch.setattr(
+        gateway, "record_usage", lambda db, **kw: pytest.fail("usage recorded after refusal")
+    )
+
+    with pytest.raises(AIRequestRejected):
+        asyncio.run(
+            gateway.execute_http_call(
+                transport=transport,
+                **_call(json_payload={"messages": [{"role": "user", "content": "x" * 13}]}),
+            )
+        )
+
+    assert calls == []
+    assert usage_sink.records == []
+    assert usage_sink.reserved == []
+
+
+def test_input_limit_indirect_sale_extraction(monkeypatch):
+    monkeypatch.setattr(
+        gateway, "get_settings", lambda: _settings(ai_gateway_max_input_chars=12)
+    )
+    monkeypatch.setattr(registry, "get_settings", lambda: _settings(ai_gateway_max_input_chars=12))
+
+    transport, calls = _transport(lambda request: httpx.Response(200, json={"ok": True}))
+    provider = OpenAISaleExtractionProvider(
+        api_key="k",
+        api_url="https://provider.test/v1/chat/completions",
+        model="google/gemini-3.8-flash",
+        timeout_seconds=3.0,
+        max_output_tokens=100,
+        transport=transport,
+        provider="rodium",
+    )
+
+    with pytest.raises(SaleExtractionUnavailable):
+        asyncio.run(provider.extract_sale("x" * 13))
+
+    assert calls == []
+
+
+def test_input_limit_indirect_financial_analysis(monkeypatch):
+    monkeypatch.setattr(
+        gateway, "get_settings", lambda: _settings(ai_gateway_max_input_chars=12)
+    )
+    monkeypatch.setattr(registry, "get_settings", lambda: _settings(ai_gateway_max_input_chars=12))
+
+    transport, calls = _transport(lambda request: httpx.Response(200, json={"ok": True}))
+    provider = RodiumFinancialAnalysisProvider(
+        api_key="k",
+        api_url="https://provider.test/v1",
+        model="google/gemini-3.8-flash",
+        timeout_seconds=3.0,
+        max_output_tokens=100,
+        transport=transport,
+    )
+
+    # Force an oversized textual snapshot without changing business behaviour.
+    import app.services.providers.rodium_financial_provider as provider_module
+
+    original = provider_module.minimize_snapshot_for_provider
+    monkeypatch.setattr(
+        provider_module, "minimize_snapshot_for_provider", lambda snapshot: {"text": "x" * 13}
+    )
+    try:
+        with pytest.raises((FinancialAnalysisUnavailable, AIRequestRejected)):
+            asyncio.run(provider.analyze(_snapshot()))
+    finally:
+        monkeypatch.setattr(provider_module, "minimize_snapshot_for_provider", original)
+
+    assert calls == []
+
+
+def test_input_limit_indirect_message_rewriter(monkeypatch):
+    monkeypatch.setattr(
+        gateway, "get_settings", lambda: _settings(ai_gateway_max_input_chars=12)
+    )
+    monkeypatch.setattr(registry, "get_settings", lambda: _settings(ai_gateway_max_input_chars=12))
+
+    seen = []
+
+    def _refuse(request):
+        seen.append(request)
+        return httpx.Response(200, json={"choices": [{"message": {"content": '{"rewritten":"ok"}'}}]})
+
+    transport = httpx.MockTransport(_refuse)
+    rewriter = RodiumMessageRewriter(
+        api_key="k",
+        api_url="https://provider.test/v1",
+        model="google/gemini-3.8-flash",
+        timeout_seconds=3.0,
+        max_output_tokens=100,
+        transport=transport,
+    )
+
+    result = asyncio.run(rewriter.rewrite("x" * 13))
+
+    # The rewriter has its own 1000-char guard, but the gateway bound must also
+    # reject oversized payloads without a network call.
+    assert result is None
+    assert seen == []

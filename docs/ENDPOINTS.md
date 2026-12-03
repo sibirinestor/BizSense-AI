@@ -174,8 +174,11 @@ transaction et ne recalcule pas les soldes.
 | `POST` | `/api/simulate/whatsapp` | Message texte entrant simulé, authentifié (`from_number`, `text`). |
 | `GET` | `/api/conversations` | Conversations du commerce (`limit`, `offset`). |
 | `GET` | `/api/conversations/{id}` | Messages d'une conversation (`messages_limit`, 1 à 500, défaut 200). |
-| `GET` | `/api/pending-confirmations` | Confirmations en attente. |
+| `POST` | `/api/assistant/voice/turn` | Tour vocal authentifié : audio multipart + `Idempotency-Key`, renvoie transcription, réponse et confirmation éventuelle. |
+| `GET` | `/api/pending-confirmations` | Confirmations en attente (`status`, `business_id`, `conversation_id`). |
 | `GET` | `/api/pending-confirmations/{id}` | Détail d'une confirmation. |
+| `POST` | `/api/pending-confirmations/{id}/confirm` | Confirme l'aperçu (`finance:write`), enregistre l'opération via le service de confirmation. |
+| `POST` | `/api/pending-confirmations/{id}/cancel` | Annule l'aperçu sans aucune écriture financière. |
 | `GET` | `/api/whatsapp/status` | État du canal, sans secret. |
 | `POST` | `/api/whatsapp/link-code` | Code temporaire à usage unique pour lier un numéro. |
 | `DELETE` | `/api/whatsapp/link` | Délie le numéro WhatsApp. |

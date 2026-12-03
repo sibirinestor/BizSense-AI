@@ -1,7 +1,7 @@
 # Security & Access — BizSense AI
 
-**Date :** 2026-11-23  
-**Statut :** Référence sécurité/accès pour MVP.  
+**Date :** 2026-11-23
+**Statut :** Référence sécurité/accès pour MVP.
 **Objectif :** formaliser RBAC, isolation, audit, accès support et contrôles de sécurité avant extension Admin/Support.
 
 ## 1. Principes
@@ -15,6 +15,8 @@
 
 ## 2. Rôles
 
+Les libellés conceptuels historiques sont `MERCHANT_OWNER`, `SUPER_ADMIN`, etc. ; les valeurs enum backend actuelles sont `merchant_owner`, `super_admin`, `admin`, `support`. `scripts.create_super_admin` crée `UserRole.SUPER_ADMIN`.
+
 | Rôle | Portée | Description |
 |---|---|---|
 | `SUPER_ADMIN` | Plateforme | Contrôle global, gestion admins/rôles, paramètres sensibles, audit |
@@ -23,7 +25,7 @@
 | `MERCHANT_OWNER` | Commerce | Propriétaire du commerce, accès complet aux données de son commerce |
 | `MERCHANT_MEMBER` (futur) | Commerce | Accès limité selon permissions accordées par owner/admin autorisé |
 
-> État actuel dépôt (2026-11-24) : RBAC serveur implémenté dans `app/core/rbac.py` et appliqué par `require_permission`. Les rôles réels sont `MERCHANT_OWNER`, `ADMIN`, `SUPPORT`. `SUPER_ADMIN` et `MERCHANT_MEMBER` restent des cibles non implémentées. L'isolation par commerce et l'audit sont testés.
+> **État réel du dépôt (Mission 1).** RBAC serveur implémenté dans `app/core/rbac.py`, appliqué par `require_permission` (marchand, `get_current_verified_user`) et `require_admin_permission` (admin, `get_current_admin_user`). **Rôles réels** (`UserRole`, enum valeurs minuscules) : `merchant_owner`, `admin`, `support`, `super_admin`. `MERCHANT_MEMBER` reste futur, non implémenté. `super_admin` **est implémenté**, n'a aucune permission marchande par défaut, et reçoit l'ensemble `ADMIN_PERMISSIONS`. `merchant_owner` a `FINANCE_READ`, `FINANCE_WRITE`, `RECONCILIATION_*`, `AUDIT_READ`, `AI_READ`. Permissions admin `ADMIN_*`, avec `NON_DELEGABLE_PERMISSIONS` : `ADMIN_ROLE_MANAGE`, `ADMIN_SETTINGS_WRITE`, `ADMIN_PII_PHONE_READ`, `ADMIN_CONVERSATION_READ`. `ADMIN_SETTINGS_WRITE` requis pour quotas IA (`PATCH /api/admin/ai-quotas`) et tarifs (`PUT /api/admin/ai-prices`). **Implémenté dans le code ; testé automatiquement (`test_admin_*`, `test_m4_security`, `test_phase16`) ; configuration production non vérifiée.** L'ancien texte disant `SUPER_ADMIN` non implémenté est obsolète.
 
 ## 3. Matrice de permissions (cible)
 
@@ -57,17 +59,22 @@ Toute cellule “Oui (contrôlé/audité)” nécessite justification, enregistr
 
 ## 5. Authentification et sessions
 
-### 5.1 État actuel
-- JWT Bearer HS256, secret `AUTH_SECRET_KEY`, expiration configurable.
-- Mots de passe bcrypt.
-- Token frontend stocké en `localStorage` (constaté dans `apiClient.js` et indiqué en UI Settings).
+### 5.1 Etat reel du code
+- **JWT** HS256 (`AUTH_ALGORITHM=HS256`, fallback `JWT_ALGORITHM` constant), `AUTH_SECRET_KEY`, `sub`, `iat`, `exp`, `type`, `ver`, `jti`, empreinte `pwd`. Mots de passe bcrypt. `ACCESS_TOKEN_EXPIRE_MINUTES`, `ADMIN_ACCESS_TOKEN_EXPIRE_MINUTES`, restricted MFA tokens. Révocation `auth_token_version`, `admin_token_version`, `pwd`. `/api/auth/logout`, reset invalide sessions.
+- **Sessions** : `app/core/session_cookies.py`. Navigateur marchand + admin : cookie `HttpOnly`, `Secure` hors environnements locaux, `SameSite=lax`, `path=/`, `bizsense_session` / `bizsense_admin_session`, presence cookies, **CSRF double-soumission** cookie + `X-CSRF-Token`, safe methods exemptées, `X-BizSense-Session-Mode=cookie`. **Bearer reste pour clients API non navigateur.** `src/lib/api.js` : navigateur token store `null`, session cookie `HttpOnly`, CSRF ; `createTokenStore`/`localStorage` seulement non-navigateur. La doc historique `localStorage` est obsolète. **Non vérifié en production.**
+- **MFA** admin : `app/core/mfa.py`, TOTP RFC 6238, `mfa_enabled`, `mfa_secret`, `mfa_pending_secret`, `mfa_recovery_codes_json`, recovery hashes SHA-256 consommés, `/api/admin/auth/mfa/setup|activate|enable|disable`, `/mfa/reset`, `ADMIN_MFA_REQUIRED_IN_PRODUCTION`, `ADMIN_MFA_ENROLLMENT_TTL_MINUTES`, `ADMIN_MFA_ACTIVATION_TTL_MINUTES`. `admin_mfa_enrollment`/`admin_mfa_activation` ne valent pas session admin. Production MFA non vérifiée.
+- **Multi-tenant** : `authorization_service`, `business_id` serveur, `current_user`, `has_proven_phone`, 404/403 sans fuite, scope admin, `ADMIN_PII_PHONE_READ` + motif, audit.
+- **Secrets** : `.env`, `.env.example` placeholders, `sync:false`, `AUTH_SECRET_KEY`, `PROXY_SHARED_SECRET`, provider keys, SMTP, Meta, `RODIUM_API_KEY`, DB `DATABASE_URL` Neon TLS, no secret frontend/logs/audit, strict `APP_ENV=production`.
+- **Logging/audit** : `core/logging_setup`, `core/observability`, `X-Request-ID`, JSON redaction, no prompts/secrets/PII, `audit_logs`, `record_audit`, append-only `0024`, no update/delete API + DB triggers.
+- **Production** : implémenté dans code; testé auto; configuré `render.yaml`; **validé production non vérifié**.
 
 ### 5.2 Cible MVP
 - Reset mot de passe : token à usage unique, courte durée, invalidation après usage.
-- Vérification email/compte robuste.
-- Rate limiting login/reset/verify.
-- Verrouillage progressif ou délai après échecs répétés.
-- Option cible prod : cookie `httpOnly`, `Secure`, `SameSite` + protection CSRF si cookie-based.
+- Vérification email/compte robuste ; email separate du numéro WhatsApp OTP.
+- Rate limiting login/reset/verify + `SharedRateLimiter`, `rate_limit_counters`, audit.
+- `APP_ENV=production`, CORS strict, `PROXY_SHARED_SECRET`, `X-BizSense-Proxy-Secret`, Cloudflare proxy, Meta HMAC.
+- Verrouillage progressif ou délai après échecs répétés si pas déjà couvert.
+- Cookie `httpOnly`, `Secure`, `SameSite` + CSRF **déjà implémenté navigateur** ; re-test prod.
 - Rotation/invalidation sessions sur changement mot de passe ou action admin sensible.
 
 ## 6. Journal d’audit
@@ -113,10 +120,10 @@ Toute cellule “Oui (contrôlé/audité)” nécessite justification, enregistr
 - [x] Ajouter RBAC modèle + dépendances d’autorisation.
 - [x] Ajouter `audit_logs` + service d’instrumentation.
 - [x] Protéger endpoints sensibles par permissions.
-- [~] Rate limiting auth/webhooks : en mémoire uniquement, non partagé entre instances.
+- [x] Rate limiting auth/webhooks : `SharedRateLimiter` DB (`rate_limit_counters`) + mémoire fallback ; **multi-instance non prouvé en production**.
 - [x] Ajouter reset password / révocation de sessions (jeton à usage unique + empreinte `pwd`).
 - [x] Réponses génériques anti-énumération pour renvoi de vérification et mot de passe oublié.
-- [ ] Masquer aussi l'existence d'un e-mail à l'inscription (`409` actuel).
+- [x] Inscription non-énumérative : identité existante renvoie réponse générique sans changement ; `ACCOUNT_EXISTS_MESSAGE` reste sur changement e-mail/numéro authentifié.
 - [x] Durcir CORS et config prod (validation `APP_ENV=production`).
 - [x] Ajouter tests IDOR, RBAC, audit, auth abuse (isolation multi-tenant couverte).
 - [ ] Documenter runbook incident et rotation secrets.

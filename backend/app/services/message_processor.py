@@ -37,6 +37,7 @@ from app.models.finance import PendingConfirmation, Transaction
 from app.models.merchant import Business, User
 from app.schemas.conversation import SimulatedInboundMessage
 from app.services.admin_pii import mask_phone_value
+from app.services.channel_presentation import adapt_transport_hints, unsupported_audio_message
 from app.schemas.transaction import PendingConfirmationPayload, TransactionCancellation
 from app.services.ai_gateway.context import (
     AIContext,
@@ -524,6 +525,7 @@ def _is_first_contact(db: Session, conversation: Conversation, inbound_message: 
 
 
 async def _reply(db: Session, provider: MessagingProvider, conversation: Conversation, to: str, body: str) -> Message:
+    body = adapt_transport_hints(body, conversation.channel)
     send_result = await provider.send_text(to=to, body=body)
     return persist_outbound_message(
         db,
@@ -549,6 +551,9 @@ async def _reply_interactive(
     footer: str | None = None,
     fallback_text: str | None = None,
 ) -> Message:
+    body = adapt_transport_hints(body, conversation.channel)
+    fallback_text = adapt_transport_hints(fallback_text, conversation.channel) if fallback_text else fallback_text
+    footer = adapt_transport_hints(footer, conversation.channel) if footer else footer
     send_result = await provider.send_interactive(
         to=to,
         body=body,
@@ -872,6 +877,22 @@ async def _handle_awaiting_confirmation(
         result = cancel_pending(db, pending=pending)
         msg = await _reply(db, provider, conversation, wa_id, result.message)
         return [msg], result.new_state
+
+    # Correction naturelle pendant une confirmation : le commerçant peut dire
+    # « en fait, c'était 20 000 » sans passer par le mot « modifier ».
+    _correction_markers = (
+        "en fait",
+        "je voulais dire",
+        "c'était",
+        "c etait",
+        "corrige",
+        "rectifie",
+        "non,",
+        "non ",
+    )
+    _lower = (text or "").strip().lower()
+    if any(marker in _lower for marker in _correction_markers):
+        return await _handle_correction(db, provider, conversation, wa_id, text)
 
     # Une question de consultation reste une question, même si une opération
     # attend une confirmation : on l'annule et on répond aux chiffres, sans
@@ -1331,6 +1352,8 @@ async def _transcribe_audio_message(
 ) -> tuple[str | None, str | None]:
     """Returns (transcribed_text, error_message_for_user)."""
     if transcription_provider is None:
+        if channel and channel.strip().lower() == "web_voice":
+            return None, unsupported_audio_message(channel)
         return None, UNSUPPORTED_AUDIO_MESSAGE
 
     validation_error = _validate_audio_payload(payload)
@@ -1647,6 +1670,7 @@ async def process_inbound_message(
     sale_extraction_provider: SaleExtractionProvider | None = None,
     financial_analysis_provider=None,
     audio_bytes_override: bytes | None = None,
+    conversation: Conversation | None = None,
 ) -> ProcessingResult | PreAccountResult:
     wa_id = payload.from_number.strip()
     link_code = extract_link_code(payload.text or "") if authenticated_user is None else None
@@ -1718,40 +1742,56 @@ async def process_inbound_message(
         from app.models.merchant import Business, WhatsAppIdentity
         from app.services.authorization_service import get_user_business_ids
 
-        identity_stmt = select(WhatsAppIdentity).where(WhatsAppIdentity.wa_id == wa_id)
-        if payload.phone_number_id:
-            identity_stmt = identity_stmt.where(
-                WhatsAppIdentity.phone_number_id == payload.phone_number_id
-            )
-        else:
-            identity_stmt = identity_stmt.order_by(WhatsAppIdentity.created_at.desc())
-        identity = db.execute(identity_stmt).scalars().first()
-        if identity is not None:
-            business = db.get(Business, identity.business_id)
+        if conversation is not None:
+            # Canal web (voix, texte) : la conversation est fournie par
+            # l'appelant authentifié. Aucune identité WhatsApp n'est lue ni
+            # créée. La propriété du commerce est revérifiée ici, même si la
+            # route l'a déjà contrôlée.
+            business = db.get(Business, conversation.business_id)
             if business is None or business.owner_user_id != authenticated_user.id:
-                raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Conversation not found")
-        else:
-            business_ids = get_user_business_ids(db, authenticated_user)
-            if business_ids:
-                business = db.get(Business, business_ids[0])
-            else:
-                business = Business(
-                    owner_user_id=authenticated_user.id,
-                    name=f"Commerce de {authenticated_user.display_name}" if authenticated_user.display_name else "Mon commerce",
+                raise HTTPException(
+                    status_code=status.HTTP_404_NOT_FOUND, detail="Conversation not found"
                 )
-                db.add(business)
+            _user, _identity = authenticated_user, None
+        else:
+            identity_stmt = select(WhatsAppIdentity).where(WhatsAppIdentity.wa_id == wa_id)
+            if payload.phone_number_id:
+                identity_stmt = identity_stmt.where(
+                    WhatsAppIdentity.phone_number_id == payload.phone_number_id
+                )
+            else:
+                identity_stmt = identity_stmt.order_by(WhatsAppIdentity.created_at.desc())
+            identity = db.execute(identity_stmt).scalars().first()
+            if identity is not None:
+                business = db.get(Business, identity.business_id)
+                if business is None or business.owner_user_id != authenticated_user.id:
+                    raise HTTPException(
+                        status_code=status.HTTP_404_NOT_FOUND, detail="Conversation not found"
+                    )
+            else:
+                business_ids = get_user_business_ids(db, authenticated_user)
+                if business_ids:
+                    business = db.get(Business, business_ids[0])
+                else:
+                    business = Business(
+                        owner_user_id=authenticated_user.id,
+                        name=f"Commerce de {authenticated_user.display_name}"
+                        if authenticated_user.display_name
+                        else "Mon commerce",
+                    )
+                    db.add(business)
+                    db.flush()
+                identity = WhatsAppIdentity(
+                    user_id=authenticated_user.id,
+                    business_id=business.id,
+                    wa_id=wa_id,
+                    phone_number_id=payload.phone_number_id,
+                    display_phone_number=wa_id,
+                    is_primary=True,
+                )
+                db.add(identity)
                 db.flush()
-            identity = WhatsAppIdentity(
-                user_id=authenticated_user.id,
-                business_id=business.id,
-                wa_id=wa_id,
-                phone_number_id=payload.phone_number_id,
-                display_phone_number=wa_id,
-                is_primary=True,
-            )
-            db.add(identity)
-            db.flush()
-        _user, _identity = authenticated_user, identity
+            _user, _identity = authenticated_user, identity
     elif linked_now is None:
         _user, business, _identity = get_or_create_merchant(
             db,
@@ -1760,9 +1800,10 @@ async def process_inbound_message(
             sender_name=payload.sender_name,
             phone_number_id=payload.phone_number_id,
         )
-    conversation, _created = get_or_create_conversation(
-        db, business=business, channel=channel, channel_user_id=wa_id
-    )
+    if conversation is None:
+        conversation, _created = get_or_create_conversation(
+            db, business=business, channel=channel, channel_user_id=wa_id
+        )
 
     existing = get_message_by_external_id(db, conversation_id=conversation.id, external_message_id=payload.external_message_id)
     if existing is not None and existing.status == MessageStatus.PROCESSED:

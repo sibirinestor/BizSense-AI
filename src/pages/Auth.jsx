@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { Icon, Logo } from '../components/Icon.jsx'
+import VerificationPanel from '../components/VerificationPanel.jsx'
 import { Segmented } from '../components/ui.jsx'
 import { useStore } from '../lib/store.jsx'
 import { accessApi, authApi } from '../lib/api.js'
@@ -433,9 +434,10 @@ export default function Auth() {
     }
   }
 
-  function beginVerification(email, cooldownSeconds = 0) {
+  function beginVerification(email, cooldownSeconds = 0, { canRequestOtp = false } = {}) {
     const next = {
       email,
+      canRequestOtp: Boolean(canRequestOtp),
       cooldownUntil: cooldownSeconds > 0 ? Date.now() + cooldownSeconds * 1000 : 0,
     }
     setPending(next)
@@ -526,10 +528,10 @@ export default function Auth() {
         await startPhoneVerification(err.phone || phone)
       } else if (err?.code === 'verification_required') {
         const email = err.email || form.email.trim()
-        beginVerification(email, 60)
+        beginVerification(email, 60, { canRequestOtp: Boolean(err.canRequestOtp) })
         setInfo(
           err.message ||
-            'Compte créé. Ouvrez le lien de vérification reçu par e-mail, puis connectez-vous.',
+            'Compte créé. Vérifiez votre e-mail via le code OTP ou le lien reçu, puis connectez-vous.',
         )
       } else {
         setError(err.message || 'Connexion impossible. Réessayez.')
@@ -804,6 +806,26 @@ export default function Auth() {
             <p className="auth-error" id="auth-error" role="alert">
               {error}
             </p>
+          )}
+
+          {pending.canRequestOtp && pending.email && (
+            <div style={{ marginBottom: 20, paddingBottom: 16, borderBottom: '1px solid var(--border, #e5e7eb)' }}>
+              <VerificationPanel
+                title="Vérifier par code à 6 chiffres (e-mail)"
+                channels={['email']}
+                email={pending.email}
+                defaultChannel="email"
+                onVerified={async () => {
+                  clearVerification()
+                  try {
+                    await adoptSession()
+                  } catch {
+                    setTab('login')
+                    setInfo('Compte vérifié. Vous pouvez maintenant vous connecter.')
+                  }
+                }}
+              />
+            </div>
           )}
 
           <form

@@ -7,6 +7,7 @@ from sqlalchemy.orm import Session
 from app.models.conversation import Conversation, Message
 from app.models.enums import ConversationState, MessageDirection, MessageStatus, MessageType
 from app.models.merchant import Business, User, WhatsAppIdentity
+from app.core.channels import VOICE_CHANNEL
 from app.core.phone import canonicalize_phone_number, legacy_normalize_phone_number, phone_lookup_candidates
 from app.services.authorization_service import get_user_business_ids
 from app.services.identity_service import (
@@ -23,6 +24,9 @@ from app.services.phone_verification_service import (
 
 # Les identités du simulateur ne doivent jamais recevoir de messages Meta réels.
 SIMULATED_PHONE_NUMBER_ID = "simulated"
+
+# `VOICE_CHANNEL` (canal vocal web) est défini dans app.core.channels et
+# réexporté ici pour les modules qui importent déjà ce service.
 
 
 def utcnow() -> datetime:
@@ -332,6 +336,46 @@ def get_or_create_conversation(
     return conversation, created
 
 
+def get_or_create_voice_conversation(
+    db: Session, *, business_id: str, user_id: str
+) -> Conversation:
+    """Conversation du canal vocal web, une par utilisateur et par commerce.
+
+    ``channel_user_id`` est l'identifiant du compte, pas un numéro de téléphone :
+    on n'utilise donc pas ``normalize_phone_number``, qui supprimerait le UUID.
+    Le contexte (état, confirmations en attente) est ainsi conservé d'un tour
+    vocal à l'autre.
+    """
+    stmt = select(Conversation).where(
+        Conversation.business_id == business_id,
+        Conversation.channel == VOICE_CHANNEL,
+        Conversation.channel_user_id == user_id,
+    )
+    conversation = db.execute(stmt).scalar_one_or_none()
+    if conversation is not None:
+        return conversation
+
+    conversation = Conversation(
+        business_id=business_id,
+        channel=VOICE_CHANNEL,
+        channel_user_id=user_id,
+        state=ConversationState.IDLE,
+    )
+    # Deux premiers tours simultanés peuvent créer la même conversation : la
+    # contrainte d'unicité tranche, puis la conversation existante est relue.
+    savepoint = db.begin_nested()
+    try:
+        db.add(conversation)
+        db.flush()
+        savepoint.commit()
+    except IntegrityError:
+        savepoint.rollback()
+        conversation = db.execute(stmt).scalar_one_or_none()
+        if conversation is None:
+            raise
+    return conversation
+
+
 def get_message_by_external_id(
     db: Session, *, conversation_id: str, external_message_id: str | None
 ) -> Message | None:
@@ -368,9 +412,22 @@ def persist_inbound_message(
         media_mime_type=media_mime_type,
         raw_payload=raw_payload,
     )
-    db.add(message)
-    conversation.last_message_at = utcnow()
-    db.flush()
+    try:
+        with db.begin_nested():
+            db.add(message)
+            conversation.last_message_at = utcnow()
+            db.flush()
+    except IntegrityError:
+        # Course concurrente sur la contrainte unique (conversation_id,
+        # external_message_id) : relire le message gagnant au lieu de lever.
+        if not external_message_id:
+            raise
+        existing = get_message_by_external_id(
+            db, conversation_id=conversation.id, external_message_id=external_message_id
+        )
+        if existing is None:
+            raise
+        return existing
     return message
 
 

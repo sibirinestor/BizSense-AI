@@ -201,7 +201,11 @@ class WhatsAppCloudProvider(MessagingProvider):
         self._transport = transport
 
     def _client(self) -> httpx.AsyncClient:
-        return httpx.AsyncClient(timeout=self.timeout_seconds, transport=self._transport)
+        return httpx.AsyncClient(
+            timeout=self.timeout_seconds,
+            transport=self._transport,
+            follow_redirects=False,
+        )
 
     def _retry_delay(self, attempt: int, response: httpx.Response | None = None) -> float:
         delay = self.retry_backoff_seconds * (2 ** max(0, attempt - 1))
@@ -257,7 +261,7 @@ class WhatsAppCloudProvider(MessagingProvider):
                 json=payload,
                 headers={"Authorization": f"Bearer {self.access_token}"},
             )
-        if response.status_code >= 400:
+        if not 200 <= response.status_code < 300:
             meta_code = _meta_error_code(response)
             raise WhatsAppCloudError(
                 f"WhatsApp send failed ({response.status_code}, "

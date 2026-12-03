@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { Icon, Logo } from './Icon.jsx'
+import { ModeSwitch } from './ModeSwitch.jsx'
 import { Modal, Popover } from './ui.jsx'
 import { useStore } from '../lib/store.jsx'
 import { useRouter, ROUTES } from '../lib/router.jsx'
@@ -116,6 +117,8 @@ export function AppShell({ children, drawerOpen, setDrawerOpen }) {
         </span>
         <Icon name="chevronDown" size={14} className="workspace__chev" />
       </button>
+
+      <ModeSwitch value="classic" className="sidebar__mode" />
 
       <nav className="nav">
         {navItems.map((item) => (
@@ -262,6 +265,10 @@ export function AppShell({ children, drawerOpen, setDrawerOpen }) {
               </button>
               <Popover open={profileOpen} onClose={() => setProfileOpen(false)} width={236}>
                 <div className="pop__label">Compte</div>
+                <button type="button" className="pop__item" onClick={() => go('/assistant')}>
+                  <Icon name="mic" size={15} />
+                  Passer en mode vocal
+                </button>
                 <button type="button" className="pop__item" onClick={() => go('/parametres')}>
                   <Icon name="store" size={15} />
                   Profil de la boutique

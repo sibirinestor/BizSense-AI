@@ -121,7 +121,7 @@ class Settings(BaseSettings):
     ai_gateway_allowed_models: str = ""
     # 0 = aucune borne. Au-delà, une entrée trop volumineuse est refusée avant
     # tout appel réseau (aucun contenu n'est journalisé).
-    ai_gateway_max_input_chars: int = 0
+    ai_gateway_max_input_chars: int = 12000
     # Période calendaire des quotas : début de mois dans ce fuseau, converti en
     # UTC. Le plafond application est la ligne AIQuota(merchant_id="",
     # feature="__all__"), réservée par la passerelle en PLUS du quota
@@ -136,16 +136,38 @@ class Settings(BaseSettings):
     stt_api_key: str = ""
 
     # Transcription vocale (Task 4)
-    transcription_provider: str = "none"  # none | simulated | rodium | openai
+    transcription_provider: str = "none"  # none | simulated | rodium | openai | groq
+    # Secours opt-in, ordonné, séparé par des virgules : rodium | openai | groq.
+    # Vide = aucun fallback (comportement historique). Chaque fournisseur est
+    # essayé au plus une fois, et jamais après une erreur d'audio invalide ou
+    # un quota épuisé.
+    transcription_fallback_providers: str = ""
+    # Texte renvoyé par le fournisseur `simulated` : permet aux tests E2E de
+    # rejouer une phrase métier connue sans appeler de service externe.
+    transcription_simulated_text: str = ""
     transcription_api_key: str = ""
     transcription_api_url: str = "https://api.openai.com/v1/audio/transcriptions"
-    transcription_model: str = "gpt-4o-mini-transcribe"
+    transcription_model: str = "openai/gpt-transcribe"
     transcription_max_bytes: int = 10 * 1024 * 1024  # 10 MB
     transcription_max_duration_seconds: int = 300  # 5 min
     # Délai d'une transcription, lu par la passerelle pour transcribe_audio et
     # passé explicitement aux deux branches du fournisseur de transcription.
     transcription_timeout_seconds: float = 60.0
     transcription_allowed_mime_types: str = "audio/ogg,audio/mpeg,audio/mp4,audio/wav,audio/webm,audio/m4a,audio/x-m4a"
+
+    # Groq STT : fournisseur direct indépendant de Rodium/OpenAI. La clé est
+    # dédiée : aucun repli vers RODIUM_API_KEY ou TRANSCRIPTION_API_KEY.
+    groq_api_key: str = ""
+    groq_api_url: str = "https://api.groq.com/openai/v1"
+    groq_stt_model: str = "whisper-large-v3"
+
+    # Canal vocal web (POST /api/assistant/voice/turn).
+    # Une clé d'idempotence est conservée le temps de couvrir les reprises
+    # clientes (réseau instable) sans accumuler les clés indéfiniment.
+    voice_turn_idempotency_retention_hours: int = 24
+    # Durée pendant laquelle un tour en cours bloque un nouvel essai avec la
+    # même clé. Au-delà, l'issue est considérée inconnue : aucun rejeu aveugle.
+    voice_turn_idempotency_lock_seconds: int = 120
 
     # Auth (Task 2 - dashboard/API access)
     # Vide en développement : une valeur éphémère est générée au démarrage.

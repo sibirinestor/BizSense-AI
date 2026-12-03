@@ -1,4 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react'
+import { defaultEntryPath } from './interfaceMode.js'
 
 const RouterContext = createContext({ path: '/', query: {}, navigate: () => {} })
 
@@ -12,10 +13,14 @@ export const ROUTES = {
   '/whatsapp': 'Assistant WhatsApp',
   '/catalogue': 'Produits',
   '/parametres': 'Paramètres',
+  '/assistant': 'Assistant vocal',
 }
 
 function parseHash() {
-  const raw = window.location.hash.replace(/^#/, '') || '/'
+  const raw = window.location.hash.replace(/^#/, '')
+  // Sans route dans l'URL (ouverture de l'application), on reprend le mode
+  // choisi la dernière fois sur cet appareil.
+  if (!raw) return { path: defaultEntryPath(), query: {} }
   const [rawPath, rawQuery = ''] = raw.split('?')
   const path = ROUTES[rawPath] ? rawPath : '/'
   const query = Object.fromEntries(new URLSearchParams(rawQuery))

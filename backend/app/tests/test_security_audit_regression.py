@@ -11,15 +11,17 @@ import json
 
 import pytest
 
-from app.api.routes.auth import PURPOSE_LOGIN_OTP, login_rate_limiter
+from app.api.routes.auth import login_rate_limiter
 from app.models.catalog import Product
 from app.models.enums import PaymentMethod, TransactionStatus, TransactionType, UserRole
 from app.models.finance import Transaction
 from app.models.merchant import User
-from app.services.phone_verification_service import (
-    PhoneVerificationError,
-    consume_code,
-    issue_code,
+from app.services.otp_service import (
+    CHANNEL_WHATSAPP,
+    PURPOSE_LOGIN,
+    OtpError,
+    confirm_otp,
+    request_otp,
 )
 from app.tests.conftest import register_user
 
@@ -227,37 +229,52 @@ def test_expired_and_already_consumed_otp_are_rejected(raw_client, db_session):
     db_session.commit()
 
     now = datetime(2026, 1, 1, tzinfo=UTC)
-    issued = issue_code(db_session, user=user, purpose=PURPOSE_LOGIN_OTP, now=now)
+    issued = request_otp(
+        db_session,
+        user=user,
+        channel=CHANNEL_WHATSAPP,
+        purpose=PURPOSE_LOGIN,
+        now=now,
+    )
     db_session.commit()
 
-    with pytest.raises(PhoneVerificationError):
-        consume_code(
+    with pytest.raises(OtpError):
+        confirm_otp(
             db_session,
             user=user,
+            channel=CHANNEL_WHATSAPP,
             code=issued.code,
-            purpose=PURPOSE_LOGIN_OTP,
-            now=now + timedelta(minutes=11),
+            purpose=PURPOSE_LOGIN,
+            now=now + timedelta(seconds=301),
         )
     db_session.commit()
 
     later = now + timedelta(minutes=20)
-    issued = issue_code(db_session, user=user, purpose=PURPOSE_LOGIN_OTP, now=later)
-    db_session.commit()
-    consume_code(
+    issued = request_otp(
         db_session,
         user=user,
+        channel=CHANNEL_WHATSAPP,
+        purpose=PURPOSE_LOGIN,
+        now=later,
+    )
+    db_session.commit()
+    confirm_otp(
+        db_session,
+        user=user,
+        channel=CHANNEL_WHATSAPP,
         code=issued.code,
-        purpose=PURPOSE_LOGIN_OTP,
+        purpose=PURPOSE_LOGIN,
         now=later,
     )
     db_session.commit()
 
-    with pytest.raises(PhoneVerificationError):
-        consume_code(
+    with pytest.raises(OtpError):
+        confirm_otp(
             db_session,
             user=user,
+            channel=CHANNEL_WHATSAPP,
             code=issued.code,
-            purpose=PURPOSE_LOGIN_OTP,
+            purpose=PURPOSE_LOGIN,
             now=later + timedelta(seconds=1),
         )
 

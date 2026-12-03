@@ -5,6 +5,7 @@ from sqlalchemy import text
 
 from app.core.config import get_settings
 from app.db.session import SessionLocal
+from app.services.ai_gateway.registry import model_is_verified
 from app.services.schema_compat import check_schema_compatibility
 
 logger = logging.getLogger(__name__)
@@ -38,6 +39,40 @@ def _is_usable_sender(value: str | None) -> bool:
 def _is_public_url(value: str | None) -> bool:
     candidate = (value or "").strip().lower()
     return candidate.startswith(("http://", "https://")) and "localhost" not in candidate and "127.0.0.1" not in candidate
+
+
+def _stt_model(settings, provider: str) -> str:
+    if provider == "rodium":
+        return (getattr(settings, "rodium_stt_model", "") or "").strip()
+    if provider == "groq":
+        return (getattr(settings, "groq_stt_model", "") or "").strip()
+    if provider == "openai":
+        return (getattr(settings, "transcription_model", "") or "").strip()
+    return ""
+
+
+def _stt_configured(settings, provider: str) -> bool:
+    if provider in {"", "none", "disabled"}:
+        return True
+    if provider == "rodium":
+        return _is_set(settings.rodium_api_key)
+    if provider == "openai":
+        return _is_set(settings.transcription_api_key) or _is_set(settings.stt_api_key)
+    if provider == "groq":
+        return _is_set(getattr(settings, "groq_api_key", ""))
+    return False
+
+
+def _transcription_fallback_names(settings, primary: str) -> list[str]:
+    raw = (getattr(settings, "transcription_fallback_providers", "") or "").strip()
+    names: list[str] = []
+    for item in raw.split(","):
+        name = item.strip().lower()
+        if name not in {"rodium", "openai", "groq"} or name == primary:
+            continue
+        if name not in names:
+            names.append(name)
+    return names
 
 
 @router.get("/health")
@@ -96,16 +131,47 @@ def readiness(response: Response) -> dict:
     rodium_configured = (not rodium_required) or _is_set(settings.rodium_api_key)
 
     transcription_provider = (settings.transcription_provider or "").strip().lower()
-    if transcription_provider in {"", "none", "disabled"}:
-        transcription_configured = True
-    elif transcription_provider == "rodium":
-        transcription_configured = _is_set(settings.rodium_api_key)
-    elif transcription_provider == "openai":
-        transcription_configured = _is_set(settings.transcription_api_key) or _is_set(
-            settings.stt_api_key
-        )
+    transcription_model = _stt_model(settings, transcription_provider)
+    transcription_configured = _stt_configured(settings, transcription_provider)
+
+    # Ne pas confondre clé présente (``configured``), modèle connu du catalogue
+    # (``verified``) et paire explicitement autorisée (``allowed``). Un service
+    # externe réellement disponible ne peut pas être prouvé sans appel réseau :
+    # readiness ne fait aucun appel fournisseur.
+    _allowed_pairs = {
+        (access.strip().lower(), model.strip())
+        for item in (getattr(settings, "ai_gateway_allowed_models", "") or "").split(",")
+        if ":" in item
+        for access, model in (item.split(":", 1),)
+    }
+    if transcription_provider in {"", "none", "disabled", "simulated"}:
+        transcription_allowed = True
+        transcription_model_verified = False
     else:
-        transcription_configured = False
+        transcription_model_verified = bool(
+            transcription_model and model_is_verified(transcription_model)
+        )
+        transcription_allowed = bool(
+            transcription_model_verified
+            and (transcription_provider, transcription_model) in _allowed_pairs
+        )
+
+    fallback_providers = (
+        _transcription_fallback_names(settings, transcription_provider)
+        if transcription_provider in {"rodium", "openai", "groq"}
+        else []
+    )
+    fallback_configured = bool(fallback_providers)
+    fallback_ready = True
+    for fallback_provider in fallback_providers:
+        fallback_model = _stt_model(settings, fallback_provider)
+        fallback_ready = fallback_ready and _stt_configured(
+            settings, fallback_provider
+        ) and bool(
+            fallback_model
+            and model_is_verified(fallback_model)
+            and (fallback_provider, fallback_model) in _allowed_pairs
+        )
 
     email_provider = (settings.email_provider or "").strip().lower()
     email_missing: list[str] = []
@@ -129,6 +195,7 @@ def readiness(response: Response) -> dict:
         "whatsapp_webhook": whatsapp_webhook,
         "rodium": rodium_configured,
         "transcription": transcription_configured,
+        "transcription_fallback": (not fallback_configured) or fallback_ready,
         "email": email_configured,
         "frontend_url": _is_public_url(settings.frontend_app_url),
         "privacy_contact": _is_set(settings.privacy_contact_email),
@@ -144,6 +211,14 @@ def readiness(response: Response) -> dict:
         "service": "bizsense-ai-backend",
         "environment": (settings.app_env or "").strip().lower(),
         "whatsapp_provider": provider or "simulated",
+        "transcription_provider": transcription_provider or "none",
+        "transcription_model": transcription_model or None,
+        "transcription_configured": transcription_configured,
+        "transcription_model_verified": transcription_model_verified,
+        "transcription_allowed": transcription_allowed,
+        "transcription_fallback_providers": fallback_providers,
+        "transcription_fallback_configured": fallback_configured,
+        "transcription_fallback_ready": fallback_ready,
         "checks": checks,
         "missing": missing,
         "email_missing": email_missing,

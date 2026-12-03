@@ -12,12 +12,13 @@ from __future__ import annotations
 import re
 from datetime import date, datetime, time, timedelta, timezone
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.core.config import get_settings
-from app.models.enums import TransactionStatus, TransactionType
+from app.models.enums import SaleStatus, TransactionStatus, TransactionType
 from app.models.finance import Transaction
+from app.models.sales import Sale, SaleLine
 from app.services.activity_aggregator import aggregate_activity
 from app.services.financial_account_service import get_account_balances
 from app.models.merchant import FinancialAccount
@@ -56,6 +57,17 @@ _EXPECTED_BALANCE = re.compile(
 )
 _WEEK = re.compile(r"\b(semaine|hebdo|r[ée]sum[ée]|bilan)\b", re.IGNORECASE)
 _TODAY = re.compile(r"\b(aujourd'hui|aujourd’hui|ce jour)\b", re.IGNORECASE)
+_DAY_SUMMARY = re.compile(
+    r"\b(?:bilan|r[ée]sum[ée]|r[ée]cap|point)\b.*"
+    r"\b(?:aujourd'hui|aujourd’hui|journ[ée]e|du jour|ce jour)\b",
+    re.IGNORECASE,
+)
+_TOP_PRODUCTS = re.compile(
+    r"\b(?:produits?|articles?)\b.*"
+    r"\b(?:mieux|meilleur|meilleures?|plus vendus?|top|se vendent)\b"
+    r"|\b(?:meilleures? ventes?|top produits?)\b",
+    re.IGNORECASE,
+)
 _AI_INTENT = re.compile(
     r"\b(analyse|analyser|explique|expliquer|pourquoi|comment se porte|comment va|"
     r"sant[ée]|que dois-je v[ée]rifier|v[ée]rifier.{0,40}tr[ée]sorerie)\b",
@@ -98,6 +110,69 @@ def _period_totals(
         "outflow": totals.outflow_total,
         "count": totals.transaction_count,
     }
+
+
+def _answer_day_summary(db: Session, *, business_id: str, today: date) -> str:
+    totals = _period_totals(db, business_id=business_id, start=today, end=today)
+    top = _top_expense_categories(db, business_id=business_id, start=today, end=today)
+    lines = [
+        f"Bilan de la journée du {today.isoformat()} :",
+        f"• Ventes : {format_fcfa(totals['sales'])}",
+        f"• Encaissements réels : {format_fcfa(totals['inflow'])}",
+        f"• Dépenses et achats : {format_fcfa(totals['expenses'] + totals['stock'])}",
+        f"• Mouvement net de trésorerie : {format_fcfa(totals['inflow'] - totals['outflow'])}",
+    ]
+    if totals["credit_sales"]:
+        lines.append(
+            f"• Ventes à crédit : {format_fcfa(totals['credit_sales'])} "
+            "— non encore encaissées."
+        )
+    if top:
+        lines.append(
+            "• Principaux postes de sortie : "
+            + ", ".join(f"{label} ({format_fcfa(amount)})" for label, amount in top)
+            + "."
+        )
+    if not totals["count"]:
+        lines.append("Aucune opération confirmée n'est enregistrée pour cette journée.")
+    return "\n".join(lines)
+
+
+def _answer_top_products(
+    db: Session, *, business_id: str, start: date, end: date, label: str
+) -> str:
+    rows = db.execute(
+        select(
+            SaleLine.description.label("product"),
+            func.sum(SaleLine.line_total).label("revenue"),
+            func.sum(SaleLine.quantity).label("quantity"),
+        )
+        .join(Sale, Sale.id == SaleLine.sale_id)
+        .where(
+            SaleLine.business_id == business_id,
+            Sale.business_id == business_id,
+            Sale.status == SaleStatus.CONFIRMED,
+            Sale.sale_date >= _start_of_day(start),
+            Sale.sale_date <= _end_of_day(end),
+        )
+        .group_by(SaleLine.description)
+        .order_by(func.sum(SaleLine.line_total).desc(), SaleLine.description.asc())
+        .limit(5)
+    ).all()
+    if not rows:
+        return (
+            f"Aucune vente confirmée {label} : je ne peux pas classer vos produits. "
+            "Les ventes en attente de confirmation ne sont pas comptées."
+        )
+    lines = [f"Vos produits qui se vendent le mieux {label} :"]
+    for index, row in enumerate(rows, start=1):
+        quantity = int(row.quantity or 0)
+        lines.append(
+            f"{index}. {row.product} : {format_fcfa(int(row.revenue or 0))} "
+            f"({quantity} unité{'s' if quantity > 1 else ''})"
+        )
+    lines.append("Classement basé uniquement sur les ventes confirmées.")
+    return "\n".join(lines)
 
 
 def _top_expense_categories(
@@ -420,6 +495,20 @@ def answer_business_question(
         or (not english and _EXPECTED_BALANCE.search(cleaned))
     ) and not sales_re.search(cleaned) and not expenses_re.search(cleaned):
         return _answer_balance(db, business_id=business_id, locale=locale)
+
+    if not english and _DAY_SUMMARY.search(cleaned):
+        return _answer_day_summary(db, business_id=business_id, today=today)
+
+    if not english and _TOP_PRODUCTS.search(cleaned):
+        if today_re.search(cleaned):
+            start = end = today
+            label = "aujourd'hui"
+        else:
+            start, end = week_bounds(today)
+            label = f"cette semaine ({_format_period(start, end)})"
+        return _answer_top_products(
+            db, business_id=business_id, start=start, end=end, label=label
+        )
 
     if not english and week_re.search(cleaned) and not sales_re.search(cleaned) and not expenses_re.search(cleaned):
         start, end = week_bounds(today)

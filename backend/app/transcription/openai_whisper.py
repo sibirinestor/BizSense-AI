@@ -49,7 +49,10 @@ class OpenAITranscriptionProvider(AudioTranscriptionProvider):
     ) -> None:
         self.name = name
         if not api_key:
-            raise TranscriptionError("Transcription API key is not configured")
+            raise TranscriptionError(
+                "Transcription API key is not configured",
+                fallback_allowed=False,
+            )
         self.api_key = api_key
         self.api_url = api_url
         self.model = model
@@ -67,7 +70,16 @@ class OpenAITranscriptionProvider(AudioTranscriptionProvider):
         normalized_mime = _normalized_mime(mime_type)
         ext = _MIME_TO_EXT.get(normalized_mime, "ogg")
         fname = _upload_filename(filename, ext)
-        data = {"model": self.model}
+        # Identifiant externe : la passerelle et le registre utilisent la
+        # forme ``provider/model`` (ex. ``openai/gpt-transcribe``), mais le
+        # fournisseur OpenAI attend le nom nu (``gpt-transcribe``). On ne
+        # dépouille le préfixe que pour OpenAI, jamais pour Rodium (dont le
+        # catalogue utilise la forme ``provider/model``).
+        if self.name == "openai" and self.model.startswith("openai/"):
+            external_model = self.model[len("openai/"):]
+        else:
+            external_model = self.model
+        data = {"model": external_model}
         if language:
             data["language"] = language
         files = {"file": (fname, audio_bytes, normalized_mime or "application/octet-stream")}
@@ -87,27 +99,55 @@ class OpenAITranscriptionProvider(AudioTranscriptionProvider):
                 call_type="stt",
             )
         except httpx.TimeoutException as e:
-            raise TranscriptionError("Transcription service timed out") from e
+            raise TranscriptionError(
+                "Transcription service timed out",
+                fallback_allowed=True,
+            ) from e
         except httpx.HTTPError as e:
-            raise TranscriptionError("Transcription service unavailable") from e
+            raise TranscriptionError(
+                "Transcription service unavailable",
+                fallback_allowed=True,
+            ) from e
         except AIGatewayError as e:
             # C1 : modèle non autorisé ou quota atteint -> aucun appel réseau.
-            raise TranscriptionError("Transcription service not authorized") from e
+            # Un quota épuisé ne doit pas être rejoué chez un autre fournisseur.
+            raise TranscriptionError(
+                "Transcription service not authorized",
+                fallback_allowed=getattr(e, "code", "") != "quota_exceeded",
+            ) from e
 
         if resp.status_code >= 400:
-            # Do not include response body (may contain sensitive details)
-            raise TranscriptionError(f"Transcription request failed ({resp.status_code})")
+            # Do not include response body (may contain sensitive details).
+            # Les erreurs liées au fichier (400/413/415/422) sont définitives :
+            # les rejouer chez un autre fournisseur donnerait le même résultat.
+            fallback_allowed = resp.status_code in {401, 403, 404, 408, 425, 429} or (
+                resp.status_code >= 500
+            )
+            raise TranscriptionError(
+                f"Transcription request failed ({resp.status_code})",
+                fallback_allowed=fallback_allowed,
+                status_code=resp.status_code,
+            )
 
         try:
             payload = resp.json()
         except ValueError as e:
-            raise TranscriptionError("Invalid transcription response") from e
+            raise TranscriptionError(
+                "Invalid transcription response",
+                fallback_allowed=True,
+            ) from e
         if not isinstance(payload, dict):
-            raise TranscriptionError("Invalid transcription response")
+            raise TranscriptionError(
+                "Invalid transcription response",
+                fallback_allowed=True,
+            )
 
         raw_text = payload.get("text")
         if not isinstance(raw_text, str):
-            raise TranscriptionError("Invalid transcription response")
+            raise TranscriptionError(
+                "Invalid transcription response",
+                fallback_allowed=True,
+            )
         raw_language = payload.get("language")
         return TranscriptionResult(
             text=raw_text.strip(),

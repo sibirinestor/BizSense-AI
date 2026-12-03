@@ -27,6 +27,10 @@ import httpx
 
 from app.schemas.sale_extraction import ExtractedSaleLine, SaleExtractionDraft
 from app.services.ai_gateway import gateway as _ai_gateway
+from app.services.french_numbers import (
+    first_amount as first_french_amount,
+    parse_leading_french_number,
+)
 from app.services.ai_gateway.errors import (
     AIGatewayError,
     AIRequestRejected,
@@ -129,11 +133,25 @@ _PRICE_SUFFIX_RE = re.compile(
     r"\s+(?:a|à)\s+(\d[\d \u00a0.,]*)(?:\s*(?:fcfa|f\s*cfa|cfa|francs?|xof|f))?.*$",
     re.IGNORECASE,
 )
+_WORD_PRICE_SUFFIX_RE = re.compile(r"\s+(?:a|à)\s+(?P<price>.+)$", re.IGNORECASE)
+_CLIENT_PURCHASE_PREFIX_RE = re.compile(
+    r"^(?:(?:un|une|le|la)\s+)?client\s+(?:[a-z][a-z'\-]+\s+){0,2}"
+    r"(?:vient\s+de\s+prendre|a\s+pris|prend|a\s+achete|achete|a\s+paye|paye)\s+",
+    re.IGNORECASE,
+)
 _SALE_HINT_RE = re.compile(
     r"\b(?:vendu|vends|vente|encaisse|encaissement)\b", re.IGNORECASE
 )
+_CLIENT_PURCHASE_HINT_RE = re.compile(
+    r"\bclient\b.*\b(?:prend|prendre|pris|achete|paye)\b|\ba\s+credit\b",
+    re.IGNORECASE,
+)
 _CUSTOMER_PATTERNS = (
-    re.compile(r"\bclient\s+([a-z][a-z'\-]+(?:\s+[a-z][a-z'\-]+){0,2})", re.IGNORECASE),
+    re.compile(
+        r"\bclient\s+(?!(?:vient|a|prend|achete|paye|paie|me|nous|qui|est)\b)"
+        r"([a-z][a-z'\-]+(?:\s+[a-z][a-z'\-]+){0,2})",
+        re.IGNORECASE,
+    ),
     re.compile(
         r"\b(?:a\s+credit|credit|dette)\s+(?:pour|a|au|chez)\s+([a-z][a-z'\-]+(?:\s+[a-z][a-z'\-]+){0,2})",
         re.IGNORECASE,
@@ -245,6 +263,7 @@ def parse_product_phrase(raw_clause: str) -> ExtractedSaleLine | None:
     if not clause:
         return None
     clause = _PREFIX_RE.sub("", clause).strip()
+    clause = _CLIENT_PURCHASE_PREFIX_RE.sub("", clause).strip()
     if not clause:
         return None
 
@@ -267,10 +286,16 @@ def parse_product_phrase(raw_clause: str) -> ExtractedSaleLine | None:
     unit = "pièce"
     first, _, rest = remainder.partition(" ")
     measure = _MEASURES.get(first.strip(".,"))
-    if measure and rest:
+    if measure and rest and not re.match(r"^(?:a|à)\s+", rest.strip()):
         unit = measure
         remainder = rest.strip()
         remainder = re.sub(r"^(?:de\s+|d')", "", remainder).strip()
+    elif measure:
+        # « deux savons à 500 » : le mot de mesure est aussi le produit.
+        unit = "pièce"
+        # On conserve le prix éventuel dans ``remainder`` pour le retirer plus bas.
+        if not rest:
+            remainder = first.strip(".,")
 
     if not remainder:
         return None
@@ -283,6 +308,15 @@ def parse_product_phrase(raw_clause: str) -> ExtractedSaleLine | None:
     if m_price:
         documented_price = _parse_amount(m_price.group(1))
         remainder = remainder[: m_price.start()].strip()
+    else:
+        # « trois sacs de riz à cinq mille chacun » : le prix peut être dicté
+        # en lettres. On ne consomme la queue que si elle contient un montant.
+        m_word_price = _WORD_PRICE_SUFFIX_RE.search(remainder)
+        if m_word_price:
+            word_price = parse_leading_french_number(m_word_price.group("price"))
+            if word_price is not None:
+                documented_price = word_price
+                remainder = remainder[: m_word_price.start()].strip()
 
     product_text = _clean_product_text(remainder)
     if not product_text or len(product_text) < 2:
@@ -346,6 +380,8 @@ class SimulatedSaleExtractionProvider:
                 amounts = list(_AMOUNT_RE.finditer(clause_norm))
                 if amounts:
                     amount_paid = _parse_amount(amounts[0].group(1))
+                else:
+                    amount_paid = parse_amount_value(clause_norm)
                 detected = _detect_payment_method(clause_norm)
                 if detected != "unknown":
                     payment_method = detected
@@ -564,9 +600,9 @@ def build_sale_extraction_provider(
 def parse_amount_value(text: str) -> int | None:
     normalized = normalize_text(text)
     match = _AMOUNT_RE.search(normalized)
-    if not match:
-        return None
-    return _parse_amount(match.group(1))
+    if match:
+        return _parse_amount(match.group(1))
+    return first_french_amount(normalized) or parse_leading_french_number(normalized)
 
 
 def parse_quantity_value(text: str) -> Decimal | None:
@@ -641,7 +677,10 @@ def looks_like_sale_description(text: str | None) -> bool:
     """
 
     normalized = normalize_text(text)
-    if not normalized or not _SALE_HINT_RE.search(normalized):
+    if not normalized:
+        return False
+    client_purchase = bool(_CLIENT_PURCHASE_HINT_RE.search(normalized))
+    if not _SALE_HINT_RE.search(normalized) and not client_purchase:
         return False
     if re.search(r"\b(?:" + "|".join(_QTY_WORDS) + r")\b", normalized):
         return True

@@ -24,6 +24,8 @@ done
 cd "$ROOT/backend"
 DATABASE_URL="sqlite:///${DB_PATH}" APP_ENV=development DB_AUTO_MIGRATE=false \
   CORS_ORIGINS="${WEB},http://localhost:${WEB_PORT}" \
+  TRANSCRIPTION_PROVIDER=simulated \
+  TRANSCRIPTION_SIMULATED_TEXT="J'ai payé 5000 FCFA de transport en espèces." \
   "$PYTHON" -m uvicorn app.main:app --host 127.0.0.1 --port "$API_PORT" \
   >/tmp/e2e-api.log 2>&1 &
 API_PID=$!

@@ -227,7 +227,7 @@ Le commerçant déclare son solde réel dans l'écran Rapprochement, puis consul
 
 ### 9.10 Modification et annulation avec confirmation
 
-Une opération confirmée n'est jamais supprimée. Une **correction** ajuste montant, catégorie ou description, avec audit avant/après. Une **annulation** crée une contre-écriture confirmée reliée par `reversal_of_id` (unicité garantie) et inverse les effets sur les comptes. Dans le code actuel, l'opération d'origine reste confirmée et historisée ; `docs/FINANCIAL_RULES.md` décrit un passage au statut `cancelled` - divergence à valider avant la recette finale. Depuis WhatsApp, « annuler la dernière opération » crée un aperçu : rien n'est annulé avant la réponse `1`.
+Une opération confirmée n'est jamais supprimée. Une **correction** ajuste montant, catégorie ou description, avec audit avant/après. Une **annulation** crée une contre-écriture confirmée reliée par `reversal_of_id` (unicité garantie) et inverse les effets sur les comptes. Dans le code actuel, l'opération d'origine reste `confirmed` et historisée ; la contre-écriture est `confirmed` et reliée par `reversal_of_id`. `docs/FINANCIAL_RULES.md` a été réconcilié avec le code ; `TransactionStatus.CANCELLED` existe mais n'est pas utilisé pour l'original dans ce flux. Depuis WhatsApp, « annuler la dernière opération » crée un aperçu : rien n'est annulé avant la réponse `1`.
 
 ### 9.11 Gestion des préférences linguistiques
 
@@ -1013,7 +1013,7 @@ flowchart TD
 | 14 | Coûts fixes à intégrer au modèle de rentabilité | Team Lead | `M5_03` §10.4 |
 | 15 | Valider en production la liste d'autorisation et les identifiants alignés de `render.yaml`, sans appel réel n'ayant été effectué | Team Lead / AI Tech Lead à confirmer | §15.2, `M5_07_ARCHITECTURE_RODIUMAI.md` §3 |
 | 16 | Harmoniser les timeouts entre les valeurs de développement M5 et celles du code | Team Lead | D11, §28 |
-| 17 | Trancher la divergence de statut sur l'opération annulée (`cancelled` documenté / original confirmé dans le code) | Team Lead | §9.10, `FINANCIAL_RULES.md` §"Correction et annulation" |
+| 17 | Décision appliquée : annulation par contre-écriture, original `confirmed`, `FINANCIAL_RULES.md` réconcilié, sans changement financier | Team Lead | §9.10, `docs/FINANCIAL_RULES.md`, `docs/ARCHITECTURE_DECISIONS.md` ADR-02 |
 | 18 | Confirmer l'existence et le périmètre du rôle AI Tech Lead | Team Lead | §36-37 |
 
 ## Annexe G - Références documentaires internes

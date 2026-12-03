@@ -21,6 +21,7 @@ from app.api.routes import (
     admin_transactions,
     admin_whatsapp,
     ai_analyses,
+    assistant_voice,
     audit,
     auth,
     categories,
@@ -262,6 +263,15 @@ def validate_runtime_security(cfg=None) -> None:
                 f"RODIUM_API_KEY must be configured when {setting.upper()}=rodium."
             )
 
+    if (getattr(s, "transcription_provider", "") or "").strip().lower() == "openai":
+        transcription_key = (getattr(s, "transcription_api_key", "") or "").strip() or (
+            getattr(s, "stt_api_key", "") or ""
+        ).strip()
+        if not transcription_key:
+            raise RuntimeError(
+                "TRANSCRIPTION_API_KEY must be configured when TRANSCRIPTION_PROVIDER=openai."
+            )
+
     if (getattr(s, "transcription_provider", "") or "none").strip().lower() == "openai":
         transcription_key = (getattr(s, "transcription_api_key", "") or "").strip() or (
             getattr(s, "stt_api_key", "") or ""
@@ -269,6 +279,110 @@ def validate_runtime_security(cfg=None) -> None:
         if not transcription_key:
             raise RuntimeError(
                 "TRANSCRIPTION_API_KEY must be configured when TRANSCRIPTION_PROVIDER=openai."
+            )
+
+    if (getattr(s, "transcription_provider", "") or "").strip().lower() == "groq":
+        # Clé dédiée : ne jamais réutiliser une clé Rodium/OpenAI par défaut.
+        if restricted_env and not (getattr(s, "groq_api_key", "") or "").strip():
+            raise RuntimeError(
+                "GROQ_API_KEY must be configured when TRANSCRIPTION_PROVIDER=groq."
+            )
+
+    # Secours STT opt-in : chaque fournisseur listé doit être réellement
+    # constructible et autorisé, sinon le fallback serait une fausse garantie.
+    _primary_stt = (getattr(s, "transcription_provider", "") or "none").strip().lower()
+    _fallback_names: list[str] = []
+    for _item in (getattr(s, "transcription_fallback_providers", "") or "").split(","):
+        _name = _item.strip().lower()
+        if _name not in {"rodium", "openai", "groq"} or _name == _primary_stt:
+            continue
+        if _name not in _fallback_names:
+            _fallback_names.append(_name)
+    _allowed_pairs = {
+        item.strip()
+        for item in (getattr(s, "ai_gateway_allowed_models", "") or "").split(",")
+        if item.strip()
+    }
+    for _name in _fallback_names:
+        if _name == "rodium":
+            if restricted_env and not (getattr(s, "rodium_api_key", "") or "").strip():
+                raise RuntimeError(
+                    "RODIUM_API_KEY must be configured when it is a STT fallback."
+                )
+            _model = (getattr(s, "rodium_stt_model", "") or "").strip()
+        elif _name == "openai":
+            _key = (getattr(s, "transcription_api_key", "") or "").strip() or (
+                getattr(s, "stt_api_key", "") or ""
+            ).strip()
+            if restricted_env and not _key:
+                raise RuntimeError(
+                    "TRANSCRIPTION_API_KEY must be configured when OpenAI is a STT fallback."
+                )
+            _model = (getattr(s, "transcription_model", "") or "").strip()
+        else:
+            if restricted_env and not (getattr(s, "groq_api_key", "") or "").strip():
+                raise RuntimeError(
+                    "GROQ_API_KEY must be configured when Groq is a STT fallback."
+                )
+            _model = (getattr(s, "groq_stt_model", "") or "").strip()
+        _pair = f"{_name}:{_model}" if _model else ""
+        if restricted_env:
+            if not _pair:
+                raise RuntimeError(
+                    f"A STT model must be configured for the {_name} fallback."
+                )
+            if not _allowed_pairs or _pair not in _allowed_pairs:
+                raise RuntimeError(
+                    "AI_GATEWAY_ALLOWED_MODELS must include "
+                    f"{_pair} for the STT fallback."
+                )
+
+    # STT : la passerelle refuse tout modèle absent de l'allowlist (fail-closed).
+    # On signale les incohérences explicites (allowlist renseignée mais modèle
+    # manquant) plutôt que de laisser l'utilisateur découvrir un 502 à l'usage.
+    # Une allowlist vide n'est JAMAIS interprétée comme une autorisation : la
+    # passerelle la refuse déjà à l'exécution (échec fermé). On ne la traite
+    # donc pas comme une erreur de démarrage, afin de ne pas bloquer un
+    # déploiement dont l'activation STT est volontairement désactivée.
+    _tp = (getattr(s, "transcription_provider", "") or "none").strip().lower()
+    if _tp in {"rodium", "openai", "groq"}:
+        if _tp == "rodium":
+            _stt_model = (getattr(s, "rodium_stt_model", "") or "").strip()
+        elif _tp == "groq":
+            _stt_model = (getattr(s, "groq_stt_model", "") or "").strip()
+        else:
+            _stt_model = (getattr(s, "transcription_model", "") or "").strip()
+        _allowed = {
+            item.strip()
+            for item in (getattr(s, "ai_gateway_allowed_models", "") or "").split(",")
+            if item.strip()
+        }
+        _key = f"{_tp}:{_stt_model}" if _stt_model else ""
+        if restricted_env:
+            if _tp == "groq":
+                # Groq est opt-in : en environnement restreint, la paire doit
+                # être explicitement présente, même si l'allowlist est vide.
+                if not _key:
+                    raise RuntimeError(
+                        "GROQ_STT_MODEL must be configured when TRANSCRIPTION_PROVIDER=groq."
+                    )
+                if not _allowed or _key not in _allowed:
+                    raise RuntimeError(
+                        "AI_GATEWAY_ALLOWED_MODELS must include "
+                        f"{_key} for transcription."
+                    )
+            # Incohérence explicite : l'opérateur a listé des modèles mais a
+            # oublié celui de la transcription.
+            elif _allowed and _key and _key not in _allowed:
+                raise RuntimeError(
+                    f"AI_GATEWAY_ALLOWED_MODELS must include {_key} for transcription."
+                )
+        elif _allowed and _key and _key not in _allowed:
+            import logging as _logging
+
+            _logging.getLogger("bizsense.startup").warning(
+                "STT model %s is not in AI_GATEWAY_ALLOWED_MODELS; transcription will fail.",
+                _key,
             )
 
 
@@ -421,7 +535,7 @@ app.add_middleware(
         "X-BizSense-Proxy-Secret",
     ],
     # Permet au frontend de lire l'identifiant de corrélation d'une erreur.
-    expose_headers=["X-Request-ID"],
+    expose_headers=["X-Request-ID", "X-Idempotent-Replay"],
 )
 
 
@@ -454,6 +568,7 @@ app.include_router(categories.router)
 app.include_router(products.router)
 app.include_router(sales.router)
 app.include_router(simulate.router)
+app.include_router(assistant_voice.router)
 app.include_router(conversations.router)
 app.include_router(pending_confirmations.router)
 app.include_router(transactions.router)

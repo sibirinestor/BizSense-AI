@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import json
 import logging
+from decimal import Decimal
 from contextlib import contextmanager
 from time import perf_counter
 from typing import Any, Iterator
@@ -20,6 +21,7 @@ from sqlalchemy.orm import Session
 
 from app.core.config import get_settings
 from app.services.ai_gateway.context import AIContext, get_ai_context, get_ai_db
+from app.services import ai_budget_service as _ai_budgets
 from app.services.ai_gateway.contracts import (
     FEATURE_ANALYZE_FINANCIAL_SNAPSHOT,
     FEATURE_EXTRACT_SALE,
@@ -29,13 +31,14 @@ from app.services.ai_gateway.contracts import (
     complete_usage_metadata,
     extract_request_id,
     has_reported_tokens,
+    estimate_input_tokens,
 )
 from app.services.ai_gateway.errors import (
     AIProviderUnavailable,  # noqa: F401 - API publique de la passerelle
     AIQuotaExceeded,  # noqa: F401 - réexporté pour les appelants
     AIRequestRejected,
 )
-from app.services.ai_gateway.registry import model_is_allowed
+from app.services.ai_gateway.registry import model_is_allowed, model_publisher
 
 try:
     from app.services.ai_usage_service import GLOBAL_QUOTA_FEATURE
@@ -195,30 +198,91 @@ def record_usage(db: object | None, **kwargs: Any) -> object | None:
     return _call_usage(db, "record_usage", db, **kwargs)
 
 
+def _text_value_chars(value: Any, *, key: str | None = None) -> int:
+    """Compte les caractères textuels d'une valeur, jamais sa syntaxe JSON.
+
+    Les métadonnées techniques (modèle, rôle, format, paramètres) ne sont pas
+    du texte fourni au modèle et sont donc exclues. Les fichiers binaires, dont
+    l'audio, ne sont jamais comptés : la STT est bornée par sa taille/durée.
+    """
+    _METADATA_KEYS = frozenset(
+        {
+            "model",
+            "role",
+            "type",
+            "stream",
+            "temperature",
+            "top_p",
+            "n",
+            "max_tokens",
+            "max_completion_tokens",
+            "reasoning_effort",
+            "response_format",
+            "stop",
+            "session_id",
+            "language",
+            "prompt_cache_key",
+        }
+    )
+    if key is not None and key.strip().lower() in _METADATA_KEYS:
+        return 0
+    if isinstance(value, str):
+        return len(value)
+    if isinstance(value, (bytes, bytearray, memoryview)):
+        return 0
+    if value is None or isinstance(value, bool):
+        return 0
+    if isinstance(value, dict):
+        return sum(
+            _text_value_chars(item, key=str(item_key))
+            for item_key, item in value.items()
+        )
+    if isinstance(value, (list, tuple)):
+        return sum(_text_value_chars(item) for item in value)
+    return len(str(value))
+
+
 def _input_size_chars(json_payload: Any, data: Any, files: Any) -> int:
-    total = 0
-    if json_payload is not None:
-        try:
-            total += len(json.dumps(json_payload, ensure_ascii=False, default=str))
-        except (TypeError, ValueError):
-            total += len(str(json_payload))
-    if data:
-        for value in data.values():
-            if isinstance(value, bytes):
-                total += len(value)
-            else:
-                total += len(str(value))
+    total = _text_value_chars(json_payload)
+    if isinstance(data, dict):
+        total += sum(
+            _text_value_chars(value, key=str(key)) for key, value in data.items()
+        )
+    elif data:
+        total += _text_value_chars(data)
     # Les fichiers sont des octets audio : ils ne sont pas comptés en caractères.
     return total
 
 
 def _enforce_input_limit(json_payload: Any, data: Any, files: Any) -> None:
     settings = get_settings()
-    limit = int(getattr(settings, "ai_gateway_max_input_chars", 0) or 0)
+    try:
+        limit = int(getattr(settings, "ai_gateway_max_input_chars", 0) or 0)
+    except (TypeError, ValueError):
+        # Une configuration illisible ne désactive jamais la protection.
+        limit = 1
     if limit <= 0:
         return
-    if _input_size_chars(json_payload, data, files) > limit:
-        raise AIRequestRejected(f"AI input exceeds the configured limit ({limit} chars)")
+    size = _input_size_chars(json_payload, data, files)
+    if size > limit:
+        error = AIRequestRejected(
+            f"AI input exceeds the configured limit ({size} > {limit} chars)"
+        )
+        error.limit = limit
+        error.actual = size
+        raise error
+
+
+def _max_output_tokens_for_feature(json_payload: Any, feature: str) -> int:
+    """Plafond de sortie utilisé pour la réservation budgétaire."""
+    if isinstance(json_payload, dict):
+        for key in ("max_tokens", "max_completion_tokens", "max_output_tokens"):
+            value = json_payload.get(key)
+            if isinstance(value, int) and value > 0:
+                return value
+    if feature == FEATURE_ANALYZE_FINANCIAL_SNAPSHOT:
+        return 6000
+    return 4000
 
 
 def _latency_ms(started: float) -> int:
@@ -275,7 +339,9 @@ def _record(
             record_usage(
                 accounting,
                 provider=provider,
+                access_provider=provider,
                 model=model,
+                model_provider=model_publisher(model),
                 merchant_id=ctx.merchant_id,
                 user_id=ctx.user_id,
                 feature=feature,
@@ -382,6 +448,25 @@ async def execute_http_call(
         raise AIRequestRejected("AI model is not allowed by the gateway configuration")
     _enforce_input_limit(json_payload, data, files)
 
+    estimated_max_cost = None
+    cost_currency = None
+    if db is not None:
+        input_tokens_estimate = estimate_input_tokens(json_payload, data)
+        max_output_tokens = _max_output_tokens_for_feature(json_payload, effective_feature)
+        if input_tokens_estimate is not None:
+            try:
+                estimated_max_cost, cost_currency = estimate_cost(
+                    db,
+                    provider=provider,
+                    model=model,
+                    input_tokens=input_tokens_estimate,
+                    output_tokens=max_output_tokens,
+                    cached_tokens=0,
+                )
+            except Exception:
+                estimated_max_cost = None
+                cost_currency = None
+
     with _accounting_scope(db) as reservation_db:
         quota = reserve_quota(
             reservation_db, merchant_id=ctx.merchant_id, feature=effective_feature, amount=1
@@ -399,8 +484,36 @@ async def execute_http_call(
             except Exception:  # pragma: no cover - libération best effort
                 logger.exception("ai_gateway.quota_release_failed")
             raise
+        budget_rows: list[tuple[Any, Any, Any]] = []
+        try:
+            scopes = [("global", None, None)]
+            if ctx.merchant_id:
+                scopes.append(("merchant", ctx.merchant_id, None))
+            scopes.append(("feature", None, effective_feature))
+            for scope_type, mid, feat in scopes:
+                row = _ai_budgets.reserve_budget(
+                    reservation_db,
+                    scope_type=scope_type,
+                    merchant_id=mid,
+                    feature=feat,
+                    amount=estimated_max_cost,
+                    currency=cost_currency or "USD",
+                )
+                if row is not None and getattr(row, "limit_amount", None) is not None:
+                    budget_rows.append((row, estimated_max_cost or Decimal("0"), getattr(row, "reservation_id", None)))
+        except Exception:
+            for reserved_quota in (quota, global_quota):
+                try:
+                    release_quota(reservation_db, reserved_quota, amount=1)
+                except Exception:  # pragma: no cover
+                    logger.exception("ai_gateway.quota_release_failed")
+            try:
+                _commit(reservation_db)
+            except Exception:  # pragma: no cover
+                logger.exception("ai_gateway.quota_release_failed")
+            raise
         _commit(reservation_db)
-    reserved = (quota, global_quota)
+    reserved = (quota, global_quota, budget_rows)
 
     empty_usage = UsageMetadata()
     started = perf_counter()
@@ -415,7 +528,22 @@ async def execute_http_call(
                 files=files,
             )
     except httpx.TimeoutException:
-        # Le fournisseur a pu traiter la requête : on conserve les deux quotas.
+        # Le fournisseur a pu traiter la requête : on conserve les deux quotas
+        # et les réservations budgétaires (régularisation prudente).
+        budget_rows = reserved[2] if isinstance(reserved, (tuple, list)) and len(reserved) > 2 else []
+        try:
+            with _accounting_scope(db) as accounting:
+                for budget, amount, reservation_id in (budget_rows or []):
+                    _ai_budgets.regularize_budget(
+                        accounting,
+                        budget,
+                        reserved_amount=amount,
+                        consumed_amount=amount,
+                        reservation_id=reservation_id,
+                    )
+                _commit(accounting)
+        except Exception:  # pragma: no cover - best effort
+            logger.exception("ai_gateway.budget_regularize_failed")
         _record(
             db=db,
             ctx=ctx,
@@ -437,8 +565,13 @@ async def execute_http_call(
             latency_ms = _latency_ms(started)
             try:
                 with _accounting_scope(db) as accounting:
-                    for reserved_quota in reserved:
+                    for reserved_quota in reserved[:2]:
                         release_quota(accounting, reserved_quota, amount=1)
+                    budget_rows = reserved[2] if isinstance(reserved, (tuple, list)) and len(reserved) > 2 else []
+                    for budget, amount, reservation_id in (budget_rows or []):
+                        _ai_budgets.release_budget(
+                            accounting, budget, amount, reservation_id=reservation_id
+                        )
                     _commit(accounting)
             except Exception:  # pragma: no cover - libération best effort
                 logger.exception("ai_gateway.quota_release_failed")
@@ -485,4 +618,20 @@ async def execute_http_call(
         actual_cost=actual_cost,
         actual_currency=actual_currency,
     )
+    budget_rows = reserved[2] if isinstance(reserved, (tuple, list)) and len(reserved) > 2 else []
+    consumed_cost = estimated_cost if estimated_cost is not None else estimated_max_cost
+    try:
+        with _accounting_scope(db) as accounting:
+            for budget, amount, reservation_id in (budget_rows or []):
+                consumed = consumed_cost if consumed_cost is not None else amount
+                _ai_budgets.regularize_budget(
+                    accounting,
+                    budget,
+                    reserved_amount=amount,
+                    consumed_amount=consumed,
+                    reservation_id=reservation_id,
+                )
+            _commit(accounting)
+    except Exception:  # pragma: no cover - best effort
+        logger.exception("ai_gateway.budget_regularize_failed")
     return response

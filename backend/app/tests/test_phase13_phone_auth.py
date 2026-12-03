@@ -235,9 +235,21 @@ def test_email_change_requires_password_when_account_has_one(raw_client):
         headers=headers,
     )
     assert ok.status_code == 200, ok.text
-    assert ok.json()["email"] == "new-address@example.com"
-    # La nouvelle adresse n'est jamais réputée vérifiée d'office.
-    assert raw_client.get("/api/auth/me", headers=headers).json()["user"]["is_verified"] is False
+    # Deux phases : l'ancienne adresse reste active tant que la nouvelle n'est
+    # pas prouvée par le code reçu.
+    assert "email" not in ok.json()
+    before = raw_client.get("/api/auth/me", headers=headers).json()["user"]
+    assert before["email"] == "change-me@example.com"
+
+    code = ok.json()["code"]  # exposition locale explicite uniquement
+    confirmed = raw_client.post(
+        "/api/auth/email/change/confirm",
+        json={"email": "new-address@example.com", "code": code},
+        headers=headers,
+    )
+    assert confirmed.status_code == 200, confirmed.text
+    assert confirmed.json()["email"] == "new-address@example.com"
+    assert confirmed.json()["is_verified"] is True
 
 
 def test_sale_creation_is_idempotent(client):

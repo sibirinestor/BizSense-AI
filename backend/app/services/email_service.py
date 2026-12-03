@@ -31,6 +31,7 @@ def send_email(
     to: str,
     subject: str,
     text_body: str,
+    html_body: str | None = None,
     settings: Settings | None = None,
 ) -> str:
     """Envoie un e-mail et retourne le mode utilisé.
@@ -95,6 +96,8 @@ def send_email(
     message["To"] = to
     message["Subject"] = subject
     message.set_content(text_body)
+    if html_body:
+        message.add_alternative(html_body, subtype="html")
 
     timeout = float(cfg.smtp_timeout_seconds or 10.0)
     try:
@@ -108,7 +111,8 @@ def send_email(
                 smtp.ehlo()
                 if (cfg.smtp_username or "").strip():
                     smtp.login(cfg.smtp_username, cfg.smtp_password)
-                smtp.send_message(message)
+                if smtp.send_message(message):
+                    raise EmailDeliveryError("Email delivery failed.")
         else:
             with smtplib.SMTP(cfg.smtp_host, int(cfg.smtp_port), timeout=timeout) as smtp:
                 smtp.ehlo()
@@ -117,8 +121,19 @@ def send_email(
                     smtp.ehlo()
                 if (cfg.smtp_username or "").strip():
                     smtp.login(cfg.smtp_username, cfg.smtp_password)
-                smtp.send_message(message)
+                if smtp.send_message(message):
+                    raise EmailDeliveryError("Email delivery failed.")
     except (OSError, smtplib.SMTPException) as exc:
+        smtp_code = getattr(exc, "smtp_code", None)
+        logger.warning(
+            "SMTP delivery failed (error_type=%s, smtp_code=%s, host=%s, port=%s, starttls=%s, ssl=%s).",
+            type(exc).__name__,
+            smtp_code,
+            cfg.smtp_host,
+            int(cfg.smtp_port),
+            bool(cfg.smtp_starttls),
+            bool(cfg.smtp_ssl),
+        )
         raise EmailDeliveryError("Email delivery failed.") from exc
     return "smtp"
 
