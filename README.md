@@ -405,7 +405,8 @@ Les principales variables :
 | `EMAIL_PROVIDER` | Oui | `console` (dev), `smtp` ou `resend` (prod). |
 | `WHATSAPP_PROVIDER` | Oui | `simulated` (dev), `cloud` ou `meta` (prod). |
 | `FINANCIAL_ANALYSIS_PROVIDER` | Non | `none` (défaut) ou `rodium`. |
-| `TRANSCRIPTION_PROVIDER` | Non | `none`, `simulated`, `rodium` ou `openai`. |
+| `TRANSCRIPTION_PROVIDER` | Non | `none`, `simulated`, `rodium`, `openai` ou `groq`. |
+| `TRANSCRIPTION_FALLBACK_PROVIDERS` | Non | Secours STT opt-in, ordonné (`rodium`, `openai`, `groq`). Vide = aucun fallback. |
 | `SALE_EXTRACTION_PROVIDER` | Non | `simulated` (défaut), `rodium`, `openai` ou `none`. |
 | `MESSAGE_UNDERSTANDING_PROVIDER` | Non | `none` (défaut) ou `rodium`. |
 | `AI_GATEWAY_ALLOWED_MODELS` | Non | Liste blanche de modèles (`provider:model`). Vide = aucun appel IA autorisé. |

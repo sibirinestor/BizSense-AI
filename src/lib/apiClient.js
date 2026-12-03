@@ -161,7 +161,7 @@ export function createApiClient({
   const root = baseUrl === '' ? RELATIVE_API_URL : resolveBaseUrl(baseUrl)
   const doFetch = fetchImpl || ((...args) => fetch(...args))
 
-  async function request(path, { method = 'GET', body, headers, signal } = {}) {
+  async function request(path, { method = 'GET', body, headers, signal, timeoutMs } = {}) {
     const url = `${root}${path.startsWith('/') ? path : `/${path}`}`
     const finalHeaders = new Headers(headers || {})
     const isForm = typeof FormData !== 'undefined' && body instanceof FormData
@@ -180,21 +180,42 @@ export function createApiClient({
       }
     }
 
+    // Timeout client optionnel : on conserve le signal fourni (annulation manuelle)
+    // et on y ajoute une annulation automatique après ``timeoutMs``.
+    let timeoutId = null
+    let combinedSignal = signal
+    if (timeoutMs && timeoutMs > 0) {
+      const controller = new AbortController()
+      combinedSignal = controller.signal
+      if (signal) {
+        if (signal.aborted) controller.abort()
+        else signal.addEventListener('abort', () => controller.abort(), { once: true })
+      }
+      timeoutId = setTimeout(() => controller.abort(), timeoutMs)
+    }
+
     let response
+    let timedOut = false
     try {
       response = await doFetch(url, {
         method,
         headers: finalHeaders,
         body: body === undefined || body === null ? undefined : isForm ? body : JSON.stringify(body),
         credentials: cookieAuth ? 'include' : undefined,
-        signal,
+        signal: combinedSignal,
       })
     } catch (error) {
+      if (timeoutId) clearTimeout(timeoutId)
+      const aborted = combinedSignal && combinedSignal.aborted
+      if (aborted && !(signal && signal.aborted)) timedOut = true
       throw new ApiError(
-        'Impossible de joindre BizSense. Vérifiez votre connexion puis réessayez.',
+        timedOut
+          ? 'Le tour vocal a pris trop de temps. Réessayez avec le même message : rien ne sera enregistré en double.'
+          : 'Impossible de joindre BizSense. Vérifiez votre connexion puis réessayez.',
         { isNetwork: true, data: null },
       )
     }
+    if (timeoutId) clearTimeout(timeoutId)
 
     const text = typeof response.text === 'function' ? await response.text() : ''
     let data = null

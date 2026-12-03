@@ -62,6 +62,22 @@ _VERIFIED_MODELS: dict[str, dict[str, object]] = {
         "status": "available",
         "tier": "standard",
     },
+    "openai/gpt-4o-mini-transcribe": {
+        "publisher": "OpenAI",
+        "call_type": CALL_TYPE_STT,
+        "features": frozenset({FEATURE_TRANSCRIBE_AUDIO}),
+        "status": "available",
+        "tier": "standard",
+    },
+    # Modèle public Groq (API OpenAI-compatible), identifiant nu attendu par
+    # l'endpoint ``/openai/v1/audio/transcriptions``. Ne pas préfixer ``groq/``.
+    "whisper-large-v3": {
+        "publisher": "OpenAI",
+        "call_type": CALL_TYPE_STT,
+        "features": frozenset({FEATURE_TRANSCRIBE_AUDIO}),
+        "status": "available",
+        "tier": "standard",
+    },
     "google/gemini-3.5-flash-lite": {
         "publisher": "Google",
         "call_type": CALL_TYPE_LLM,

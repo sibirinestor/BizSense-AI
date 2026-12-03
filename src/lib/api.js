@@ -55,7 +55,7 @@ function scope(businessId) {
 
 /* ----------------------------- Authentification ----------------------------- */
 
-function newIdempotencyKey() {
+export function newIdempotencyKey() {
   if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
     return crypto.randomUUID()
   }
@@ -254,4 +254,25 @@ export const assistantApi = {
   send: (payload) => api.post('/api/simulate/whatsapp', payload),
   conversations: (businessId) => api.get(`/api/conversations${scope(businessId)}`),
   conversation: (businessId, id) => api.get(`/api/conversations/${id}${scope(businessId)}`),
+
+  /**
+   * Un tour vocal : audio multipart + clé d'idempotence unique du tour.
+   * Le commerce est résolu côté serveur depuis la session : aucun
+   * `business_id` n'est envoyé par l'interface.
+   */
+  voiceTurn: (formData, idempotencyKey) =>
+    api.request('/api/assistant/voice/turn', {
+      method: 'POST',
+      body: formData,
+      headers: { 'Idempotency-Key': idempotencyKey },
+      timeoutMs: 120000,
+    }),
+  pending: (id) => api.get(`/api/pending-confirmations/${id}`),
+  pendingList: (businessId, status = 'pending') => {
+    const params = new URLSearchParams({ status })
+    if (businessId) params.set('business_id', businessId)
+    return api.get(`/api/pending-confirmations?${params.toString()}`)
+  },
+  confirmPending: (id) => api.post(`/api/pending-confirmations/${id}/confirm`, null),
+  cancelPending: (id) => api.post(`/api/pending-confirmations/${id}/cancel`, null),
 }

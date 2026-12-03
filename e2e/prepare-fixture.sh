@@ -20,7 +20,14 @@ from app.core.security import hash_password
 from app.db.session import SessionLocal
 from app.models.enums import PaymentMethod, UserRole
 from app.models.merchant import Business, User
+from app.models.conversation import Conversation
+from app.models.enums import MessageType
 from app.services.confirmation_service import get_or_create_default_account
+from app.services.conversation_service import (
+    get_or_create_conversation,
+    persist_inbound_message,
+    persist_outbound_message,
+)
 
 db = SessionLocal()
 email = "pilot-admin@bizsense.example"
@@ -48,6 +55,29 @@ if business is not None:
     if momo is not None and momo.opening_balance == 0 and momo.current_balance == 0:
         momo.opening_balance = 20000
         momo.current_balance = 20000
+        db.commit()
+# Une conversation réelle permet de vérifier l'historique du mode vocal.
+# Elle est créée par les services applicatifs, jamais par insertion directe.
+if business is not None:
+    existing = db.scalar(
+        select(Conversation).where(Conversation.business_id == business.id)
+    )
+    if existing is None:
+        conversation, _ = get_or_create_conversation(
+            db, business=business, channel="whatsapp", channel_user_id="90000000"
+        )
+        persist_inbound_message(
+            db,
+            conversation=conversation,
+            body_text="Bonjour BizSense",
+            message_type=MessageType.TEXT,
+            external_message_id="e2e-fixture-inbound",
+        )
+        persist_outbound_message(
+            db,
+            conversation=conversation,
+            body_text="Bonjour Ama, comment puis-je vous aider ?",
+        )
         db.commit()
 print("fixture prête")
 PY

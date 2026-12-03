@@ -246,6 +246,18 @@ export function createAdminApi({
     })
   }
 
+  function aiBudgets(options = {}) {
+    return get('/api/admin/ai-budgets', options)
+  }
+
+  function updateAiBudget(payload, options = {}) {
+    return authenticatedRequest('/api/admin/ai-budgets', {
+      ...options,
+      method: 'PUT',
+      body: payload,
+    })
+  }
+
   function languageAnalytics(params = {}, options = {}) {
     const query = buildQuery(params, ['days'])
     return get(`/api/admin/analytics/languages${query ? `?${query}` : ''}`, options)
@@ -495,6 +507,8 @@ export function createAdminApi({
     aiUsage,
     aiQuotas,
     updateAiQuota,
+    aiBudgets,
+    updateAiBudget,
     languageAnalytics,
     incidentAnalytics,
     supportTickets,

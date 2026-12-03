@@ -37,12 +37,15 @@ from app.services.financial_analysis_provider import FinancialAnalysisProvider
 from app.services.financial_analysis_provider_factory import build_financial_analysis_provider
 from app.services.phone_verification_service import has_proven_phone
 from app.transcription.base import AudioTranscriptionProvider
+from app.transcription.fallback import FallbackTranscriptionProvider
 from app.transcription.openai_whisper import OpenAITranscriptionProvider
 from app.transcription.simulated import SimulatedTranscriptionProvider
 
 
 _simulated_provider = SimulatedWhatsAppProvider()
-_simulated_transcription_provider = SimulatedTranscriptionProvider()
+_simulated_transcription_provider = SimulatedTranscriptionProvider(
+    text=get_settings().transcription_simulated_text or None
+)
 _simulated_sale_extraction_provider = SimulatedSaleExtractionProvider()
 _bearer_scheme = HTTPBearer(auto_error=False)
 
@@ -335,29 +338,37 @@ def get_sale_extraction_provider() -> SaleExtractionProvider | None:
     )
 
 
-def get_transcription_provider() -> AudioTranscriptionProvider | None:
-    settings = get_settings()
-    provider = (settings.transcription_provider or "none").lower().strip()
-    if provider in {"", "none", "disabled"}:
-        return None
-    if provider == "simulated":
-        return _simulated_transcription_provider
+def _transcription_timeout(settings) -> float:
     configured_timeout = getattr(settings, "transcription_timeout_seconds", None)
-    transcription_timeout = float(
+    return float(
         configured_timeout
         if configured_timeout is not None
         else feature_timeout(FEATURE_TRANSCRIBE_AUDIO)
     )
+
+
+def _build_transcription_provider(
+    provider: str, settings, *, timeout_seconds: float
+) -> AudioTranscriptionProvider | None:
+    if provider in {"", "none", "disabled"}:
+        return None
+    if provider == "simulated":
+        return _simulated_transcription_provider
     if provider == "rodium":
         rodium_key = (settings.rodium_api_key or "").strip()
         if not rodium_key:
             return None
+        rodium_stt_model = (getattr(settings, "rodium_stt_model", "") or "").strip()
+        if not rodium_stt_model:
+            # Pas de repli silencieux vers un modèle conversationnel : la
+            # transcription Rodium est indisponible tant qu'un modèle STT
+            # vérifié n'est pas configuré.
+            return None
         return OpenAITranscriptionProvider(
             api_key=rodium_key,
             api_url=f"{settings.rodium_api_url.rstrip('/')}/audio/transcriptions",
-            model=(getattr(settings, "rodium_stt_model", "") or "").strip()
-            or settings.rodium_fast_model,
-            timeout_seconds=transcription_timeout,
+            model=rodium_stt_model,
+            timeout_seconds=timeout_seconds,
             name="rodium",
         )
     if provider == "openai":
@@ -372,6 +383,72 @@ def get_transcription_provider() -> AudioTranscriptionProvider | None:
             api_key=api_key,
             api_url=settings.transcription_api_url,
             model=settings.transcription_model,
-            timeout_seconds=transcription_timeout,
+            timeout_seconds=timeout_seconds,
+        )
+    if provider == "groq":
+        # Clé et modèle dédiés : aucun repli implicite vers Rodium ou OpenAI.
+        # Le modèle Groq est déjà nu ; l'adaptateur ne doit ni ajouter ni
+        # retirer de préfixe pour ce fournisseur.
+        groq_key = (getattr(settings, "groq_api_key", "") or "").strip()
+        if not groq_key:
+            return None
+        groq_stt_model = (getattr(settings, "groq_stt_model", "") or "").strip()
+        if not groq_stt_model:
+            return None
+        groq_api_url = (getattr(settings, "groq_api_url", "") or "").strip()
+        if not groq_api_url:
+            return None
+        return OpenAITranscriptionProvider(
+            api_key=groq_key,
+            api_url=f"{groq_api_url.rstrip('/')}/audio/transcriptions",
+            model=groq_stt_model,
+            timeout_seconds=timeout_seconds,
+            name="groq",
         )
     return None
+
+
+def transcription_fallback_names(settings, primary: str | None = None) -> list[str]:
+    """Liste ordonnée des secours STT explicitement configurés.
+
+    Valeurs acceptées : ``rodium``, ``openai``, ``groq``. Les doublons, le
+    fournisseur principal et ``simulated`` sont ignorés : un simulateur ne doit
+    jamais masquer une panne de production avec une transcription factice.
+    """
+    raw = (getattr(settings, "transcription_fallback_providers", "") or "").strip()
+    names: list[str] = []
+    for item in raw.split(","):
+        name = item.strip().lower()
+        if name not in {"rodium", "openai", "groq"}:
+            continue
+        if primary and name == primary:
+            continue
+        if name not in names:
+            names.append(name)
+    return names
+
+
+def get_transcription_provider() -> AudioTranscriptionProvider | None:
+    settings = get_settings()
+    provider = (settings.transcription_provider or "none").lower().strip()
+    transcription_timeout = _transcription_timeout(settings)
+    primary = _build_transcription_provider(
+        provider, settings, timeout_seconds=transcription_timeout
+    )
+    if primary is None:
+        return None
+    # Un fournisseur simulé ne participe jamais à une chaîne de secours.
+    if provider not in {"rodium", "openai", "groq"}:
+        return primary
+
+    fallbacks = [
+        built
+        for name in transcription_fallback_names(settings, provider)
+        if (built := _build_transcription_provider(
+            name, settings, timeout_seconds=transcription_timeout
+        ))
+        is not None
+    ]
+    if not fallbacks:
+        return primary
+    return FallbackTranscriptionProvider([primary, *fallbacks])

@@ -36,7 +36,7 @@ async function test(name, fn) {
   current.ms = Date.now() - started
   results.push(current)
   console.log(`${current.ok ? 'ok  ' : 'FAIL'} ${name} (${current.ms} ms)`)
-  if (!current.ok) console.log('     ' + current.error.split('\n').slice(0, 4).join('\n     '))
+  if (!current.ok) console.log('     ' + current.error.split('\n').slice(0, 10).join('\n     '))
 }
 
 function assert(condition, message) {
@@ -148,7 +148,11 @@ async function readBalance(page) {
   return Number(match[1].replace(/[\s\u00a0\u202f]/g, ''))
 }
 
-const browser = await chromium.launch()
+// Microphone factice : Chromium produit un vrai flux audio (aucun périphérique
+// réel n'est utilisé, aucune parole réelle n'est captée).
+const browser = await chromium.launch({
+  args: ['--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream'],
+})
 
 // ---------------------------------------------------------------- commerçant
 const merchant = await browser.newContext({ viewport: { width: 1440, height: 900 } })
@@ -359,6 +363,346 @@ await test('M7 — pas de débordement horizontal (390 / 768 / 1440)', async () 
     await ctx.close()
   }
 })
+
+// ------------------------------------------------------ modes classique/vocal
+// Le navigateur reçoit un microphone factice : ces parcours enregistrent un
+// vrai flux audio (webm/opus) et l'envoient au backend, qui transcrit avec le
+// fournisseur `simulated` (texte fixé par TRANSCRIPTION_SIMULATED_TEXT).
+const modesCtx = await browser.newContext({
+  viewport: { width: 1440, height: 900 },
+  permissions: ['microphone'],
+})
+await modesCtx.addInitScript(() => {
+  // La synthèse vocale est observée, pas remplacée : on vérifie que la réponse
+  // est bien confiée au moteur du navigateur.
+  window.__spoken = []
+  if (window.SpeechSynthesis) {
+    const speak = SpeechSynthesis.prototype.speak
+    SpeechSynthesis.prototype.speak = function (utterance) {
+      window.__spoken.push(utterance.text)
+      try {
+        utterance.onstart?.()
+      } catch {
+        /* ignore */
+      }
+      try {
+        return speak.call(this, utterance)
+      } catch {
+        return undefined
+      }
+    }
+  }
+})
+const modes = await modesCtx.newPage()
+let voiceHistoryCount = null
+let balanceAfterConfirm = null
+
+async function historyItemCount(p) {
+  return p.locator('.voice-history__item').count()
+}
+
+async function openVoiceMode(p) {
+  await p.getByRole('button', { name: 'Vocal', exact: true }).first().click()
+  await p.waitForTimeout(1300)
+}
+
+async function recordTurn(p, { ms = 1600 } = {}) {
+  await p.locator('.voice-orb').click()
+  await p.locator('.voice-status.is-live').first().waitFor({ timeout: 10000 })
+  await p.waitForTimeout(ms)
+  await p.locator('.voice-orb').click()
+}
+
+async function waitForPending(p) {
+  const card = p.locator('.voice-pending')
+  await card.waitFor({ timeout: 20000 })
+  return card
+}
+
+await test('V1 — passage en mode vocal sans perdre la session ni les données', async () => {
+  await loginMerchant(modes)
+  await assertVisible(modes, 'SOLDE DISPONIBLE')
+  await openVoiceMode(modes)
+  assert(modes.url().includes('/assistant'), 'URL vocale attendue, obtenue : ' + modes.url())
+  await modes.getByRole('heading', { name: /Conversation vocale/ }).first().waitFor({ timeout: 8000 })
+  assert(
+    !(await modes.getByText('SOLDE DISPONIBLE', { exact: false }).count()),
+    'le tableau de bord reste affiché en mode vocal',
+  )
+  await assertVisible(modes, 'Prêt')
+  const orb = modes.locator('.voice-orb').first()
+  assert(!(await orb.isDisabled()), 'le bouton micro doit être actif')
+  assert(
+    (await orb.getAttribute('aria-disabled')) === 'false',
+    'le bouton micro s’annonce inactif alors que le navigateur est compatible',
+  )
+  const voiceBusiness = await modes.locator('.voice__business').innerText()
+  assert(voiceBusiness.trim().length > 0, 'nom du commerce absent en mode vocal')
+  voiceHistoryCount = await historyItemCount(modes)
+  assert(voiceHistoryCount > 0, 'aucune conversation affichée pour le commerce de démo')
+  await assertVisible(modes, 'WhatsApp')
+  await modes.screenshot({ path: ART + 'voice-mode-1440.png', fullPage: false })
+})
+
+await test('V2 — enregistrement réel, transcription et aperçu à confirmer', async () => {
+  const startBalance = await readBalance(modes)
+  await modes.evaluate((value) => {
+    window.__voiceStartBalance = value
+  }, startBalance)
+  await openVoiceMode(modes)
+  await recordTurn(modes)
+
+  const card = await waitForPending(modes)
+
+  // Le tour terminé : la transcription réelle remplace l'attente.
+  const transcript = modes.locator('.voice-turn__user:not(.voice-turn__user--pending)').first()
+  await transcript.waitFor({ timeout: 10000 })
+  const transcriptText = await transcript.innerText()
+  assert(
+    /transport/i.test(transcriptText),
+    'transcription affichée inattendue : ' + transcriptText,
+  )
+
+  await card.getByText('Dépense').first().waitFor({ timeout: 10000 })
+  await card.getByText(/5\s000\sFCFA/).first().waitFor({ timeout: 10000 })
+  assert(
+    await card.getByRole('button', { name: 'Confirmer' }).count(),
+    'bouton Confirmer absent de la carte',
+  )
+  assert(
+    await card.getByRole('button', { name: 'Annuler' }).count(),
+    'bouton Annuler absent de la carte',
+  )
+
+  const spoken = await modes.evaluate(() => window.__spoken || [])
+  assert(spoken.length >= 1, 'la réponse n’a pas été confiée à la synthèse vocale')
+  assert(spoken.join(' ').length > 5, 'texte lu vide')
+
+  await modes.screenshot({ path: ART + 'voice-pending-1440.png', fullPage: false })
+})
+
+await test('V3 — un aperçu ne modifie pas le tableau de bord', async () => {
+  const startBalance = await modes.evaluate(() => window.__voiceStartBalance)
+  const afterPending = await readBalance(modes)
+  assert(
+    afterPending === startBalance,
+    `solde modifié avant confirmation : ${startBalance} → ${afterPending}`,
+  )
+
+  await openVoiceMode(modes)
+  await waitForPending(modes)
+})
+
+await test('V4 — confirmation : opération enregistrée et solde rafraîchi', async () => {
+  const card = await waitForPending(modes)
+  await card.getByRole('button', { name: 'Confirmer' }).click()
+  await modes.locator('.voice-alert--decision').first().waitFor({ timeout: 15000 })
+  const message = await modes.locator('.voice-alert--decision').first().innerText()
+  assert(/enregistr/i.test(message), 'confirmation non annoncée : ' + message)
+  await modes.waitForTimeout(800)
+  assert((await modes.locator('.voice-pending').count()) === 0, 'la carte reste affichée après confirmation')
+
+  const startBalance = await modes.evaluate(() => window.__voiceStartBalance)
+  balanceAfterConfirm = await readBalance(modes)
+  assert(
+    balanceAfterConfirm === startBalance - 5000,
+    `solde attendu ${startBalance - 5000}, obtenu ${balanceAfterConfirm}`,
+  )
+  await modes.screenshot({ path: ART + 'voice-confirmed-1440.png', fullPage: false })
+})
+
+await test('V5 — annulation : aucune opération supplémentaire', async () => {
+  await openVoiceMode(modes)
+  await recordTurn(modes)
+  const card = await waitForPending(modes)
+  await card.getByRole('button', { name: 'Annuler' }).click()
+  await modes.locator('.voice-alert--decision').first().waitFor({ timeout: 15000 })
+  const message = await modes.locator('.voice-alert--decision').first().innerText()
+  assert(/annule/i.test(message), 'annulation non annoncée : ' + message)
+  await modes.waitForTimeout(800)
+  assert((await modes.locator('.voice-pending').count()) === 0, 'la carte reste affichée après annulation')
+
+  const afterCancel = await readBalance(modes)
+  assert(
+    afterCancel === balanceAfterConfirm,
+    `l’annulation a modifié le solde : ${balanceAfterConfirm} → ${afterCancel}`,
+  )
+})
+
+await test('V6 — aller-retour entre les deux modes sans doublon de conversation', async () => {
+  await openVoiceMode(modes)
+  const count = await historyItemCount(modes)
+  assert(count >= voiceHistoryCount, 'historique vocal vide après les échanges')
+
+  await modes.getByRole('button', { name: 'Classique', exact: true }).first().click()
+  await modes.waitForTimeout(1200)
+  assert(!modes.url().includes('/assistant'), 'toujours en mode vocal : ' + modes.url())
+  await assertVisible(modes, 'SOLDE DISPONIBLE')
+
+  await openVoiceMode(modes)
+  assert(
+    (await historyItemCount(modes)) === count,
+    'la navigation a créé une conversation supplémentaire',
+  )
+  await modes.getByRole('button', { name: 'Classique', exact: true }).first().click()
+  await modes.waitForTimeout(800)
+})
+
+await test('V7 — rechargement en mode vocal : session et historique conservés', async () => {
+  await modes.goto(BASE + '/#/assistant', { waitUntil: 'domcontentloaded' })
+  await modes.waitForTimeout(1500)
+  await modes.getByRole('heading', { name: /Conversation vocale/ }).first().waitFor({ timeout: 8000 })
+  await modes.reload({ waitUntil: 'domcontentloaded' })
+  await modes.waitForTimeout(1800)
+  await modes.getByRole('heading', { name: /Conversation vocale/ }).first().waitFor({ timeout: 10000 })
+  assert(
+    !(await modes.getByText('Fonctionnalités', { exact: false }).count()),
+    'le rechargement a renvoyé à la landing',
+  )
+  await assertVisible(modes, 'Historique')
+  assert(
+    (await historyItemCount(modes)) === voiceHistoryCount + 1,
+    'le rechargement a modifié l’historique affiché',
+  )
+})
+
+await test('V8 — ouverture d’une conversation de l’historique', async () => {
+  await modes.locator('.voice-history__item').first().click()
+  const dialog = modes.locator('[role="dialog"]').first()
+  await dialog.waitFor({ timeout: 8000 })
+  await dialog.getByText('transport', { exact: false }).first().waitFor({ timeout: 8000 })
+  await modes.keyboard.press('Escape')
+  await modes.waitForTimeout(500)
+})
+
+await test('V9 — le mode vocal ne contourne pas l’authentification', async () => {
+  const anonCtx = await browser.newContext({ viewport: { width: 1440, height: 900 } })
+  const anon = await anonCtx.newPage()
+  await anon.goto(BASE + '/#/assistant', { waitUntil: 'domcontentloaded' })
+  await anon.waitForTimeout(1500)
+  await assertVisible(anon, 'Fonctionnalités')
+  assert(
+    !(await anon.locator('.voice-orb').count()),
+    'l’écran vocal est accessible sans session',
+  )
+  await anonCtx.close()
+})
+
+await test('V10 — mode vocal et tableau de bord sans débordement sur mobile', async () => {
+  const ctx = await browser.newContext({ viewport: { width: 390, height: 844 } })
+  const p = await ctx.newPage()
+  await loginMerchant(p)
+  for (const [label, path] of [['Tableau de bord', '/'], ['Mode vocal', '/assistant']]) {
+    await p.goto(BASE + '/#' + path, { waitUntil: 'domcontentloaded' })
+    await p.waitForTimeout(1200)
+    const overflow = await p.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)
+    assert(overflow <= 1, `${label} déborde de ${overflow} px en 390px`)
+  }
+  await p.goto(BASE + '/#/assistant', { waitUntil: 'domcontentloaded' })
+  await p.waitForTimeout(1000)
+  await p.screenshot({ path: ART + 'voice-mode-390.png', fullPage: false })
+  await p.goto(BASE + '/#/', { waitUntil: 'domcontentloaded' })
+  await p.waitForTimeout(1200)
+  await assertVisible(p, 'SOLDE DISPONIBLE')
+  await ctx.close()
+})
+
+await test('V11 — erreurs backend lisibles, sans renvoi automatique', async () => {
+  const ctx = await browser.newContext({
+    viewport: { width: 1440, height: 900 },
+    permissions: ['microphone'],
+  })
+  const p = await ctx.newPage()
+  await loginMerchant(p)
+  await openVoiceMode(p)
+
+  let hits = 0
+  await p.route('**/api/assistant/voice/turn', async (route) => {
+    hits += 1
+    const detail = hits === 1 ? 'turn_in_progress' : 'transcription_unavailable'
+    await route.fulfill({
+      status: hits === 1 ? 409 : 503,
+      contentType: 'application/json',
+      body: JSON.stringify({ detail }),
+    })
+  })
+
+  await recordTurn(p)
+  await p.getByText(/traite déjà votre message/).first().waitFor({ timeout: 12000 })
+  assert(
+    !(await p.getByRole('button', { name: 'Renvoyer ce message' }).count()),
+    'un renvoi est proposé alors que le tour est en cours',
+  )
+  await p.getByRole('button', { name: 'Fermer' }).click()
+
+  await recordTurn(p)
+  await p.getByText(/momentanément indisponible/).first().waitFor({ timeout: 12000 })
+  assert(hits === 2, `le tour a été envoyé ${hits} fois au lieu de 2`)
+  assert(
+    !(await p.getByRole('button', { name: 'Renvoyer ce message' }).count()),
+    'un renvoi est proposé pour une transcription indisponible',
+  )
+  await p.screenshot({ path: ART + 'voice-error-1440.png', fullPage: false })
+  await ctx.close()
+})
+
+await test('V12 — coupure réseau : renvoi explicite avec la même clé', async () => {
+  const ctx = await browser.newContext({
+    viewport: { width: 1440, height: 900 },
+    permissions: ['microphone'],
+  })
+  const p = await ctx.newPage()
+  await loginMerchant(p)
+  await openVoiceMode(p)
+
+  const keys = []
+  await p.route('**/api/assistant/voice/turn', async (route) => {
+    keys.push(route.request().headers()['idempotency-key'])
+    if (keys.length === 1) {
+      await route.abort('failed')
+      return
+    }
+    await route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({
+        channel: 'web_voice',
+        conversation_id: 'conv-e2e',
+        inbound_message_id: 'msg-e2e',
+        transcript: 'Message renvoyé',
+        reply: 'Le message a bien été reçu.',
+        messages: [],
+        state: 'idle',
+        requires_confirmation: false,
+        requires_clarification: false,
+        pending_confirmation_id: null,
+        duplicate: false,
+        idempotent_replay: true,
+      }),
+    })
+  })
+
+  await recordTurn(p)
+  await p.getByText(/Impossible de joindre BizSense/).first().waitFor({ timeout: 12000 })
+  const retry = p.getByRole('button', { name: 'Renvoyer ce message' })
+  await retry.waitFor({ timeout: 5000 })
+  await retry.click()
+  await p.getByText('Le message a bien été reçu.').first().waitFor({ timeout: 12000 })
+
+  assert(keys.length === 2, `requêtes envoyées : ${keys.length} au lieu de 2`)
+  assert(
+    Boolean(keys[0]) && keys[0] === keys[1],
+    `clé d’idempotence modifiée entre les deux envois : ${keys.join(' / ')}`,
+  )
+  await p.locator('.voice-turn--pending').waitFor({ state: 'detached', timeout: 10000 })
+  assert(
+    (await p.locator('.voice-turn').count()) === 1,
+    'le renvoi a dupliqué le tour affiché',
+  )
+  await ctx.close()
+})
+
+await modesCtx.close()
 
 // ------------------------------------------------------------------- admin
 const adminCtx = await browser.newContext({ viewport: { width: 1440, height: 900 } })

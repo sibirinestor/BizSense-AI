@@ -290,10 +290,65 @@ def test_production_rejects_openai_transcription_without_key():
             )
         )
 
+    # Clé présente, allowlist vide : démarrage OK (échec fermé à l'exécution).
     validate_runtime_security(
         _production_settings(
             transcription_provider="openai",
             transcription_api_key="test-key",
+        )
+    )
+
+    # Allowlist renseignée mais modèle manquant : incohérence refusée.
+    with pytest.raises(RuntimeError, match="must include"):
+        validate_runtime_security(
+            _production_settings(
+                transcription_provider="openai",
+                transcription_api_key="test-key",
+                transcription_model="openai/gpt-transcribe",
+                ai_gateway_allowed_models="openai:google/gemini-3.5-transcribe",
+            )
+        )
+
+    # Configuration valide : clé + modèle présent dans l'allowlist.
+    validate_runtime_security(
+        _production_settings(
+            transcription_provider="openai",
+            transcription_api_key="test-key",
+            transcription_model="openai/gpt-transcribe",
+            ai_gateway_allowed_models="openai:openai/gpt-transcribe",
+        )
+    )
+
+
+def test_production_rejects_rodium_transcription_inconsistent_allowlist():
+    # Allowlist renseignée mais modèle STT manquant : refusé.
+    with pytest.raises(RuntimeError, match="must include"):
+        validate_runtime_security(
+            _production_settings(
+                transcription_provider="rodium",
+                rodium_api_key="test-key",
+                rodium_stt_model="google/gemini-3.5-transcribe",
+                ai_gateway_allowed_models="rodium:google/gemini-3.8-flash",
+            )
+        )
+
+    # Configuration valide.
+    validate_runtime_security(
+        _production_settings(
+            transcription_provider="rodium",
+            rodium_api_key="test-key",
+            rodium_stt_model="google/gemini-3.5-transcribe",
+            ai_gateway_allowed_models="rodium:google/gemini-3.5-transcribe",
+        )
+    )
+
+    # Allowlist vide : démarrage OK (échec fermé à l'exécution).
+    validate_runtime_security(
+        _production_settings(
+            transcription_provider="rodium",
+            rodium_api_key="test-key",
+            rodium_stt_model="google/gemini-3.5-transcribe",
+            ai_gateway_allowed_models="",
         )
     )
 

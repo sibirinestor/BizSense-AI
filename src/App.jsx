@@ -4,6 +4,13 @@ import { Skeleton, Toasts } from './components/ui.jsx'
 import { UIProvider } from './components/modals.jsx'
 import { clearAccessFragment } from './lib/accessLink.js'
 import { GOOGLE_CALLBACK_PATH } from './lib/googleAuth.js'
+import {
+  MODE_CLASSIC,
+  MODE_VOICE,
+  isVoicePath,
+  writeLastClassicPath,
+  writePreferredMode,
+} from './lib/interfaceMode.js'
 import { RouterProvider, useRouter, ROUTES } from './lib/router.jsx'
 import { StoreProvider, useStore } from './lib/store.jsx'
 import { isAdminPathname } from './admin/router/adminRoutes.js'
@@ -20,6 +27,7 @@ const Reports = lazy(() => import('./pages/Reports.jsx'))
 const Settings = lazy(() => import('./pages/Settings.jsx'))
 const WhatsApp = lazy(() => import('./pages/WhatsApp.jsx'))
 const Catalogue = lazy(() => import('./pages/Catalogue.jsx'))
+const VoiceAssistant = lazy(() => import('./pages/VoiceAssistant.jsx'))
 
 const PAGES = {
   '/': Overview,
@@ -95,6 +103,20 @@ function PageSkeleton() {
   )
 }
 
+function VoiceBoot() {
+  return (
+    <div className="voice" aria-busy="true" aria-live="polite">
+      <div className="voice__bar">
+        <span className="sr-only">Chargement du mode vocal…</span>
+      </div>
+      <div className="voice__main">
+        <Skeleton height={360} radius={22} />
+        <Skeleton height={360} radius={18} />
+      </div>
+    </div>
+  )
+}
+
 function Screen() {
   const { path, query } = useRouter()
   const [drawerOpen, setDrawerOpen] = useState(false)
@@ -102,7 +124,23 @@ function Screen() {
   useEffect(() => {
     setDrawerOpen(false)
     document.title = `${ROUTES[path]} · BizSense AI`
+    // Le mode suit la route : aucune donnée métier n'est touchée, seule
+    // l'interface affichée change (et survit à un rechargement).
+    if (isVoicePath(path)) {
+      writePreferredMode(MODE_VOICE)
+    } else {
+      writePreferredMode(MODE_CLASSIC)
+      writeLastClassicPath(path)
+    }
   }, [path])
+
+  if (isVoicePath(path)) {
+    return (
+      <Suspense fallback={<VoiceBoot />}>
+        <VoiceAssistant />
+      </Suspense>
+    )
+  }
 
   const Page = PAGES[path] || Overview
   const key = `${path}?${new URLSearchParams(query).toString()}`
