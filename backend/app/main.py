@@ -640,9 +640,13 @@ def on_startup() -> None:
     # module : on réapplique le format JSON pour que les logs restent
     # exploitables en production.
     setup_logging(environment=settings.app_env, force=True)
-    validate_runtime_security()
-    _log_whatsapp_configuration()
-    init_db()
+    try:
+        validate_runtime_security()
+        _log_whatsapp_configuration()
+        init_db()
+    except Exception as exc:  # noqa: BLE001 - expose the real startup failure
+        logger.exception("STARTUP FAILED: %s: %s", type(exc).__name__, exc)
+        raise
     # Reprend les messages WhatsApp acquittés mais non traités si Render a
     # redémarré le service. La tâche s'exécute après le démarrage, sans bloquer
     # les healthchecks.
