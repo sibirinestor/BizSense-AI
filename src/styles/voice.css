@@ -667,40 +667,145 @@
 @media (max-width: 960px) {
   .voice__layout {
     grid-template-columns: 1fr;
+    gap: 16px;
   }
   .voice-side {
     order: 2;
+  }
+  .voice__title {
+    font-size: 32px;
   }
 }
 
 @media (max-width: 640px) {
   .voice__bar {
     flex-wrap: wrap;
-    padding: 10px 14px;
+    gap: 8px 10px;
+    padding: 10px 12px;
+    min-height: 0;
+  }
+  .voice__brand img {
+    height: 28px;
+  }
+  .voice__switch {
+    order: 2;
+    width: 100%;
+    margin-left: 0;
+  }
+  .voice__switch .mode-switch {
+    width: 100%;
+    display: grid;
+    grid-template-columns: 1fr 1fr;
   }
   .voice__session {
     order: 3;
     width: 100%;
     align-items: flex-start;
+    flex-direction: row;
+    justify-content: space-between;
+    gap: 6px;
+  }
+  .voice__exit {
+    width: 100%;
+    justify-content: center;
   }
   .voice__main {
-    padding: 16px 14px 32px;
+    padding: 14px 12px 28px;
+    gap: 14px;
   }
   .voice__title {
-    font-size: 28px;
+    font-size: 24px;
+  }
+  .voice__sub {
+    font-size: 13px;
   }
   .voice-room {
-    min-height: 520px;
+    border-radius: 18px;
+    min-height: 0;
   }
   .voice-room__head {
-    padding: 14px 16px;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 8px;
+    padding: 12px 14px;
   }
-  .voice-room__composer {
-    padding: 12px 16px;
+  .voice-room__session {
+    width: 100%;
+  }
+  .voice-room__state {
+    align-self: flex-start;
+    max-width: 100%;
+    font-size: 11px;
+  }
+  .voice-room__chat {
+    padding: 16px 12px 12px;
+    gap: 10px;
   }
   .voice-bubble__body,
-  .voice-example {
+  .voice-example,
+  .voice-turn__user {
     max-width: 100%;
+  }
+  .voice-turn__audio audio {
+    max-width: 100%;
+  }
+  .voice-room__composer {
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 10px 12px;
+    padding: 12px 14px;
+  }
+  .voice-orb {
+    width: 52px;
+    height: 52px;
+  }
+  .voice-room__hint {
+    flex: 1 1 120px;
+    min-width: 0;
+  }
+  .voice-room__hint strong {
+    font-size: 14px;
+  }
+  .voice-room__hint span {
+    font-size: 11px;
+  }
+  .voice-wave {
+    width: 100%;
+    order: 3;
+    justify-content: center;
+    height: 18px;
+  }
+  .voice-pending {
+    padding: 12px;
+  }
+  .voice-pending__actions {
+    flex-direction: column;
+  }
+  .voice-pending__actions .btn {
+    width: 100%;
+    justify-content: center;
+  }
+  .voice-history-card,
+  .voice-rule-card {
+    padding: 14px;
+  }
+  .voice-history__item {
+    padding: 10px;
+  }
+  .voice-alert {
+    font-size: 12px;
+  }
+}
+
+@media (max-width: 420px) {
+  .voice__title {
+    font-size: 22px;
+  }
+  .voice-room__composer {
+    gap: 8px;
+  }
+  .voice-wave span:nth-child(n+7) {
+    display: none;
   }
 }
 
