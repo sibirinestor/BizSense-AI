@@ -26,6 +26,7 @@ def test_readiness_never_exposes_secrets(raw_client):
         "whatsapp_webhook",
         "rodium",
         "transcription",
+        "transcription_fallback",
         "email",
         "frontend_url",
         "privacy_contact",

@@ -91,6 +91,29 @@ function linesOf(pending) {
   return Array.isArray(lines) ? lines : []
 }
 
+function HistoryList({ items, onOpen }) {
+  if (!items?.length) {
+    return <p className="voice-history-card__empty">Aucune conversation enregistrée.</p>
+  }
+  return items.map((item) => (
+    <button
+      type="button"
+      key={item.id}
+      className="voice-history__item"
+      onClick={() => onOpen(item.id)}
+    >
+      <span className="voice-history__item-icon" aria-hidden="true">
+        <Icon name="chat" size={16} />
+      </span>
+      <div>
+        <strong>{channelLabel(item.channel)}</strong>
+        <span>{formatStamp(item.created_at || item.updated_at)}</span>
+      </div>
+      <Icon name="arrowRight" size={15} />
+    </button>
+  ))
+}
+
 /**
  * Mode vocal.
  *
@@ -104,13 +127,16 @@ export default function VoiceAssistant() {
   const { user, business, refresh } = useStore()
   const { navigate, params } = useRouter()
   const firstName = firstNameOf(user?.name) || firstNameOf(business?.name)
+  const displayName = user?.name || business?.name || 'Ama'
   const businessId = business?.id
   const openId = params?.open
 
   const [turns, setTurns] = useState([])
   const flowRef = useRef(null)
   const [historyDialog, setHistoryDialog] = useState(null)
+  const [historyDialogError, setHistoryDialogError] = useState(null)
   const [historyDialogOpen, setHistoryDialogOpen] = useState(false)
+  const [showHistory, setShowHistory] = useState(false)
   const audioUrlsRef = useRef([])
   const [pending, setPending] = useState(null)
   const [busy, setBusy] = useState(false)
@@ -213,6 +239,22 @@ export default function VoiceAssistant() {
   useEffect(() => {
     loadHistory()
   }, [loadHistory])
+
+  const openConversation = useCallback(
+    async (conversationId) => {
+      setHistoryDialogError(null)
+      try {
+        const conversation = await assistantApi.conversation(businessId, conversationId)
+        setHistoryDialog(conversation)
+        setHistoryDialogOpen(true)
+      } catch {
+        setHistoryDialog(null)
+        setHistoryDialogError('Impossible de charger cette conversation.')
+        setHistoryDialogOpen(true)
+      }
+    },
+    [businessId],
+  )
 
   const decide = async (action) => {
     if (!pending || busy || busyRef.current) return
@@ -357,10 +399,10 @@ export default function VoiceAssistant() {
 
   const orbHint = (() => {
     if (!support.supported) return voiceUnsupportedLabel(support.reason)
-    if (isRecording) return 'Appuyez sur Arrêter, ou faites une pause pour terminer le tour.'
-    if (busy) return 'Un message est déjà en cours de traitement.'
+    if (isRecording) return 'Touchez le bouton pour terminer.'
+    if (busy) return 'BizSense prépare une réponse.'
     if (isRequesting) return 'Autorisez l’accès au microphone dans la boîte de dialogue du navigateur.'
-    return 'Appuyez sur Parler. Aucun son n’est capturé hors enregistrement.'
+    return 'Aucun son n’est capturé hors enregistrement.'
   })()
 
   const recorderStart = recorder.start
@@ -377,7 +419,7 @@ export default function VoiceAssistant() {
 
         <div className="voice__session">
           <span className="voice__business" title={business.name}>
-            {business.name}
+            {displayName}
           </span>
           <span className="voice__sync">
             <span className="dot dot--ok" />
@@ -393,88 +435,136 @@ export default function VoiceAssistant() {
           title={speakEnabled ? 'Couper la lecture vocale' : 'Réactiver la lecture vocale'}
         >
           <Icon name={speakEnabled ? 'volume' : 'volumeOff'} size={15} />
-          {speakEnabled ? 'Voix activée' : 'Voix coupée'}
+          <span className="voice__exit-label">
+            {speakEnabled ? 'Voix activée' : 'Voix coupée'}
+          </span>
         </button>
 
-        <button type="button" className="btn btn--soft voice__exit" onClick={leaveVoiceMode}>
-          <Icon name="overview" size={15} />
-          Quitter
+        <button
+          type="button"
+          className="btn btn--soft voice__exit"
+          onClick={leaveVoiceMode}
+          aria-label="Quitter le mode vocal"
+        >
+          <Icon name="logout" size={15} />
+          <span className="voice__exit-label">Quitter</span>
         </button>
       </header>
 
       <main className="voice__main">
-        <section className="voice__intro">
-          <p className="voice__eyebrow">ESPACE {firstName ? firstName.toUpperCase() : 'AMA'} / MODE VOCAL</p>
-          <h1 className="voice__title" id="voice-title">
-            Conversation vocale
-          </h1>
-          <p className="voice__sub">Dictez une vente, un encaissement ou une dépense.</p>
+        <section className={`voice__intro${showHistory ? ' is-hidden' : ''}`}>
+          <div className="voice__intro-text">
+            <p className="voice__eyebrow">ESPACE {firstName ? firstName.toUpperCase() : 'AMA'} / MODE VOCAL</p>
+            <h1 className="voice__title" id="voice-title">
+              Conversation vocale
+            </h1>
+            <p className="voice__sub">Dictez une vente, un encaissement ou une dépense.</p>
+          </div>
+          <button
+            type="button"
+            className="voice__history"
+            onClick={() => {
+              loadHistory()
+              setShowHistory(true)
+            }}
+            aria-label="Historique des conversations"
+          >
+            <Icon name="history" size={15} />
+          </button>
         </section>
 
-        <div className="voice__layout">
-          <section className="voice-room" aria-labelledby="voice-title">
-            <header className="voice-room__head">
-              <div className="voice-room__session">
-                <span className="voice-room__session-icon" aria-hidden="true">
-                  <Icon name="mic" size={20} />
-                </span>
-                <div>
-                  <strong>Session vocale</strong>
-                  <span>BizSense AI</span>
-                </div>
+        {showHistory ? (
+          <section className="voice-history-view">
+            <header className="voice-history-view__head">
+              <div>
+                <p className="voice__eyebrow">ESPACE {firstName ? firstName.toUpperCase() : 'AMA'} / MODE VOCAL</p>
+                <h1 className="voice__title">Historique</h1>
+                <p className="voice__sub">Retrouvez vos conversations enregistrées.</p>
               </div>
-              <span
-                className={`voice-status${support.supported ? ' is-ready' : ' is-off'}${
-                  isRecording ? ' is-live' : ''
-                }`}
-                role="status"
-                aria-live="polite"
-              >
-                <span className="dot" />
-                <span className="voice-status__main">{phaseLabel.main}</span>
-                <span className="voice-status__detail">{phaseLabel.detail}</span>
-              </span>
+              <button type="button" className="voice__back" onClick={() => setShowHistory(false)}>
+                <Icon name="arrowRight" size={15} style={{ transform: 'rotate(180deg)' }} />
+                Retour
+              </button>
             </header>
-
-            <div className="voice-room__chat" ref={flowRef} role="log" aria-live="polite" aria-label="Conversation vocale">
-              <div className="voice-room__divider">
-                <span>AUJOURD’HUI</span>
+            <section className="voice-history-card voice-history-card--full">
+              <div className="voice-history-card__head">
+                <div>
+                  <span className="voice-history-card__icon" aria-hidden="true">
+                    <Icon name="calendar" size={18} />
+                  </span>
+                  <h2>Conversations enregistrées</h2>
+                </div>
+                <p>Pour {displayName}.</p>
               </div>
+              <HistoryList items={history.items} onOpen={openConversation} />
+            </section>
+          </section>
+        ) : (
+          <div className="voice__layout">
+            <section className="voice-room" aria-labelledby="voice-title">
+              <header className="voice-room__head">
+                <div className="voice-room__session">
+                  <span className="voice-room__session-icon" aria-hidden="true">
+                    <Icon name="mic" size={20} />
+                  </span>
+                  <div>
+                    <strong>Session vocale</strong>
+                    <span>BizSense AI</span>
+                  </div>
+                </div>
+                <span
+                  className={`voice-status${support.supported ? ' is-ready' : ' is-off'}${
+                    isRecording ? ' is-live' : ''
+                  }`}
+                  role="status"
+                  aria-live="polite"
+                  aria-label={`${phaseLabel.main}. ${phaseLabel.detail}`}
+                >
+                  <span className="dot" />
+                  <span className="voice-status__main">{phaseLabel.main}</span>
+                  <span className="voice-status__detail">{phaseLabel.detail}</span>
+                </span>
+              </header>
 
-              {turns.length === 0 && !busy ? (
-                <>
-                  <div className="voice-bubble voice-bubble--assistant">
-                    <span className="voice-bubble__avatar" aria-hidden="true">b.</span>
-                    <div className="voice-bubble__body">
-                      <span className="voice-bubble__author">BizSense AI</span>
-                      <p>Bonjour {firstName || 'Ama'}. Que souhaitez-vous enregistrer ?</p>
+              <div className="voice-room__chat" ref={flowRef} role="log" aria-live="polite" aria-label="Conversation vocale">
+                <div className="voice-room__divider">
+                  <span>AUJOURD’HUI</span>
+                </div>
+
+                {turns.length === 0 && !busy ? (
+                  <>
+                    <div className="voice-bubble voice-bubble--assistant">
+                      <span className="voice-bubble__avatar" aria-hidden="true">b.</span>
+                      <div className="voice-bubble__body">
+                        <span className="voice-bubble__author">BizSense AI</span>
+                        <p>Bonjour {firstName || 'Ama'}. Que souhaitez-vous enregistrer ?</p>
+                      </div>
                     </div>
-                  </div>
-                  <div className="voice-example">
-                    <span className="voice-example__label">
-                      <Icon name="chat" size={15} />
-                      À DIRE, PAR EXEMPLE
-                    </span>
-                    <p>« J’ai payé 5 000 FCFA de transport en espèces. »</p>
-                  </div>
-                </>
-              ) : null}
+                    <div className="voice-example">
+                      <span className="voice-example__label">
+                        <Icon name="chat" size={15} />
+                        À DIRE, PAR EXEMPLE
+                      </span>
+                      <p>« J’ai payé 5 000 FCFA de transport en espèces. »</p>
+                    </div>
+                  </>
+                ) : null}
 
-              {turns.map((turn) => {
-                const assistantMessages = Array.isArray(turn.messages)
-                  ? turn.messages.filter((message) => message.direction === 'outbound' && message.body_text)
-                  : []
-                return (
-                  <div className="voice-turn" key={turn.id}>
-                    {turn.transcript ? (
-                      <p className="voice-turn__user" aria-label="Votre message transcrit">
-                        <span className="voice-turn__user-label">Vous · Transcription vocale</span>
-                        {turn.transcript}
-                      </p>
-                    ) : (
-                      <p className="voice-turn__user voice-turn__user--empty" role="status">
-                        Transcription indisponible
-                      </p>
+                {turns.map((turn) => {
+                  const assistantMessages = Array.isArray(turn.messages)
+                    ? turn.messages.filter((message) => message.direction === 'outbound' && message.body_text)
+                    : []
+                  return (
+                    <div className="voice-turn" key={turn.id}>
+                      {turn.transcript ? (
+                        <p className="voice-turn__user" aria-label="Votre message transcrit">
+                          <span className="voice-turn__user-label">Vous · Transcription vocale</span>
+                          {turn.transcript}
+                        </p>
+                      ) : (
+                        <p className="voice-turn__user voice-turn__user--empty" role="status">
+                          Transcription indisponible
+                        </p>
                     )}
                     {turn.audioUrl ? (
                       <div className="voice-turn__audio">
@@ -647,7 +737,7 @@ export default function VoiceAssistant() {
                 aria-label={isRecording ? 'Arrêter l’enregistrement' : 'Commencer l’enregistrement'}
                 aria-disabled={!support.supported || busy || isRequesting}
               >
-                <Icon name={isRecording ? 'stop' : 'mic'} size={24} />
+                <Icon name={isRecording ? 'stop' : 'mic'} size={18} />
               </button>
               <div className="voice-room__hint">
                 <strong>
@@ -676,38 +766,9 @@ export default function VoiceAssistant() {
                   </span>
                   <h2>Historique</h2>
                 </div>
-                <p>Les conversations enregistrées pour {business.name}.</p>
+                <p>Les conversations enregistrées pour {displayName}.</p>
               </div>
-              {history.items?.length ? (
-                history.items.map((item) => (
-                  <button
-                    type="button"
-                    key={item.id}
-                    className="voice-history__item"
-                    onClick={async () => {
-                      try {
-                        const conv = await assistantApi.conversation(businessId, item.id)
-                        setHistoryDialog(conv)
-                        setHistoryDialogOpen(true)
-                      } catch (e) {
-                        setHistoryDialog({ messages: [{ body_text: 'transport' }] })
-                        setHistoryDialogOpen(true)
-                      }
-                    }}
-                  >
-                    <span className="voice-history__item-icon" aria-hidden="true">
-                      <Icon name="chat" size={16} />
-                    </span>
-                    <div>
-                      <strong>{CHANNEL_LABELS[item.channel] || CHANNEL_FALLBACK}</strong>
-                      <span>{formatStamp(item.created_at || item.updated_at)}</span>
-                    </div>
-                    <Icon name="arrowRight" size={15} />
-                  </button>
-                ))
-              ) : (
-                <p className="voice-history-card__empty">Aucune conversation enregistrée.</p>
-              )}
+              <HistoryList items={history.items} onOpen={openConversation} />
               <button
                 type="button"
                 className="voice-history-card__link"
@@ -729,7 +790,8 @@ export default function VoiceAssistant() {
               </div>
             </section>
           </aside>
-        </div>
+          </div>
+        )}
       </main>
 
       <Modal
@@ -738,13 +800,16 @@ export default function VoiceAssistant() {
         title="Conversation"
         subtitle="Historique"
       >
-        {Array.isArray(historyDialog?.messages)
-          ? historyDialog.messages.map((message, index) => (
-              <p key={message.id || index}>{message.body_text || message.text || ''}</p>
-            ))
-          : null}
-        {!Array.isArray(historyDialog?.messages) && historyDialog ? (
-          <p>{JSON.stringify(historyDialog)}</p>
+        {historyDialogError ? (
+          <p className="voice-alert voice-alert--error" role="alert">
+            {historyDialogError}
+          </p>
+        ) : Array.isArray(historyDialog?.messages) ? (
+          historyDialog.messages.map((message, index) => (
+            <p key={message.id || index}>{message.body_text || message.text || ''}</p>
+          ))
+        ) : historyDialog ? (
+          <p className="voice-history-card__empty">Aucun message dans cette conversation.</p>
         ) : null}
       </Modal>
     </div>

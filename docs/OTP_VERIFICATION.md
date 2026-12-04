@@ -52,6 +52,8 @@ Compatibles : `/api/auth/register`, `/api/auth/login`, `/api/auth/verify`, `/api
 
 **Resend:** `RESEND_API_KEY`, `RESEND_FROM_EMAIL`, `RESEND_REPLY_TO`, `RESEND_TIMEOUT_SECONDS`. Secrets backend. `EMAIL_PROVIDER=resend` ou `smtp` explicite ; console interdit production/staging. Mock local explicite ; **jamais fallback silencieux prod/staging**. `RESEND_API_KEY` absent prod => `503`. **Vérifier domaine d'envoi Resend** (DNS SPF/DKIM/DMARC, `from` aligné, domain verified). Quotas/429 => `503` provider. Timeouts/HTTP/config/unavailable normalisés. Jamais logger code/secret.
 
+**Gmail API OAuth:** `EMAIL_PROVIDER=gmail`, `GMAIL_CLIENT_ID`, `GMAIL_CLIENT_SECRET`, `GMAIL_REFRESH_TOKEN`, `GMAIL_SENDER`, `GMAIL_TOKEN_URL`, `GMAIL_API_BASE_URL`, `GMAIL_TIMEOUT_SECONDS`. HTTPS 443 uniquement : contourne le filtrage des ports 25/465/587 sans proxy. Le refresh token est un secret backend durable ; jamais dans `render.yaml` ni Git. `GMAIL_SENDER` doit être le compte autorisé (ou un alias vérifié), sinon `403 PERMISSION_DENIED`. Compte Gmail gratuit : ~500 destinataires/jour. Consentement externe en statut « Testing » => refresh token expirant à 7 jours ; publier l'application (exception usage personnel, écran non vérifié) pour un jeton durable. Erreurs normalisées : `invalid_grant` (jeton révoqué/expiré), `429` (quota), `403` (alias non autorisé). Jamais logger jeton, secret, destinataire ni code.
+
 **Meta WhatsApp Cloud:** `WHATSAPP_PROVIDER=cloud`, `WHATSAPP_ACCESS_TOKEN`, `WHATSAPP_PHONE_NUMBER_ID`, `WHATSAPP_BUSINESS_ACCOUNT_ID`, `WHATSAPP_API_VERSION`, `WHATSAPP_APP_SECRET`, `WHATSAPP_VERIFY_TOKEN`, `WHATSAPP_GRAPH_BASE_URL`, `WHATSAPP_TIMEOUT_SECONDS`, aliases `META_*`. `WHATSAPP_OTP_TEMPLATE_NAME`, `WHATSAPP_OTP_TEMPLATE_LANGUAGE`, `WHATSAPP_OTP_TEMPLATE_BUTTON_INDEX`. `WHATSAPP_PROVIDER=simulated` local. **Jamais simulation présentée comme envoi réel.** Jamais envoi réel sans credentials + template. **Pas contournement Meta.**
 
 ## Template WhatsApp approuvé
@@ -65,6 +67,15 @@ Créer dans Meta Business **template d'authentification** (category Authenticati
 3. Migration locale `0029_verification_requests` + `0030_otp_hardening`. **Alembic local isolé seulement.**
 4. `POST .../request`.
 5. **Pas de test réel sans autorisation explicite.**
+
+## Gmail OAuth staging/prod
+
+1. Google Cloud Console : Gmail API activée, écran de consentement externe, scope `gmail.send`, compte Gmail testeur ajouté.
+2. Client OAuth « Desktop app » ; `GMAIL_CLIENT_ID` et `GMAIL_CLIENT_SECRET` backend.
+3. `python -m scripts.gmail_oauth_setup` en local (serveur loopback) ; copier le refresh token dans `GMAIL_REFRESH_TOKEN`.
+4. `GMAIL_SENDER` = compte autorisé ; `EMAIL_PROVIDER=gmail`.
+5. `POST .../request`, vérifier la réception réelle et les logs Gmail API.
+6. **Pas de test réel sans autorisation explicite.**
 
 ## Tests
 

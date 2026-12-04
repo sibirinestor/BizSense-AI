@@ -23,4 +23,8 @@ EXPOSE 8000
 # FORWARDED_ALLOW_IPS doit rester restreint lorsque le conteneur est joignable
 # directement. Derrière un proxy géré (Render), le définir explicitement à la
 # valeur fournie par l'hébergeur ("*" uniquement si le port est privé).
-CMD ["sh", "-c", "uvicorn app.main:app --host 0.0.0.0 --port ${PORT:-8000} --proxy-headers --forwarded-allow-ips=${FORWARDED_ALLOW_IPS:-127.0.0.1}"]
+#
+# La migration est appliquée ici avant Uvicorn : le plan gratuit Render
+# n'exécute pas preDeployCommand. `scripts.migrate` est idempotent et ne fait
+# qu'un `upgrade head`; avec une seule instance, il n'y a pas de course.
+CMD ["sh", "-c", "python -m scripts.migrate && exec uvicorn app.main:app --host 0.0.0.0 --port ${PORT:-8000} --proxy-headers --forwarded-allow-ips=${FORWARDED_ALLOW_IPS:-127.0.0.1}"]

@@ -2562,6 +2562,61 @@
   text-decoration: underline;
 }
 
+/* Connexion Google : bouton neutre au-dessus du formulaire, avec la mention
+   d'acceptation et un séparateur « ou ». */
+.auth-google {
+  margin-top: 18px;
+}
+
+.auth-card .btn.auth-google__btn {
+  gap: 10px;
+  border: 1px solid var(--auth-line-strong);
+  background: #fff;
+  color: var(--ink-2);
+  box-shadow: 0 1px 2px rgba(10, 53, 44, 0.04);
+}
+
+.auth-card .btn.auth-google__btn:hover:not(:disabled) {
+  background: var(--auth-soft);
+}
+
+.auth-google__mark {
+  flex: 0 0 auto;
+}
+
+.auth-google__note {
+  margin: 8px 2px 0;
+  color: var(--muted);
+  font-size: 11px;
+  line-height: 1.5;
+  text-align: center;
+}
+
+.auth-google__note a {
+  color: var(--ink);
+  text-decoration: underline;
+}
+
+.auth-divider {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin: 18px 0 2px;
+  color: var(--muted);
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.auth-divider::before,
+.auth-divider::after {
+  content: '';
+  flex: 1;
+  height: 1px;
+  background: var(--auth-line);
+}
+
 .auth-card__note {
   display: flex;
   align-items: flex-start;

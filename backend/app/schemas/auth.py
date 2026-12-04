@@ -131,6 +131,22 @@ class LoginRequest(BaseModel):
         return value.strip().lower()
 
 
+class GoogleLoginRequest(BaseModel):
+    """Échange du code OAuth Google contre une session BizSense.
+
+    ``code_verifier`` provient de la paire PKCE générée par le frontend.
+    ``accept_terms`` n'est utilisé que si aucun compte n'existe encore pour
+    l'e-mail Google vérifié.
+    """
+
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+
+    code: str = Field(..., min_length=1, max_length=4096)
+    code_verifier: str = Field(..., min_length=43, max_length=128)
+    redirect_uri: str = Field(..., min_length=1, max_length=2048)
+    accept_terms: bool = False
+
+
 class TokenResponse(BaseModel):
     # Absent en mode cookie : le navigateur ne reçoit jamais le jeton de
     # session, qui reste dans un cookie HttpOnly.
