@@ -340,9 +340,9 @@ export default function AdminLogin() {
                   id="admin-mfa"
                   className="admin-input"
                   type="text"
-                  inputMode="numeric"
+                  inputMode="text"
                   autoComplete="one-time-code"
-                  maxLength={6}
+                  maxLength={64}
                   placeholder="Code à 6 chiffres ou code de récupération"
                   value={mfaCode}
                   onChange={(event) => {

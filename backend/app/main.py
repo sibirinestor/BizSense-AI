@@ -58,6 +58,26 @@ def _cors_allowed_origins(cfg) -> list[str]:
     return list(cfg.cors_origin_list)
 
 
+def _missing_gmail_settings(s) -> list[str]:
+    """Noms des réglages Gmail OAuth absents, jamais leurs valeurs."""
+    checks = (
+        ("GMAIL_CLIENT_ID", getattr(s, "gmail_client_id", "")),
+        ("GMAIL_CLIENT_SECRET", getattr(s, "gmail_client_secret", "")),
+        ("GMAIL_REFRESH_TOKEN", getattr(s, "gmail_refresh_token", "")),
+        ("GMAIL_SENDER", getattr(s, "gmail_sender", "")),
+    )
+    return [name for name, value in checks if not (value or "").strip()]
+
+
+def _google_oauth_values(s) -> dict[str, str]:
+    """Réglages Google Sign-In, sans jamais exposer le client secret."""
+    return {
+        "GOOGLE_OAUTH_CLIENT_ID": (getattr(s, "google_oauth_client_id", "") or "").strip(),
+        "GOOGLE_OAUTH_CLIENT_SECRET": (getattr(s, "google_oauth_client_secret", "") or "").strip(),
+        "GOOGLE_OAUTH_REDIRECT_URI": (getattr(s, "google_oauth_redirect_uri", "") or "").strip(),
+    }
+
+
 def _missing_whatsapp_cloud_settings(s) -> list[str]:
     """Noms des réglages Cloud absents, jamais leurs valeurs."""
     checks = (
@@ -127,9 +147,9 @@ def validate_runtime_security(cfg=None) -> None:
             )
 
         email_provider = (getattr(s, "email_provider", "") or "console").strip().lower()
-        if email_provider not in {"smtp", "resend"}:
+        if email_provider not in {"smtp", "resend", "gmail"}:
             raise RuntimeError(
-                "EMAIL_PROVIDER must be smtp or resend when APP_ENV is production or "
+                "EMAIL_PROVIDER must be smtp, resend or gmail when APP_ENV is production or "
                 "staging; console mode would log verification codes and links."
             )
         if email_provider == "resend":
@@ -137,6 +157,32 @@ def validate_runtime_security(cfg=None) -> None:
                 raise RuntimeError("RESEND_API_KEY must be configured when EMAIL_PROVIDER=resend.")
             if not (getattr(s, "resend_from_email", "") or "").strip():
                 raise RuntimeError("RESEND_FROM_EMAIL must be configured when EMAIL_PROVIDER=resend.")
+        if email_provider == "gmail":
+            missing = _missing_gmail_settings(s)
+            if missing:
+                raise RuntimeError(
+                    f"{', '.join(missing)} must be configured when EMAIL_PROVIDER=gmail."
+                )
+
+        # Google Sign-In : fonctionnalité optionnelle, mais jamais à moitié
+        # configurée en staging/production. Le callback doit être HTTPS.
+        google_values = _google_oauth_values(s)
+        if any(google_values.values()) and not all(google_values.values()):
+            missing = [name for name, value in google_values.items() if not value]
+            raise RuntimeError(
+                f"{', '.join(missing)} must be configured together for Google sign-in."
+            )
+        if all(google_values.values()):
+            if not google_values["GOOGLE_OAUTH_REDIRECT_URI"].lower().startswith("https://"):
+                raise RuntimeError(
+                    "GOOGLE_OAUTH_REDIRECT_URI must use HTTPS when APP_ENV is production or staging."
+                )
+            for name, attr in (
+                ("GOOGLE_OAUTH_TOKEN_URL", "google_oauth_token_url"),
+                ("GOOGLE_OAUTH_USERINFO_URL", "google_oauth_userinfo_url"),
+            ):
+                if not (getattr(s, attr, "") or "").strip().lower().startswith("https://"):
+                    raise RuntimeError(f"{name} must use HTTPS.")
         if not restricted_env:
             pass
 
@@ -197,9 +243,9 @@ def validate_runtime_security(cfg=None) -> None:
                 "verify-full) when APP_ENV is production."
             )
     email_provider = (getattr(s, "email_provider", "") or "console").lower()
-    if email_provider not in {"smtp", "resend"}:
+    if email_provider not in {"smtp", "resend", "gmail"}:
         raise RuntimeError(
-            "EMAIL_PROVIDER must be smtp or resend in production; console mode would log "
+            "EMAIL_PROVIDER must be smtp, resend or gmail in production; console mode would log "
             "verification and password-reset links."
         )
     if email_provider == "resend":
@@ -210,6 +256,18 @@ def validate_runtime_security(cfg=None) -> None:
         base_url = (getattr(s, "resend_api_base_url", "") or "").strip().lower()
         if not base_url.startswith("https://"):
             raise RuntimeError("RESEND_API_BASE_URL must use HTTPS.")
+    if email_provider == "gmail":
+        missing = _missing_gmail_settings(s)
+        if missing:
+            raise RuntimeError(
+                f"{', '.join(missing)} must be configured when EMAIL_PROVIDER=gmail."
+            )
+        if "@" not in (getattr(s, "gmail_sender", "") or ""):
+            raise RuntimeError("GMAIL_SENDER must be a valid email address.")
+        token_url = (getattr(s, "gmail_token_url", "") or "").strip().lower()
+        api_base = (getattr(s, "gmail_api_base_url", "") or "").strip().lower()
+        if not token_url.startswith("https://") or not api_base.startswith("https://"):
+            raise RuntimeError("GMAIL_TOKEN_URL and GMAIL_API_BASE_URL must use HTTPS.")
     smtp_from = (getattr(s, "smtp_from", "") or "").strip()
     smtp_host = (getattr(s, "smtp_host", "") or "").strip()
     if email_provider == "smtp" and (not smtp_host or not smtp_from):

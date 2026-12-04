@@ -65,6 +65,10 @@ export function newIdempotencyKey() {
 export const authApi = {
   register: (payload) => api.post('/api/auth/register', payload),
   login: (payload) => api.post('/api/auth/login', payload),
+  // Connexion Google : la config est publique (client_id + callback), l'échange
+  // du code se fait côté backend avec le client secret.
+  googleConfig: () => api.get('/api/auth/google/config'),
+  googleLogin: (payload) => api.post('/api/auth/google', payload),
   requestLoginCode: (phoneNumber) =>
     api.post('/api/auth/otp/request', { phone_number: phoneNumber }),
   verifyLoginCode: (phoneNumber, code) =>

@@ -41,6 +41,7 @@ os.environ["MESSAGE_UNDERSTANDING_PROVIDER"] = "none"
 
 from app.api.deps import _simulated_provider  # noqa: E402
 from app.api.routes.auth import (  # noqa: E402
+    google_login_limiter,
     login_rate_limiter,
     registration_limiter,
     reset_request_ip_limiter,
@@ -92,12 +93,14 @@ def clean_database():
     login_rate_limiter.clear()
     registration_limiter.clear()
     reset_request_ip_limiter.clear()
+    google_login_limiter.clear()
     access_exchange_limiter.clear()
     yield
     _simulated_provider.clear()
     login_rate_limiter.clear()
     registration_limiter.clear()
     reset_request_ip_limiter.clear()
+    google_login_limiter.clear()
     access_exchange_limiter.clear()
 
 

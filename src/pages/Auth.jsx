@@ -9,6 +9,14 @@ import {
   isDefinitiveAccessFailure,
   readAccessToken,
 } from '../lib/accessLink.js'
+import {
+  clearGoogleCallbackUrl,
+  describeGoogleAuthError,
+  describeGoogleCallbackError,
+  readGoogleCallback,
+  startGoogleAuth,
+  takeGoogleAuthState,
+} from '../lib/googleAuth.js'
 import { PRIVACY_URL, TERMS_URL } from '../lib/siteConfig.js'
 import {
   OTP_CODE_LENGTH,
@@ -67,6 +75,36 @@ function EyeIcon({ open }) {
     >
       <path d="M3 12s3.4-6 9-6c2 0 3.8.8 5.2 1.9M21 12s-3.4 6-9 6c-2 0-3.8-.8-5.2-1.9" />
       <circle cx="12" cy="12" r="2.6" />
+    </svg>
+  )
+}
+
+function GoogleMark() {
+  return (
+    <svg
+      className="auth-google__mark"
+      width="18"
+      height="18"
+      viewBox="0 0 18 18"
+      aria-hidden="true"
+      focusable="false"
+    >
+      <path
+        fill="#4285F4"
+        d="M17.64 9.205c0-.639-.057-1.252-.164-1.841H9v3.481h4.844a4.14 4.14 0 0 1-1.796 2.716v2.259h2.908c1.702-1.567 2.684-3.875 2.684-6.615Z"
+      />
+      <path
+        fill="#34A853"
+        d="M9 18c2.43 0 4.467-.806 5.956-2.18l-2.908-2.259c-.806.54-1.837.86-3.048.86-2.344 0-4.328-1.584-5.036-3.711H.957v2.332A8.997 8.997 0 0 0 9 18Z"
+      />
+      <path
+        fill="#FBBC05"
+        d="M3.964 10.71A5.41 5.41 0 0 1 3.682 9c0-.593.102-1.17.282-1.71V4.958H.957A8.996 8.996 0 0 0 0 9c0 1.452.348 2.827.957 4.042l3.007-2.332Z"
+      />
+      <path
+        fill="#EA4335"
+        d="M9 3.58c1.321 0 2.508.454 3.44 1.345l2.582-2.58C13.463.891 11.426 0 9 0A8.997 8.997 0 0 0 .957 4.958L3.964 7.29C4.672 5.163 6.656 3.58 9 3.58Z"
+      />
     </svg>
   )
 }
@@ -208,7 +246,15 @@ function writePending(value) {
 }
 
 export default function Auth() {
-  const { login, register, loginWithOtp, adoptSession, enterDemo, authMessage } = useStore()
+  const {
+    login,
+    register,
+    loginWithOtp,
+    loginWithGoogle,
+    adoptSession,
+    enterDemo,
+    authMessage,
+  } = useStore()
   const [tab, setTab] = useState('login')
   // Un commerçant qui utilise WhatsApp n'a ni e-mail ni mot de passe : le
   // téléphone est le moyen de connexion par défaut.
@@ -248,6 +294,10 @@ export default function Auth() {
   const accessHandled = useRef(false)
   const accessTokenRef = useRef('')
   const [accessRetryable, setAccessRetryable] = useState(false)
+  // `null` = configuration inconnue : le bouton Google reste masqué tant que le
+  // backend n'a pas confirmé que le client OAuth est renseigné.
+  const [googleConfig, setGoogleConfig] = useState(null)
+  const googleHandled = useRef(false)
 
   useEffect(() => {
     const timer = setInterval(() => setNow(Date.now()), 1000)
@@ -305,6 +355,69 @@ export default function Auth() {
       .finally(() => setBusy(false))
   }, [])
 
+  // Le bouton Google n'apparaît que si le backend possède un client OAuth Web.
+  useEffect(() => {
+    let active = true
+    authApi
+      .googleConfig()
+      .then((config) => {
+        if (!active) return
+        const enabled = Boolean(
+          config?.enabled && config?.client_id && config?.redirect_uri,
+        )
+        setGoogleConfig({
+          enabled,
+          clientId: enabled ? config.client_id : '',
+          redirectUri: enabled ? config.redirect_uri : '',
+        })
+      })
+      .catch(() => {
+        if (active) {
+          setGoogleConfig({ enabled: false, clientId: '', redirectUri: '' })
+        }
+      })
+    return () => {
+      active = false
+    }
+  }, [])
+
+  // Retour de Google : le code est échangé côté backend, puis la session
+  // existante (cookie HttpOnly ou jeton) est adoptée comme après un login.
+  useEffect(() => {
+    if (googleHandled.current) return
+    const callback = readGoogleCallback()
+    if (!callback) return
+    googleHandled.current = true
+    // Le code ne doit jamais rester dans la barre d'adresse ni dans l'historique.
+    clearGoogleCallbackUrl()
+    const pendingGoogle = takeGoogleAuthState()
+
+    if (callback.error) {
+      setError(describeGoogleCallbackError(callback.error))
+      return
+    }
+    if (!pendingGoogle || !callback.code || pendingGoogle.state !== callback.state) {
+      setError(
+        'La connexion Google a expiré ou la vérification de sécurité a échoué. Réessayez.',
+      )
+      return
+    }
+
+    setBusy(true)
+    setInfo('Connexion Google en cours…')
+    loginWithGoogle({
+      code: callback.code,
+      codeVerifier: pendingGoogle.verifier,
+      redirectUri: pendingGoogle.redirectUri,
+      acceptTerms: pendingGoogle.acceptTerms,
+    })
+      .catch((err) => {
+        setInfo('')
+        setError(describeGoogleAuthError(err))
+      })
+      .finally(() => setBusy(false))
+  }, [loginWithGoogle])
+
   const cooldownRemaining = pending?.cooldownUntil
     ? Math.max(0, Math.ceil((pending.cooldownUntil - now) / 1000))
     : 0
@@ -353,6 +466,28 @@ export default function Auth() {
         }
       })
       .finally(() => setBusy(false))
+  }
+
+  async function startGoogle() {
+    if (busy || !googleConfig?.enabled) return
+    setError('')
+    setInfo('')
+    setBusy(true)
+    try {
+      const url = await startGoogleAuth({
+        clientId: googleConfig.clientId,
+        redirectUri: googleConfig.redirectUri,
+        // Le bouton affiche explicitement l'acceptation des conditions :
+        // un compte peut donc être créé automatiquement au retour de Google.
+        acceptTerms: true,
+      })
+      window.location.assign(url)
+    } catch {
+      setBusy(false)
+      setError(
+        'Impossible de démarrer la connexion Google. Vérifiez votre navigateur puis réessayez.',
+      )
+    }
   }
 
   async function requestLoginCode() {
@@ -1112,6 +1247,39 @@ export default function Auth() {
         </div>
 
         <AuthFeedback notice={info || authMessage} error={error} />
+
+        {googleConfig?.enabled &&
+          !(tab === 'login' && loginMethod === 'phone' && phoneCodeSent) && (
+            <div className="auth-google">
+              <button
+                type="button"
+                className="btn btn--block auth-google__btn"
+                onClick={startGoogle}
+                disabled={busy}
+              >
+                <GoogleMark />
+                {tab === 'login' ? 'Continuer avec Google' : 'S’inscrire avec Google'}
+              </button>
+              <p className="auth-google__note">
+                Un compte BizSense sera créé si nécessaire. En continuant, vous acceptez les{' '}
+                <a href={TERMS_URL} target="_blank" rel="noreferrer">
+                  conditions d’utilisation
+                </a>{' '}
+                et la{' '}
+                <a href={PRIVACY_URL} target="_blank" rel="noreferrer">
+                  politique de confidentialité
+                </a>
+                .
+              </p>
+              <div
+                className="auth-divider"
+                role="separator"
+                aria-orientation="horizontal"
+              >
+                <span>ou</span>
+              </div>
+            </div>
+          )}
 
         {tab === 'login' && (
           <Segmented

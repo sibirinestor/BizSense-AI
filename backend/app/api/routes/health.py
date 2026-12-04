@@ -181,6 +181,22 @@ def readiness(response: Response) -> dict:
         if not _is_usable_sender(settings.smtp_from):
             email_missing.append("SMTP_FROM")
         email_configured = not email_missing
+    elif email_provider == "resend":
+        if not _is_set(settings.resend_api_key):
+            email_missing.append("RESEND_API_KEY")
+        if not _is_usable_sender(settings.resend_from_email):
+            email_missing.append("RESEND_FROM_EMAIL")
+        email_configured = not email_missing
+    elif email_provider == "gmail":
+        for name, value in (
+            ("GMAIL_CLIENT_ID", settings.gmail_client_id),
+            ("GMAIL_CLIENT_SECRET", settings.gmail_client_secret),
+            ("GMAIL_REFRESH_TOKEN", settings.gmail_refresh_token),
+            ("GMAIL_SENDER", settings.gmail_sender),
+        ):
+            if not _is_set(value):
+                email_missing.append(name)
+        email_configured = not email_missing
     else:
         email_configured = email_provider == "console"
         if not email_configured:

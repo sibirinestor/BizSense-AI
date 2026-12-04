@@ -221,13 +221,33 @@ class Settings(BaseSettings):
     resend_api_base_url: str = "https://api.resend.com"
     resend_timeout_seconds: float = 10.0
 
+    # Gmail API OAuth2 (HTTPS 443). Alternative à SMTP lorsque l'hébergeur
+    # filtre les ports sortants. Le refresh token est un secret backend.
+    gmail_client_id: str = ""  # GMAIL_CLIENT_ID
+    gmail_client_secret: str = ""  # GMAIL_CLIENT_SECRET
+    gmail_refresh_token: str = ""  # GMAIL_REFRESH_TOKEN
+    gmail_sender: str = ""  # GMAIL_SENDER ; compte Gmail autorisé
+    gmail_token_url: str = "https://oauth2.googleapis.com/token"
+    gmail_api_base_url: str = "https://gmail.googleapis.com"
+    gmail_timeout_seconds: float = 10.0
+
+    # Google Sign-In OAuth2 (client Web). Distinct du client Gmail API :
+    # le frontend redirige vers Google, le backend échange le code.
+    google_oauth_client_id: str = ""  # GOOGLE_OAUTH_CLIENT_ID ; public
+    google_oauth_client_secret: str = ""  # GOOGLE_OAUTH_CLIENT_SECRET ; backend
+    google_oauth_redirect_uri: str = ""  # GOOGLE_OAUTH_REDIRECT_URI ; callback frontend
+    google_oauth_token_url: str = "https://oauth2.googleapis.com/token"
+    google_oauth_userinfo_url: str = "https://www.googleapis.com/oauth2/v3/userinfo"
+    google_oauth_timeout_seconds: float = 10.0
+
     # WhatsApp OTP Meta Cloud. Template d'authentification approuvé requis.
     whatsapp_otp_template_name: str = ""  # WHATSAPP_OTP_TEMPLATE_NAME
     whatsapp_otp_template_language: str = "fr"  # WHATSAPP_OTP_TEMPLATE_LANGUAGE
     whatsapp_otp_template_button_index: int = 0
 
-    # Email delivery. `console` only logs in development; production must use `smtp` or `resend`.
-    email_provider: str = "console"  # console | smtp | resend
+    # Email delivery. `console` only logs in development; production must use
+    # `smtp`, `resend` or `gmail`.
+    email_provider: str = "console"  # console | smtp | resend | gmail
     smtp_host: str = ""
     smtp_port: int = 587
     smtp_username: str = ""
@@ -313,6 +333,8 @@ class Settings(BaseSettings):
         "resend_timeout_seconds",
         "whatsapp_timeout_seconds",
         "smtp_timeout_seconds",
+        "gmail_timeout_seconds",
+        "google_oauth_timeout_seconds",
         mode="before",
     )
     @classmethod
