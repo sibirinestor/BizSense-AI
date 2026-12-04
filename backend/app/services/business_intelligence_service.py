@@ -662,11 +662,13 @@ def generate_weekly_report(db: Session, business_id: str, week_start: date | Non
     if now is None:
         now = business_now(business)
     report = build_period_report(db, business_id, "weekly", week_start, now)
+    from app.models.intelligence import BusinessReport
+
     existing = db.execute(
-        __import__("sqlalchemy").select(__import__("app.models.intelligence", fromlist=["BusinessReport"]).BusinessReport).where(
-            __import__("app.models.intelligence", fromlist=["BusinessReport"]).BusinessReport.business_id == business_id,
-            __import__("app.models.intelligence", fromlist=["BusinessReport"]).BusinessReport.report_type == "weekly",
-            __import__("app.models.intelligence", fromlist=["BusinessReport"]).BusinessReport.period_start == report.period_start,
+        select(BusinessReport).where(
+            BusinessReport.business_id == business_id,
+            BusinessReport.report_type == "weekly",
+            BusinessReport.period_start == report.period_start,
         )
     ).scalars().first()
     is_new = existing is None
