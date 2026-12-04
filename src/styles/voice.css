@@ -3,7 +3,12 @@
 /* ------------------------------------------------------------------ */
 
 .voice {
-  min-height: 100vh;
+  /* La page ne défile pas : seules les messages de la salle vocale défilent,
+     pour que le micro reste toujours visible en bas de l'écran. */
+  height: 100vh;
+  height: 100dvh;
+  min-height: 0;
+  overflow: hidden;
   display: flex;
   flex-direction: column;
   background: var(--bg);
@@ -42,9 +47,9 @@
 
 /* Barre supérieure */
 .voice__bar {
-  position: sticky;
-  top: 0;
+  position: relative;
   z-index: 30;
+  flex-shrink: 0;
   display: flex;
   align-items: center;
   gap: 16px;
@@ -100,6 +105,8 @@
 /* Intro */
 .voice__main {
   flex: 1;
+  min-height: 0;
+  overflow: hidden;
   width: 100%;
   max-width: 1320px;
   margin: 0 auto;
@@ -110,6 +117,7 @@
 }
 
 .voice__intro {
+  flex-shrink: 0;
   display: flex;
   align-items: flex-end;
   justify-content: space-between;
@@ -165,10 +173,12 @@
 
 /* Layout deux colonnes */
 .voice__layout {
+  flex: 1;
+  min-height: 0;
   display: grid;
   grid-template-columns: minmax(0, 1fr) 290px;
   gap: 20px;
-  align-items: start;
+  align-items: stretch;
 }
 
 /* Salle vocale */
@@ -179,7 +189,8 @@
   overflow: hidden;
   display: flex;
   flex-direction: column;
-  min-height: 649px;
+  height: 100%;
+  min-height: 0;
   box-shadow: 0 1px 3px rgba(13, 74, 62, 0.06);
 }
 
@@ -244,10 +255,13 @@
 
 /* Zone de chat */
 .voice-room__chat {
-  flex: 1;
+  flex: 1 1 auto;
+  min-height: 0;
   background: var(--surface);
   padding: 12px 14px 8px;
   overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-gutter: stable;
   display: flex;
   flex-direction: column;
   gap: 9px;
@@ -417,6 +431,7 @@
 
 /* Composer */
 .voice-room__composer {
+  flex-shrink: 0;
   display: flex;
   align-items: center;
   gap: 10px;
@@ -755,11 +770,96 @@
     grid-template-columns: 1fr;
     gap: 16px;
   }
+  /* Le panneau latéral est remplacé par la vue Historique : la salle garde
+     toute la hauteur et le micro ne descend jamais sous la ligne de flottaison. */
   .voice-side {
-    order: 2;
+    display: none;
+  }
+  .voice__history {
+    display: inline-flex;
   }
   .voice__title {
     font-size: 32px;
+  }
+}
+
+/* En-tête compact dès la tablette : sur 768 px, le nom et le switch se
+   chevauchaient dans la barre horizontale du desktop. */
+@media (max-width: 960px) {
+  .voice__bar {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    grid-template-areas:
+      "brand session exit"
+      "switch switch speak";
+    align-items: center;
+    gap: 4px 8px;
+    padding: 8px 16px 6px;
+    min-height: 0;
+  }
+  .voice__brand {
+    grid-area: brand;
+    min-height: 48px;
+    display: flex;
+    align-items: center;
+    flex: 0 0 auto;
+  }
+  .voice__session {
+    grid-area: session;
+    min-width: 0;
+    margin-left: 0;
+    width: 100%;
+    max-width: 100%;
+    justify-self: stretch;
+    overflow: hidden;
+    text-align: left;
+    align-items: flex-start;
+    gap: 0;
+  }
+  .voice__business {
+    display: block;
+    width: 100%;
+    max-width: 100%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .voice__sync {
+    display: none;
+  }
+  .voice__exit:not(.voice__speak) {
+    grid-area: exit;
+    width: 44px;
+    height: 44px;
+    padding: 0;
+    border-radius: 50%;
+    font-size: 0;
+    flex: 0 0 auto;
+  }
+  .voice__exit:not(.voice__speak) .voice__exit-label {
+    display: none;
+  }
+  .voice__exit:not(.voice__speak) svg {
+    width: 18px;
+    height: 18px;
+  }
+  .voice__switch {
+    grid-area: switch;
+    justify-self: start;
+    margin-left: 0;
+    width: auto;
+    min-height: 44px;
+    display: flex;
+    align-items: center;
+    padding: 0;
+  }
+  .voice__exit.voice__speak {
+    grid-area: speak;
+    justify-self: end;
+    height: 40px;
+    padding: 0 12px;
+    font-size: 11.5px;
+    flex: 0 0 auto;
   }
 }
 
@@ -783,7 +883,12 @@
     flex: 0 0 auto;
   }
   .voice__brand img {
-    height: 26px;
+    /* Le logo horizontal est rogné sur son symbole pour laisser la place au
+       nom du commerce sur les petits écrans. */
+    width: 34px;
+    height: 32px;
+    object-fit: cover;
+    object-position: left center;
   }
   .voice__session {
     grid-area: session;
@@ -792,7 +897,20 @@
     text-align: center;
     gap: 0;
   }
+  .voice__session {
+    /* Le `margin-left:auto` du desktop faisait déborder le nom sous le bouton
+       de sortie : en grille, la colonne doit remplir sa piste et tronquer. */
+    margin-left: 0;
+    width: 100%;
+    max-width: 100%;
+    justify-self: stretch;
+    overflow: hidden;
+    text-align: left;
+    align-items: flex-start;
+  }
   .voice__business {
+    display: block;
+    width: 100%;
     max-width: 100%;
     font-size: 12.5px;
     overflow: hidden;
@@ -856,7 +974,7 @@
   }
   .voice-room {
     border-radius: 19px;
-    min-height: max(440px, calc(100dvh - 250px));
+    min-height: 0;
   }
   .voice-room__head {
     flex-direction: row;
@@ -965,7 +1083,7 @@
     gap: 10px;
   }
   .voice-history-card--full {
-    min-height: max(400px, calc(100dvh - 230px));
+    min-height: 0;
   }
 }
 
@@ -1017,6 +1135,8 @@
 
 /* Vue historique mobile */
 .voice-history-view {
+  flex: 1;
+  min-height: 0;
   display: flex;
   flex-direction: column;
   gap: 16px;
@@ -1046,4 +1166,7 @@
 
 .voice-history-card--full {
   width: 100%;
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
 }

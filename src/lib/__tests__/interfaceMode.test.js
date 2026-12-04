@@ -44,9 +44,9 @@ describe('mode d’interface', () => {
     }
   })
 
-  it('revient au mode classique par défaut', () => {
-    assert.equal(readPreferredMode(), MODE_CLASSIC)
-    assert.equal(defaultEntryPath(), '/')
+  it('ouvre le mode vocal par défaut', () => {
+    assert.equal(readPreferredMode(), MODE_VOICE)
+    assert.equal(defaultEntryPath(), VOICE_PATH)
   })
 
   it('mémorise le mode vocal puis le mode classique', () => {
@@ -62,9 +62,9 @@ describe('mode d’interface', () => {
 
   it('ignore une valeur inconnue enregistrée par un autre onglet', () => {
     globalThis.localStorage.setItem(INTERFACE_MODE_STORAGE_KEY, 'hologramme')
-    assert.equal(readPreferredMode(), MODE_CLASSIC)
+    assert.equal(readPreferredMode(), MODE_VOICE)
     writePreferredMode('hologramme')
-    assert.equal(readPreferredMode(), MODE_CLASSIC)
+    assert.equal(readPreferredMode(), MODE_VOICE)
   })
 
   it('mémorise la dernière route classique', () => {
@@ -100,7 +100,7 @@ describe('mode d’interface', () => {
         throw new Error('stockage indisponible')
       },
     }
-    assert.equal(readPreferredMode(), MODE_CLASSIC)
+    assert.equal(readPreferredMode(), MODE_VOICE)
     assert.equal(readLastClassicPath(), '/')
     assert.doesNotThrow(() => writePreferredMode(MODE_VOICE))
     assert.doesNotThrow(() => writeLastClassicPath('/transactions'))

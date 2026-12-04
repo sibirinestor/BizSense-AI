@@ -18,9 +18,12 @@ export const ROUTES = {
 
 function parseHash() {
   const raw = window.location.hash.replace(/^#/, '')
-  // Sans route dans l'URL (ouverture de l'application), on reprend le mode
-  // choisi la dernière fois sur cet appareil.
-  if (!raw) return { path: defaultEntryPath(), query: {} }
+  // Sans route dans l'URL (ouverture de l'application) ou après une connexion
+  // depuis la landing (`#connexion`), on reprend le mode choisi la dernière
+  // fois sur cet appareil. Le premier lancement ouvre ainsi le mode vocal.
+  if (!raw || raw === 'connexion' || raw === 'accueil' || raw.startsWith('acces=')) {
+    return { path: defaultEntryPath(), query: {} }
+  }
   const [rawPath, rawQuery = ''] = raw.split('?')
   const path = ROUTES[rawPath] ? rawPath : '/'
   const query = Object.fromEntries(new URLSearchParams(rawQuery))
@@ -35,6 +38,16 @@ export function RouterProvider({ children }) {
     window.addEventListener('hashchange', onHash)
     return () => window.removeEventListener('hashchange', onHash)
   }, [])
+
+  // Après connexion, le hash public (`#connexion`, `#accueil`, `#acces=…`)
+  // n'est plus une route : on le remplace par l'écran réellement affiché pour
+  // que l'URL et un rafraîchissement restent cohérents.
+  useEffect(() => {
+    const raw = window.location.hash.replace(/^#/, '')
+    if (!raw || raw === 'connexion' || raw === 'accueil' || raw.startsWith('acces=')) {
+      window.history.replaceState(null, '', `#${state.path}`)
+    }
+  }, [state.path])
 
   const navigate = useCallback((to) => {
     const next = to.startsWith('#') ? to.slice(1) : to

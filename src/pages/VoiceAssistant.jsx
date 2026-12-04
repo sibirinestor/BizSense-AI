@@ -133,6 +133,9 @@ export default function VoiceAssistant() {
 
   const [turns, setTurns] = useState([])
   const flowRef = useRef(null)
+  // On colle le fil en bas seulement si l'utilisateur y était déjà : remonter
+  // pour relire un échange ne doit pas être annulé par l'arrivée d'un message.
+  const stickToBottomRef = useRef(true)
   const [historyDialog, setHistoryDialog] = useState(null)
   const [historyDialogError, setHistoryDialogError] = useState(null)
   const [historyDialogOpen, setHistoryDialogOpen] = useState(false)
@@ -182,6 +185,13 @@ export default function VoiceAssistant() {
     player.stop()
     setSpeaking(false)
   }, [player])
+
+  const onChatScroll = useCallback(() => {
+    const node = flowRef.current
+    if (!node) return
+    const distance = node.scrollHeight - node.scrollTop - node.clientHeight
+    stickToBottomRef.current = distance < 80
+  }, [])
 
   const lastSaved = business?.updated_at || '—'
 
@@ -288,6 +298,16 @@ export default function VoiceAssistant() {
   }
 
   const [decision, setDecision] = useState(null)
+
+  useEffect(() => {
+    const node = flowRef.current
+    if (!node || !stickToBottomRef.current) return
+    node.scrollTop = node.scrollHeight
+  }, [turns.length, pending?.id, error, decision, busy, showHistory])
+
+  useEffect(() => {
+    if (!showHistory) stickToBottomRef.current = true
+  }, [showHistory])
 
   const sendTurn = useCallback(
     async ({ blob, durationMs, key }) => {
@@ -526,7 +546,14 @@ export default function VoiceAssistant() {
                 </span>
               </header>
 
-              <div className="voice-room__chat" ref={flowRef} role="log" aria-live="polite" aria-label="Conversation vocale">
+              <div
+                className="voice-room__chat"
+                ref={flowRef}
+                onScroll={onChatScroll}
+                role="log"
+                aria-live="polite"
+                aria-label="Conversation vocale"
+              >
                 <div className="voice-room__divider">
                   <span>AUJOURD’HUI</span>
                 </div>
