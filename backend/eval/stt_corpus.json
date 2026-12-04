@@ -1,0 +1,402 @@
+[
+  {
+    "id": "G01",
+    "category": "salutation",
+    "language": "fr",
+    "reference": "Bonjour",
+    "expected_type": null,
+    "expected_amount": null
+  },
+  {
+    "id": "G02",
+    "category": "salutation",
+    "language": "fr",
+    "reference": "Comment tu vas ?",
+    "expected_type": null,
+    "expected_amount": null
+  },
+  {
+    "id": "G03",
+    "category": "salutation",
+    "language": "fr",
+    "reference": "Comment ça va aujourd'hui ?",
+    "expected_type": null,
+    "expected_amount": null
+  },
+  {
+    "id": "S01",
+    "category": "cash_sale",
+    "language": "fr",
+    "reference": "J'ai vendu 5000 cash",
+    "expected_type": "cash_sale",
+    "expected_amount": 5000
+  },
+  {
+    "id": "S02",
+    "category": "cash_sale",
+    "language": "fr",
+    "reference": "Vente 25000 en espèces",
+    "expected_type": "cash_sale",
+    "expected_amount": 25000
+  },
+  {
+    "id": "S03",
+    "category": "mobile_money_sale",
+    "language": "fr",
+    "reference": "J'ai vendu 8000 mobile money",
+    "expected_type": "mobile_money_sale",
+    "expected_amount": 8000
+  },
+  {
+    "id": "S04",
+    "category": "credit_sale",
+    "language": "fr",
+    "reference": "Vente à crédit 15000",
+    "expected_type": "credit_sale",
+    "expected_amount": 15000
+  },
+  {
+    "id": "S05",
+    "category": "cash_sale",
+    "language": "fr",
+    "reference": "J'ai vendu trois sachets de riz pour 10000",
+    "expected_type": "cash_sale",
+    "expected_amount": 10000
+  },
+  {
+    "id": "E01",
+    "category": "expense",
+    "language": "fr",
+    "reference": "Dépense 3000 transport cash",
+    "expected_type": "expense",
+    "expected_amount": 3000
+  },
+  {
+    "id": "E02",
+    "category": "expense",
+    "language": "fr",
+    "reference": "J'ai payé 5000 de loyer en espèces",
+    "expected_type": "expense",
+    "expected_amount": 5000
+  },
+  {
+    "id": "E03",
+    "category": "expense",
+    "language": "fr",
+    "reference": "Dépense 12000 pour l'électricité",
+    "expected_type": "expense",
+    "expected_amount": 12000
+  },
+  {
+    "id": "P01",
+    "category": "stock_purchase",
+    "language": "fr",
+    "reference": "J'ai j'ai payé trois trois sachets, trois stocks de riz et le tout me fait 100000 francs",
+    "expected_type": "stock_purchase",
+    "expected_amount": 100000
+  },
+  {
+    "id": "P02",
+    "category": "stock_purchase",
+    "language": "fr",
+    "reference": "Achat de stock 50000 francs",
+    "expected_type": "stock_purchase",
+    "expected_amount": 50000
+  },
+  {
+    "id": "P03",
+    "category": "stock_purchase",
+    "language": "fr",
+    "reference": "J'ai acheté 20 kilos de riz pour 45000",
+    "expected_type": "stock_purchase",
+    "expected_amount": 45000
+  },
+  {
+    "id": "C01",
+    "category": "customer_repayment",
+    "language": "fr",
+    "reference": "Remboursement client 7000",
+    "expected_type": "customer_repayment",
+    "expected_amount": 7000
+  },
+  {
+    "id": "C02",
+    "category": "customer_repayment",
+    "language": "fr",
+    "reference": "Le client a remboursé 10000",
+    "expected_type": "customer_repayment",
+    "expected_amount": 10000
+  },
+  {
+    "id": "D01",
+    "category": "supplier_payment",
+    "language": "fr",
+    "reference": "Paiement fournisseur 20000",
+    "expected_type": "supplier_payment",
+    "expected_amount": 20000
+  },
+  {
+    "id": "W01",
+    "category": "personal_withdrawal",
+    "language": "fr",
+    "reference": "Retrait personnel 6000",
+    "expected_type": "personal_withdrawal",
+    "expected_amount": 6000
+  },
+  {
+    "id": "O01",
+    "category": "owner_contribution",
+    "language": "fr",
+    "reference": "Apport propriétaire 30000",
+    "expected_type": "owner_contribution",
+    "expected_amount": 30000
+  },
+  {
+    "id": "T01",
+    "category": "internal_transfer",
+    "language": "fr",
+    "reference": "Transfert interne 15000",
+    "expected_type": "internal_transfer",
+    "expected_amount": 15000
+  },
+  {
+    "id": "B01",
+    "category": "cash_balance_declaration",
+    "language": "fr",
+    "reference": "Caisse 50000",
+    "expected_type": "cash_balance_declaration",
+    "expected_amount": 50000
+  },
+  {
+    "id": "B02",
+    "category": "mobile_money_balance_declaration",
+    "language": "fr",
+    "reference": "Mobile money 75000",
+    "expected_type": "mobile_money_balance_declaration",
+    "expected_amount": 75000
+  },
+  {
+    "id": "A01",
+    "category": "amount_complex",
+    "language": "fr",
+    "reference": "J'ai vendu 125000 francs CFA",
+    "expected_type": "cash_sale",
+    "expected_amount": 125000
+  },
+  {
+    "id": "A02",
+    "category": "amount_complex",
+    "language": "fr",
+    "reference": "Dépense 45 000 francs",
+    "expected_type": "expense",
+    "expected_amount": 45000
+  },
+  {
+    "id": "A03",
+    "category": "amount_complex",
+    "language": "fr",
+    "reference": "Montant 100 000 FCFA",
+    "expected_type": null,
+    "expected_amount": 100000
+  },
+  {
+    "id": "A04",
+    "category": "amount_complex",
+    "language": "fr",
+    "reference": "Total 250000 francs",
+    "expected_type": null,
+    "expected_amount": 250000
+  },
+  {
+    "id": "H01",
+    "category": "hesitation",
+    "language": "fr",
+    "reference": "J'ai j'ai vendu 5000 cash",
+    "expected_type": "cash_sale",
+    "expected_amount": 5000
+  },
+  {
+    "id": "H02",
+    "category": "hesitation",
+    "language": "fr",
+    "reference": "Euh j'ai vendu 7000 en espèces",
+    "expected_type": "cash_sale",
+    "expected_amount": 7000
+  },
+  {
+    "id": "H03",
+    "category": "hesitation",
+    "language": "fr",
+    "reference": "J'ai payé euh 3000 transport",
+    "expected_type": "expense",
+    "expected_amount": 3000
+  },
+  {
+    "id": "H04",
+    "category": "hesitation",
+    "language": "fr",
+    "reference": "Le tout me fait 100000 francs",
+    "expected_type": null,
+    "expected_amount": 100000
+  },
+  {
+    "id": "N01",
+    "category": "noise",
+    "language": "fr",
+    "reference": "Vente 4000 cash",
+    "expected_type": "cash_sale",
+    "expected_amount": 4000
+  },
+  {
+    "id": "N02",
+    "category": "noise",
+    "language": "fr",
+    "reference": "Dépense 6000 transport",
+    "expected_type": "expense",
+    "expected_amount": 6000
+  },
+  {
+    "id": "N03",
+    "category": "noise",
+    "language": "fr",
+    "reference": "Achat de stock 80000",
+    "expected_type": "stock_purchase",
+    "expected_amount": 80000
+  },
+  {
+    "id": "N04",
+    "category": "noise",
+    "language": "fr",
+    "reference": "Remboursement 9000",
+    "expected_type": "customer_repayment",
+    "expected_amount": 9000
+  },
+  {
+    "id": "FR01",
+    "category": "french_togo",
+    "language": "fr",
+    "reference": "J'ai vendu trois sachets de riz",
+    "expected_type": "cash_sale",
+    "expected_amount": null
+  },
+  {
+    "id": "FR02",
+    "category": "french_togo",
+    "language": "fr",
+    "reference": "Le tout me fait cent mille francs",
+    "expected_type": null,
+    "expected_amount": 100000
+  },
+  {
+    "id": "FR03",
+    "category": "french_togo",
+    "language": "fr",
+    "reference": "J'ai payé trois stocks de riz",
+    "expected_type": "stock_purchase",
+    "expected_amount": null
+  },
+  {
+    "id": "FR04",
+    "category": "french_togo",
+    "language": "fr",
+    "reference": "Ça fait combien ?",
+    "expected_type": null,
+    "expected_amount": null
+  },
+  {
+    "id": "FR05",
+    "category": "french_togo",
+    "language": "fr",
+    "reference": "Je veux enregistrer une vente",
+    "expected_type": null,
+    "expected_amount": null
+  },
+  {
+    "id": "EE01",
+    "category": "ewe",
+    "language": "ee",
+    "reference": "Ewé test phrase 1",
+    "expected_type": null,
+    "expected_amount": null
+  },
+  {
+    "id": "EE02",
+    "category": "ewe",
+    "language": "ee",
+    "reference": "Ewé test phrase 2",
+    "expected_type": null,
+    "expected_amount": null
+  },
+  {
+    "id": "EE03",
+    "category": "ewe",
+    "language": "ee",
+    "reference": "Ewé test phrase 3",
+    "expected_type": null,
+    "expected_amount": null
+  },
+  {
+    "id": "EE04",
+    "category": "ewe",
+    "language": "ee",
+    "reference": "Ewé test phrase 4",
+    "expected_type": null,
+    "expected_amount": null
+  },
+  {
+    "id": "EE05",
+    "category": "ewe",
+    "language": "ee",
+    "reference": "Ewé test phrase 5",
+    "expected_type": null,
+    "expected_amount": null
+  },
+  {
+    "id": "MN01",
+    "category": "mina",
+    "language": "mina",
+    "reference": "Mina test phrase 1",
+    "expected_type": null,
+    "expected_amount": null
+  },
+  {
+    "id": "MN02",
+    "category": "mina",
+    "language": "mina",
+    "reference": "Mina test phrase 2",
+    "expected_type": null,
+    "expected_amount": null
+  },
+  {
+    "id": "MN03",
+    "category": "mina",
+    "language": "mina",
+    "reference": "Mina test phrase 3",
+    "expected_type": null,
+    "expected_amount": null
+  },
+  {
+    "id": "MN04",
+    "category": "mina",
+    "language": "mina",
+    "reference": "Mina test phrase 4",
+    "expected_type": null,
+    "expected_amount": null
+  },
+  {
+    "id": "MN05",
+    "category": "mina",
+    "language": "mina",
+    "reference": "Mina test phrase 5",
+    "expected_type": null,
+    "expected_amount": null
+  },
+  {
+    "id": "G04",
+    "category": "salutation",
+    "language": "fr",
+    "reference": "Bonjour, comment ça va ?",
+    "expected_type": null,
+    "expected_amount": null
+  }
+]
