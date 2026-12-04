@@ -127,6 +127,7 @@ export default function VoiceAssistant() {
   const { user, business, refresh } = useStore()
   const { navigate, params } = useRouter()
   const firstName = firstNameOf(user?.name) || firstNameOf(business?.name)
+  const displayName = user?.name || business?.name || 'Ama'
   const businessId = business?.id
   const openId = params?.open
 
@@ -398,10 +399,10 @@ export default function VoiceAssistant() {
 
   const orbHint = (() => {
     if (!support.supported) return voiceUnsupportedLabel(support.reason)
-    if (isRecording) return 'Appuyez sur Arrêter, ou faites une pause pour terminer le tour.'
-    if (busy) return 'Un message est déjà en cours de traitement.'
+    if (isRecording) return 'Touchez le bouton pour terminer.'
+    if (busy) return 'BizSense prépare une réponse.'
     if (isRequesting) return 'Autorisez l’accès au microphone dans la boîte de dialogue du navigateur.'
-    return 'Appuyez sur Parler. Aucun son n’est capturé hors enregistrement.'
+    return 'Aucun son n’est capturé hors enregistrement.'
   })()
 
   const recorderStart = recorder.start
@@ -418,7 +419,7 @@ export default function VoiceAssistant() {
 
         <div className="voice__session">
           <span className="voice__business" title={business.name}>
-            {business.name}
+            {displayName}
           </span>
           <span className="voice__sync">
             <span className="dot dot--ok" />
@@ -434,17 +435,24 @@ export default function VoiceAssistant() {
           title={speakEnabled ? 'Couper la lecture vocale' : 'Réactiver la lecture vocale'}
         >
           <Icon name={speakEnabled ? 'volume' : 'volumeOff'} size={15} />
-          {speakEnabled ? 'Voix activée' : 'Voix coupée'}
+          <span className="voice__exit-label">
+            {speakEnabled ? 'Voix activée' : 'Voix coupée'}
+          </span>
         </button>
 
-        <button type="button" className="btn btn--soft voice__exit" onClick={leaveVoiceMode}>
-          <Icon name="overview" size={15} />
-          Quitter
+        <button
+          type="button"
+          className="btn btn--soft voice__exit"
+          onClick={leaveVoiceMode}
+          aria-label="Quitter le mode vocal"
+        >
+          <Icon name="logout" size={15} />
+          <span className="voice__exit-label">Quitter</span>
         </button>
       </header>
 
       <main className="voice__main">
-        <section className="voice__intro">
+        <section className={`voice__intro${showHistory ? ' is-hidden' : ''}`}>
           <div className="voice__intro-text">
             <p className="voice__eyebrow">ESPACE {firstName ? firstName.toUpperCase() : 'AMA'} / MODE VOCAL</p>
             <h1 className="voice__title" id="voice-title">
@@ -486,7 +494,7 @@ export default function VoiceAssistant() {
                   </span>
                   <h2>Conversations enregistrées</h2>
                 </div>
-                <p>Pour {business.name}.</p>
+                <p>Pour {displayName}.</p>
               </div>
               <HistoryList items={history.items} onOpen={openConversation} />
             </section>
@@ -510,6 +518,7 @@ export default function VoiceAssistant() {
                   }`}
                   role="status"
                   aria-live="polite"
+                  aria-label={`${phaseLabel.main}. ${phaseLabel.detail}`}
                 >
                   <span className="dot" />
                   <span className="voice-status__main">{phaseLabel.main}</span>
@@ -757,7 +766,7 @@ export default function VoiceAssistant() {
                   </span>
                   <h2>Historique</h2>
                 </div>
-                <p>Les conversations enregistrées pour {business.name}.</p>
+                <p>Les conversations enregistrées pour {displayName}.</p>
               </div>
               <HistoryList items={history.items} onOpen={openConversation} />
               <button
