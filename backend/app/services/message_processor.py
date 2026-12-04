@@ -525,6 +525,24 @@ def _normalize_text(text: str | None) -> str:
     return (text or "").strip()
 
 
+def _normalize_voice_transcript(text: str | None) -> str:
+    """Normalise légèrement une transcription vocale sans perdre l'information.
+
+    - supprime les répétitions immédiates (« j'ai j'ai payé ») ;
+    - conserve le texte original sinon (pas de correction de montant/devinette).
+    """
+    raw = _normalize_text(text)
+    if not raw:
+        return ""
+    words = raw.split()
+    collapsed: list[str] = []
+    for word in words:
+        if collapsed and collapsed[-1].lower().strip(".,!?;:") == word.lower().strip(".,!?;:"):
+            continue
+        collapsed.append(word)
+    return " ".join(collapsed)
+
+
 def _is_first_contact(db: Session, conversation: Conversation, inbound_message: Message) -> bool:
     from sqlalchemy import select
     from app.models.enums import MessageDirection as MD
@@ -1965,8 +1983,11 @@ async def process_inbound_message(
                     reply = await _reply(db, provider, conversation, wa_id, audio_error)
                     outbound_messages.append(reply)
                 else:
+                    # La transcription brute reste visible dans l'historique.
                     inbound.transcription_text = transcribed_text
-                    text = _normalize_text(transcribed_text)
+                    # Le pipeline travaille sur une version légèrement normalisée,
+                    # sans jamais inventer ni corriger de valeur financière.
+                    text = _normalize_text(_normalize_voice_transcript(transcribed_text))
                     db.flush()
             if not (payload.message_type == MessageType.AUDIO and audio_error is not None):
                 turn_messages, new_state = await _handle_turn(
