@@ -352,6 +352,12 @@ _GREETING_ONLY_AGAIN_RE = re.compile(
     re.IGNORECASE,
 )
 
+_SOCIAL_ONLY_RE = re.compile(
+    r"^\s*(comment (?:tu|vous|ca|ça) va(?:s)?|ca va|ça va|how are you|how's it going|"
+    r"tu vas bien|vous allez bien)[\s!.,?]*$",
+    re.IGNORECASE,
+)
+
 # « 3 » seul n'est pas inclus : hors menu, il peut être un montant. Seul le
 # mot explicite est interprété comme une annulation sans opération en attente.
 _CANCEL_ALONE_RE = re.compile(r"^\s*(annuler|annule|cancel)[\s!.,?]*$", re.IGNORECASE)
@@ -402,6 +408,13 @@ def _small_talk_reply(text: str, *, locale: str = "fr") -> str | None:
         return GREETING_MESSAGE_EN if english else GREETING_MESSAGE
     if _CANCEL_ALONE_RE.fullmatch(cleaned):
         return CANCEL_NO_PENDING_MESSAGE
+    if _SOCIAL_ONLY_RE.fullmatch(cleaned):
+        if english:
+            return "I'm doing well, thanks! How can I help your business today?"
+        return (
+            "Ça va bien, merci ! Et toi, comment se passe ton commerce aujourd'hui ? "
+            "Je peux t'aider à enregistrer une vente, une dépense ou consulter tes chiffres."
+        )
     return None
 
 
