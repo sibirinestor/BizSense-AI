@@ -77,6 +77,7 @@ from app.services.assistant_insights import (
     answer_balance_declaration,
     answer_business_question,
     answer_business_question_with_ai,
+    answer_general_question_with_ai,
 )
 from app.services.transaction_extraction import (
     get_transaction_extractor,
@@ -1632,6 +1633,19 @@ async def _handle_turn(
     if answer:
         msg = await _reply(db, provider, conversation, wa_id, answer)
         return [msg], ConversationState.IDLE
+
+    # Assistant conversationnel général : utilise le LLM pour expliquer,
+    # conseiller ou résumer à partir du bilan backend, sans inventer de données.
+    if _looks_like_consultation(text):
+        general_answer = await answer_general_question_with_ai(
+            db,
+            business_id=conversation.business_id,
+            text=text,
+            locale=response_locale,
+        )
+        if general_answer:
+            msg = await _reply(db, provider, conversation, wa_id, general_answer)
+            return [msg], ConversationState.IDLE
 
     settings = get_settings()
     extractor = get_transaction_extractor(settings.default_timezone)

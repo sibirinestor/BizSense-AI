@@ -16,6 +16,8 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.core.config import get_settings
+from app.services.ai_gateway import gateway as _ai_gateway
+from app.services.ai_gateway.registry import resolve_model
 from app.models.enums import SaleStatus, TransactionStatus, TransactionType
 from app.models.finance import Transaction
 from app.models.sales import Sale, SaleLine
@@ -75,8 +77,10 @@ _TOP_PRODUCTS = re.compile(
     re.IGNORECASE,
 )
 _AI_INTENT = re.compile(
-    r"\b(analyse|analyser|explique|expliquer|pourquoi|comment se porte|comment va|"
-    r"sant[ée]|que dois-je v[ée]rifier|v[ée]rifier.{0,40}tr[ée]sorerie)\b",
+    r"\b(analyse|analyser|explique|expliquer|pourquoi|comment|que|quoi|situation|"
+    r"performance|conseil|recommande|recommander|aide|sant[ée]|tendance|"
+    r"évolution|évolue|prévision|prévoir|devrais|dois|risque|problème|alerte|"
+    r"améliorer|optimiser|bilan|résumé|synthèse|que faire|quoi faire)\b",
     re.IGNORECASE,
 )
 
@@ -641,3 +645,102 @@ def answer_business_question(
         return report.text
 
     return None
+
+
+async def answer_general_question_with_ai(
+    db: Session,
+    *,
+    business_id: str,
+    text: str,
+    today: date | None = None,
+    locale: str = "fr",
+) -> str | None:
+    """Réponse conversationnelle générale, fondée uniquement sur le bilan backend.
+
+    Utilise le LLM configuré (Claude Haiku par défaut) pour expliquer, conseiller
+    ou résumer, sans jamais inventer de montant : le contexte fourni est le
+    bilan du jour calculé par le backend.
+    """
+    cleaned = (text or "").strip()
+    if not cleaned:
+        return None
+    if _is_english(locale):
+        return None
+
+    settings = get_settings()
+    if (settings.financial_analysis_provider or "none").strip().lower() not in {"rodium"}:
+        return None
+    if not (settings.rodium_api_key or "").strip():
+        return None
+
+    today = today or datetime.now(timezone.utc).date()
+    try:
+        report = build_daily_report(db, business_id=business_id, report_date=today)
+        context = report.text
+        currency = report.currency
+    except Exception:
+        context = "Aucun bilan disponible pour aujourd'hui."
+        currency = "FCFA"
+
+    resolved = resolve_model("understand_message")
+    model = resolved[1] if resolved else (settings.rodium_model or "").strip()
+    if not model:
+        return None
+
+    api_url = (settings.rodium_api_url or "").strip().rstrip("/")
+    if not api_url:
+        return None
+    endpoint = f"{api_url}/chat/completions"
+
+    system_prompt = (
+        "Tu es l'assistant conversationnel de BizSense AI, un copilote de gestion pour commerçants. "
+        "Tu réponds en français, de façon claire, utile et concise. "
+        "Tu dois utiliser UNIQUEMENT les faits fournis dans le contexte backend. "
+        "Tu ne dois jamais inventer de montant, de transaction ou de donnée. "
+        "Si une information manque, dis-le explicitement. "
+        "Tu peux expliquer, conseiller et résumer, mais sans modifier aucune donnée financière."
+    )
+    user_prompt = (
+        f"Contexte backend (bilan du jour, monnaie {currency}) :\n{context}\n\n"
+        f"Question du commerçant : {cleaned}\n\n"
+        "Réponds en français, en quelques phrases, sans inventer de chiffres."
+    )
+
+    payload = {
+        "model": model,
+        "temperature": 0.4,
+        "stream": False,
+        "messages": [
+            {"role": "system", "content": system_prompt},
+            {"role": "user", "content": user_prompt},
+        ],
+        "max_tokens": 400,
+    }
+
+    try:
+        response = await _ai_gateway.execute_http_call(
+            method="POST",
+            url=endpoint,
+            headers={
+                "Authorization": f"Bearer {settings.rodium_api_key}",
+                "Content-Type": "application/json",
+            },
+            json_payload=payload,
+            timeout_seconds=30.0,
+            transport=None,
+            provider="rodium",
+            model=model,
+            feature="understand_message",
+            call_type="llm",
+        )
+    except Exception:
+        return None
+
+    try:
+        data = response.json()
+        content = data["choices"][0]["message"]["content"]
+    except Exception:
+        return None
+    if not isinstance(content, str) or not content.strip():
+        return None
+    return content.strip()
