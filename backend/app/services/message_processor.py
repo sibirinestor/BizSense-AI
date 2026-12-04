@@ -1592,6 +1592,23 @@ async def _handle_turn(
         msg = await _reply(db, provider, conversation, wa_id, declaration_answer)
         return [msg], ConversationState.IDLE
 
+    # Vente conversationnelle : on tente d'abord d'interpréter une vente,
+    # même si le message contient aussi une question (ex. « ... sur MoMo ? »).
+    sale_outcome = await _handle_new_sale_attempt(
+        db,
+        provider,
+        conversation,
+        wa_id,
+        text,
+        inbound,
+        sale_extraction_provider,
+        user=user,
+        channel=conversation.channel,
+        correlation_id=correlation_id,
+    )
+    if sale_outcome is not None:
+        return sale_outcome
+
     # Les questions d'interprétation utilisent Rodium si configuré. La réponse
     # factuelle déterministe reste la base ; aucun montant n'est accepté sans
     # référence backend.
@@ -1615,21 +1632,6 @@ async def _handle_turn(
     if answer:
         msg = await _reply(db, provider, conversation, wa_id, answer)
         return [msg], ConversationState.IDLE
-
-    sale_outcome = await _handle_new_sale_attempt(
-        db,
-        provider,
-        conversation,
-        wa_id,
-        text,
-        inbound,
-        sale_extraction_provider,
-        user=user,
-        channel=conversation.channel,
-        correlation_id=correlation_id,
-    )
-    if sale_outcome is not None:
-        return sale_outcome
 
     settings = get_settings()
     extractor = get_transaction_extractor(settings.default_timezone)
