@@ -27,6 +27,7 @@ from app.services.business_intelligence_service import (
     get_weekly_report,
     list_stored_reports,
 )
+from app.services.notification_monitoring import get_notification_metrics
 from app.services.notification_service import (
     dismiss,
     get_preferences,
@@ -99,6 +100,17 @@ def get_notification_preferences(
 ):
     business_id = _resolve_business_id(db, current_user, None)
     return get_preferences(db, business_id)
+
+
+@router.get("/notifications/monitoring")
+def get_notification_monitoring(
+    db: Session = Depends(get_db),
+    current_user=Depends(get_current_user),
+    _=Depends(require_permission(Permission.FINANCE_READ)),
+):
+    business_id = _resolve_business_id(db, current_user, None)
+    # Les métriques opérationnelles sont globales, mais l'accès reste authentifié.
+    return get_notification_metrics(db)
 
 
 @router.put("/notifications/preferences", response_model=NotificationPreferenceRead)

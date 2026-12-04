@@ -7,11 +7,10 @@ des faits déjà calculés, leur explication et l'état de livraison.
 from datetime import date, datetime, timezone
 from uuid import uuid4
 
-from sqlalchemy import Boolean, Date, DateTime, ForeignKey, Index, String, Text, UniqueConstraint
+from sqlalchemy import Boolean, Date, DateTime, ForeignKey, Index, Integer, String, Text, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.db.session import Base
-
 
 def utcnow() -> datetime:
     return datetime.now(timezone.utc)
@@ -20,6 +19,22 @@ def utcnow() -> datetime:
 def uuid_str() -> str:
     return str(uuid4())
 
+
+class JobRun(Base):
+    """Suivi simple des dernières exécutions des jobs opérationnels."""
+
+    __tablename__ = "job_runs"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=uuid_str)
+    job_name: Mapped[str] = mapped_column(String(64), unique=True, index=True, nullable=False)
+    last_started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    last_finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    last_status: Mapped[str] = mapped_column(String(16), nullable=False, default="never")
+    last_error: Mapped[str | None] = mapped_column(Text, nullable=True)
+    details_json: Mapped[str] = mapped_column(Text, nullable=False, default="{}")
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utcnow, onupdate=utcnow, nullable=False
+    )
 
 class BusinessNotificationPreference(Base):
     __tablename__ = "business_notification_preferences"
@@ -32,6 +47,14 @@ class BusinessNotificationPreference(Base):
     enabled_categories_json: Mapped[str] = mapped_column(Text, nullable=False, default="[]")
     channels_json: Mapped[str] = mapped_column(
         Text, nullable=False, default="[\"in_app\",\"voice\"]"
+    )
+    # Consentement explicite pour les notifications WhatsApp proactives.
+    # La simple présence d'un numéro ne constitue pas un consentement.
+    whatsapp_consent: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False, server_default="0"
+    )
+    whatsapp_consent_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
     )
     quiet_hours_start: Mapped[str | None] = mapped_column(String(5), nullable=True)
     quiet_hours_end: Mapped[str | None] = mapped_column(String(5), nullable=True)
@@ -88,6 +111,7 @@ class NotificationDelivery(Base):
     __table_args__ = (
         UniqueConstraint("notification_id", "channel", name="uq_notification_delivery_channel"),
         Index("ix_notification_deliveries_business", "business_id", "attempted_at"),
+        Index("ix_notification_deliveries_status_next", "status", "next_attempt_at"),
     )
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=uuid_str)
@@ -98,9 +122,29 @@ class NotificationDelivery(Base):
         ForeignKey("business_notifications.id", ondelete="CASCADE"), index=True, nullable=False
     )
     channel: Mapped[str] = mapped_column(String(32), nullable=False)
-    # delivered | skipped | failed
-    status: Mapped[str] = mapped_column(String(16), nullable=False, default="delivered")
+    # pending | processing | delivered | failed | skipped | deferred
+    status: Mapped[str] = mapped_column(String(16), nullable=False, default="pending")
     error_code: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    error_detail: Mapped[str | None] = mapped_column(Text, nullable=True)
+    attempt_count: Mapped[int] = mapped_column(
+        Integer,
+        nullable=False,
+        default=0,
+        server_default="0",
+    )
+    max_attempts: Mapped[int] = mapped_column(
+        Integer,
+        nullable=False,
+        default=5,
+        server_default="5",
+    )
+    next_attempt_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    external_message_id: Mapped[str | None] = mapped_column(String(128), nullable=True)
+    provider: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    completed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     attempted_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
 
 

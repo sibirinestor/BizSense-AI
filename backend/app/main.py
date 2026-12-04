@@ -11,6 +11,7 @@ from app.api.routes import (
     admin_ai_usage,
     admin_auth,
     admin_businesses,
+    admin_ai_analyses,
     admin_dashboard,
     admin_audit_logs,
     admin_integrations,
@@ -21,6 +22,7 @@ from app.api.routes import (
     admin_transactions,
     admin_whatsapp,
     ai_analyses,
+    assistant_text,
     assistant_voice,
     audit,
     auth,
@@ -123,6 +125,12 @@ def validate_runtime_security(cfg=None) -> None:
     if whatsapp_provider not in {"simulated", "cloud", "meta"}:
         raise RuntimeError("WHATSAPP_PROVIDER must be one of: simulated, cloud, meta.")
     restricted_env = env in PRODUCTION_ENVS or env in STAGING_ENVS
+    # Autorisation explicite et réversible d'utiliser des fournisseurs simulés
+    # en staging uniquement. Jamais en production, même si le drapeau est posé.
+    simulated_providers_allowed = (
+        env in STAGING_ENVS
+        and bool(getattr(s, "allow_simulated_providers", False))
+    )
     if restricted_env:
         # OTP : secret dédié, fort, distinct de AUTH_SECRET_KEY. Aucun repli
         # connu, y compris en staging/preprod.
@@ -148,7 +156,13 @@ def validate_runtime_security(cfg=None) -> None:
             )
 
         email_provider = (getattr(s, "email_provider", "") or "console").strip().lower()
-        if email_provider not in {"smtp", "resend", "gmail"}:
+        if email_provider == "console":
+            if not simulated_providers_allowed:
+                raise RuntimeError(
+                    "EMAIL_PROVIDER=console is only allowed in staging when "
+                    "ALLOW_SIMULATED_PROVIDERS=true; production never allows it."
+                )
+        elif email_provider not in {"smtp", "resend", "gmail"}:
             raise RuntimeError(
                 "EMAIL_PROVIDER must be smtp, resend or gmail when APP_ENV is production or "
                 "staging; console mode would log verification codes and links."
@@ -187,12 +201,12 @@ def validate_runtime_security(cfg=None) -> None:
         if not restricted_env:
             pass
 
-        # WhatsApp : jamais le simulateur en staging/production ; template
-        # d'authentification approuvé obligatoire pour les OTP.
-        if whatsapp_provider == "simulated":
+        # WhatsApp : jamais le simulateur en production. En staging, uniquement
+        # avec l'autorisation explicite ALLOW_SIMULATED_PROVIDERS=true.
+        if whatsapp_provider == "simulated" and not simulated_providers_allowed:
             raise RuntimeError(
-                "WHATSAPP_PROVIDER=simulated is not allowed in production or staging: "
-                "no real message can be delivered. Configure the WhatsApp Cloud API."
+                "WHATSAPP_PROVIDER=simulated is not allowed in production or staging "
+                "unless ALLOW_SIMULATED_PROVIDERS=true is set explicitly in staging."
             )
         if whatsapp_provider in {"cloud", "meta"}:
             missing = _missing_whatsapp_cloud_settings(s)
@@ -605,6 +619,7 @@ app.include_router(verification.router, prefix="/api/auth/verification")
 app.include_router(verification.router, prefix="/auth/verification")
 app.include_router(onboarding.router)
 app.include_router(admin_auth.router)
+app.include_router(admin_ai_analyses.router)
 app.include_router(admin_dashboard.router)
 app.include_router(admin_ai_usage.router)
 app.include_router(admin_merchants.router)
@@ -629,6 +644,7 @@ app.include_router(products.router)
 app.include_router(sales.router)
 app.include_router(simulate.router)
 app.include_router(assistant_voice.router)
+app.include_router(assistant_text.router)
 app.include_router(conversations.router)
 app.include_router(pending_confirmations.router)
 app.include_router(transactions.router)

@@ -32,6 +32,12 @@ from app.schemas.financial_analysis import (
     AnalysisRecommendation,
     FinancialAnalysisResultPayload,
     FinancialSnapshot,
+    MerchantAIAnalysisRead,
+    MerchantAnalysisFact,
+    MerchantAnalysisHypothesis,
+    MerchantAnalysisResult,
+    MerchantMissingData,
+    MerchantRecommendation,
 )
 from app.services.ai_gateway.context import (
     AIContext,
@@ -175,6 +181,15 @@ def _load_result(analysis: AIFinancialAnalysis) -> FinancialAnalysisResultPayloa
         ) from exc
 
 
+CONFIDENCE_LABELS = {"low": "faible", "medium": "moyenne", "high": "élevée"}
+
+
+def _confidence_label(level: str | None) -> str | None:
+    if not level:
+        return None
+    return CONFIDENCE_LABELS.get(level, "à confirmer")
+
+
 def to_read_model(analysis: AIFinancialAnalysis) -> AIAnalysisRead:
     return AIAnalysisRead(
         id=analysis.id,
@@ -192,6 +207,45 @@ def to_read_model(analysis: AIFinancialAnalysis) -> AIAnalysisRead:
         confidence=analysis.confidence,
         error_code=analysis.error_code,
         created_by_user_id=analysis.created_by_user_id,
+        created_at=analysis.created_at,
+        completed_at=analysis.completed_at,
+    )
+
+
+def to_merchant_read_model(analysis: AIFinancialAnalysis) -> MerchantAIAnalysisRead:
+    """Projection sans détail technique pour l'espace commerçant."""
+    result = _load_result(analysis)
+    merchant_result = None
+    if result is not None:
+        merchant_result = MerchantAnalysisResult(
+            summary=result.summary,
+            facts=[
+                MerchantAnalysisFact(statement=fact.statement, amount=fact.amount)
+                for fact in result.facts
+            ],
+            hypotheses=[
+                MerchantAnalysisHypothesis(statement=h.statement, reason=h.reason)
+                for h in result.hypotheses
+            ],
+            missing_data=[
+                MerchantMissingData(label=item.label) for item in result.missing_data
+            ],
+            recommendations=[
+                MerchantRecommendation(action=item.action) for item in result.recommendations
+            ],
+            confidence_label=_confidence_label(result.confidence.level) or "à confirmer",
+        )
+    return MerchantAIAnalysisRead(
+        id=analysis.id,
+        business_id=analysis.business_id,
+        analysis_type=analysis.analysis_type,
+        close_id=analysis.close_id,
+        account_id=analysis.account_id,
+        period_start=analysis.period_start,
+        period_end=analysis.period_end,
+        status=analysis.status,
+        result=merchant_result,
+        confidence_label=_confidence_label(analysis.confidence),
         created_at=analysis.created_at,
         completed_at=analysis.completed_at,
     )

@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import json
-from datetime import datetime, time, timezone
+from datetime import datetime, time, timedelta, timezone
 from typing import Any
 
 from sqlalchemy import select
@@ -120,8 +120,17 @@ def _parse_time(value: str | None) -> time | None:
         return None
 
 
+def _as_utc(value: datetime | None) -> datetime | None:
+    if value is None:
+        return None
+    if value.tzinfo is None:
+        return value.replace(tzinfo=timezone.utc)
+    return value
+
+
 def _is_quiet(prefs: BusinessNotificationPreference, now: datetime) -> bool:
-    if prefs.paused_until is not None and now < prefs.paused_until:
+    paused_until = _as_utc(prefs.paused_until)
+    if paused_until is not None and now < paused_until:
         return True
     start = _parse_time(prefs.quiet_hours_start)
     end = _parse_time(prefs.quiet_hours_end)
@@ -182,7 +191,8 @@ def create_notification(
     enabled = _parse_json_list(prefs.enabled_categories_json, DEFAULT_CATEGORIES)
     if category not in enabled:
         return None
-    if prefs.paused_until is not None and now < prefs.paused_until:
+    paused_until = _as_utc(prefs.paused_until)
+    if paused_until is not None and now < paused_until:
         return None
     if channels is None:
         channels = _parse_json_list(prefs.channels_json, DEFAULT_CHANNELS)
@@ -226,26 +236,9 @@ def create_notification(
         ).scalars().first()
         return existing
 
-    for channel in channels:
-        if channel in ("push", "whatsapp"):
-            status = "skipped"
-            error = "not_configured"
-        elif quiet:
-            status = "skipped"
-            error = "quiet_hours"
-        else:
-            status = "delivered"
-            error = None
-        db.add(
-            NotificationDelivery(
-                business_id=business_id,
-                notification_id=notification.id,
-                channel=channel,
-                status=status,
-                error_code=error,
-                attempted_at=now,
-            )
-        )
+    from app.services.notification_orchestrator import enqueue_deliveries
+
+    enqueue_deliveries(db, notification, channels, now=now)
     db.commit()
     db.refresh(notification)
     return notification

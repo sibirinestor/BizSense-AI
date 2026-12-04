@@ -205,10 +205,10 @@ def test_successful_analysis_with_injected_provider(client, db_session, auth_con
     body = resp.json()
     assert body["status"] == STATUS_COMPLETED
     assert body["close_id"] == close.id
-    assert body["provider"] == "fake"
-    assert body["snapshot_hash"]
+    assert "provider" not in body
+    assert "snapshot_hash" not in body
     assert body["result"]["summary"]
-    assert body["result"]["confidence"]["level"] in {"low", "medium", "high"}
+    assert body["result"]["confidence_label"] in {"faible", "moyenne", "élevée", "à confirmer"}
     assert "snapshot_json" not in body
     assert provider.calls == 1
 
@@ -239,7 +239,7 @@ def test_insufficient_snapshot_does_not_call_provider(client, db_session, auth_c
     assert body["status"] == STATUS_INSUFFICIENT_DATA
     assert provider.calls == 0
     assert body["result"]["missing_data"]
-    assert body["result"]["confidence"]["level"] in {"low", "medium", "high"}
+    assert body["result"]["confidence_label"] in {"faible", "moyenne", "élevée", "à confirmer"}
 
 
 # 3. Écart positif
@@ -255,7 +255,7 @@ def test_positive_gap_analysis(client, db_session, auth_context):
         svc.build_financial_analysis_provider = old
     assert resp.status_code == 201
     facts = resp.json()["result"]["facts"]
-    assert any(f["reference"] == "close.difference" and f["amount"] == close.difference for f in facts)
+    assert any(f["amount"] == close.difference for f in facts)
 
 
 # 4. Écart négatif
@@ -271,7 +271,7 @@ def test_negative_gap_analysis(client, db_session, auth_context):
         svc.build_financial_analysis_provider = old
     assert resp.status_code == 201
     facts = resp.json()["result"]["facts"]
-    assert any(f["reference"] == "close.difference" and f["amount"] == close.difference for f in facts)
+    assert any(f["amount"] == close.difference for f in facts)
 
 
 # 5. Situation équilibrée avec activité
@@ -286,7 +286,7 @@ def test_balanced_with_activity(client, db_session, auth_context):
     finally:
         svc.build_financial_analysis_provider = old
     assert resp.status_code == 201
-    assert resp.json()["result"]["confidence"]["level"] in {"low", "medium", "high"}
+    assert resp.json()["result"]["confidence_label"] in {"faible", "moyenne", "élevée", "à confirmer"}
 
 
 # 6. Montant inventé rejeté

@@ -107,6 +107,8 @@ def load_sale_payload(pending: PendingConfirmation) -> SaleDraftPayload:
 
 def save_sale_payload(pending: PendingConfirmation, payload: SaleDraftPayload) -> None:
     pending.payload = json.dumps(payload.model_dump(mode="json"), ensure_ascii=False)
+    if hasattr(pending, "updated_at"):
+        pending.updated_at = utcnow()
 
 
 def create_sale_pending_confirmation(

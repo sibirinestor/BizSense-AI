@@ -214,8 +214,7 @@ export default function Insights() {
             <div className="mt-gap" style={{ borderTop: '1px solid var(--line)', paddingTop: 18 }}>
               <p style={{ fontSize: 14.5, lineHeight: 1.7 }}>{analysisResult.result.summary}</p>
               <p className="tiny" style={{ marginTop: 6 }}>
-                Fiabilité {confidenceLabel(analysisResult.result.confidence.level)} ·{' '}
-                {analysisResult.result.confidence.score}/100
+                Fiabilité {confidenceLabel(analysisResult.result.confidence_label || analysisResult.confidence_label)}
               </p>
 
               {analysisResult.result.facts.length > 0 && (
@@ -223,9 +222,8 @@ export default function Insights() {
                   <h3 className="card-title" style={{ fontSize: 17 }}>Faits vérifiés</h3>
                   <ul className="tiny" style={{ marginTop: 8, paddingLeft: 18, lineHeight: 1.9 }}>
                     {analysisResult.result.facts.map((fact) => (
-                      <li key={`${fact.reference}-${fact.amount}`}>
-                        {fact.statement} <strong>{formatFCFA(fact.amount)}</strong>{' '}
-                        <span className="muted">({fact.reference})</span>
+                      <li key={`${fact.statement}-${fact.amount}`}>
+                        {fact.statement} <strong>{formatFCFA(fact.amount)}</strong>
                       </li>
                     ))}
                   </ul>

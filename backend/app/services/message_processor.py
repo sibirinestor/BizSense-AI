@@ -658,7 +658,8 @@ def _merge_clarification_answer(source_text: str, answer: str, payload: PendingC
 
 _CONSULTATION_START_RE = re.compile(
     r"^\s*(combien|pourquoi|quel|quelle|quels|quelles|comment|est-ce|peux-tu|"
-    r"tu peux|fais|fais-moi|donne|donne-moi|montre|montre-moi|r[ée]sume)\b",
+    r"tu peux|fais|fais-moi|donne|donne-moi|montre|montre-moi|r[ée]sume|"
+    r"analyse|analyser|conseil|situation|performance)\b",
     re.IGNORECASE,
 )
 
@@ -1642,6 +1643,7 @@ async def _handle_turn(
             business_id=conversation.business_id,
             text=text,
             locale=response_locale,
+            conversation_id=conversation.id,
         )
         if general_answer:
             msg = await _reply(db, provider, conversation, wa_id, general_answer)

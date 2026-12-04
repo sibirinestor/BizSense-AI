@@ -1,9 +1,10 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { Icon } from '../components/Icon.jsx'
 import { PageHeader, Toggle } from '../components/ui.jsx'
 import VerificationPanel from '../components/VerificationPanel.jsx'
 import { useRouter } from '../lib/router.jsx'
 import { useStore } from '../lib/store.jsx'
+import { notificationsApi } from '../lib/api.js'
 
 const TABS = [
   { key: 'profil', label: 'Profil du commerce' },
@@ -52,6 +53,26 @@ export default function Settings() {
     timezone: business.timezone,
   })
   const [prefs, setPrefs] = useState(settings)
+  const [notificationPrefs, setNotificationPrefs] = useState(null)
+  const [notificationPrefsError, setNotificationPrefsError] = useState('')
+  const [notificationPrefsSaving, setNotificationPrefsSaving] = useState(false)
+
+  useEffect(() => {
+    if (!isLive) return
+    let cancelled = false
+    setNotificationPrefsError('')
+    notificationsApi
+      .getPreferences()
+      .then((result) => {
+        if (!cancelled) setNotificationPrefs(result)
+      })
+      .catch((error) => {
+        if (!cancelled) setNotificationPrefsError(error?.message || 'Impossible de charger les préférences.')
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [isLive])
 
   const dirty =
     JSON.stringify(form) !==
@@ -273,6 +294,100 @@ export default function Settings() {
                 Les montants s’affichent en {form.currency.split(' ')[0]}. Les heures suivent
                 votre fuseau horaire.
               </p>
+
+              {isLive && (
+                <div className="card" style={{ marginTop: 16 }}>
+                  <h3 className="card-title">Notifications</h3>
+                  <p className="card-sub">Préférences réelles chargées depuis le backend.</p>
+                  {notificationPrefsError && (
+                    <p className="tiny" style={{ color: 'var(--danger, #b00020)', marginTop: 8 }}>
+                      {notificationPrefsError}
+                    </p>
+                  )}
+                  {!notificationPrefs && !notificationPrefsError && (
+                    <p className="tiny" style={{ marginTop: 8 }}>Chargement…</p>
+                  )}
+                  {notificationPrefs && (
+                    <div style={{ marginTop: 12, display: 'grid', gap: 10 }}>
+                      <label className="toggle-row" style={{ alignItems: 'center' }}>
+                        <span>Bilan journalier</span>
+                        <input
+                          type="checkbox"
+                          checked={notificationPrefs.daily_report_enabled}
+                          disabled={notificationPrefsSaving}
+                          onChange={async (e) => {
+                            const next = { ...notificationPrefs, daily_report_enabled: e.target.checked }
+                            setNotificationPrefs(next)
+                            setNotificationPrefsSaving(true)
+                            try {
+                              const saved = await notificationsApi.updatePreferences({
+                                daily_report_enabled: e.target.checked,
+                              })
+                              setNotificationPrefs(saved)
+                            } catch (error) {
+                              setNotificationPrefs(notificationPrefs)
+                              setNotificationPrefsError(error?.message || 'Échec de la mise à jour.')
+                            } finally {
+                              setNotificationPrefsSaving(false)
+                            }
+                          }}
+                        />
+                      </label>
+                      <label className="toggle-row" style={{ alignItems: 'center' }}>
+                        <span>Rapport hebdomadaire</span>
+                        <input
+                          type="checkbox"
+                          checked={notificationPrefs.weekly_report_enabled}
+                          disabled={notificationPrefsSaving}
+                          onChange={async (e) => {
+                            const previous = notificationPrefs
+                            setNotificationPrefs({ ...previous, weekly_report_enabled: e.target.checked })
+                            setNotificationPrefsSaving(true)
+                            try {
+                              const saved = await notificationsApi.updatePreferences({
+                                weekly_report_enabled: e.target.checked,
+                              })
+                              setNotificationPrefs(saved)
+                            } catch (error) {
+                              setNotificationPrefs(previous)
+                              setNotificationPrefsError(error?.message || 'Échec de la mise à jour.')
+                            } finally {
+                              setNotificationPrefsSaving(false)
+                            }
+                          }}
+                        />
+                      </label>
+                      <label className="toggle-row" style={{ alignItems: 'center' }}>
+                        <span>Rapport mensuel</span>
+                        <input
+                          type="checkbox"
+                          checked={notificationPrefs.monthly_report_enabled}
+                          disabled={notificationPrefsSaving}
+                          onChange={async (e) => {
+                            const previous = notificationPrefs
+                            setNotificationPrefs({ ...previous, monthly_report_enabled: e.target.checked })
+                            setNotificationPrefsSaving(true)
+                            try {
+                              const saved = await notificationsApi.updatePreferences({
+                                monthly_report_enabled: e.target.checked,
+                              })
+                              setNotificationPrefs(saved)
+                            } catch (error) {
+                              setNotificationPrefs(previous)
+                              setNotificationPrefsError(error?.message || 'Échec de la mise à jour.')
+                            } finally {
+                              setNotificationPrefsSaving(false)
+                            }
+                          }}
+                        />
+                      </label>
+                      <p className="tiny">
+                        Canaux disponibles : {(notificationPrefs.channels || []).join(', ') || 'aucun'}.
+                      </p>
+                    </div>
+                  )}
+                </div>
+              )}
             </section>
           )}
 

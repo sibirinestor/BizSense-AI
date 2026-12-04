@@ -5,7 +5,12 @@ from sqlalchemy.orm import Session
 from app.api.deps import get_db, require_permission
 from app.core.rbac import Permission
 from app.models.merchant import User
-from app.schemas.financial_analysis import AIAnalysisCreateRequest, AIAnalysisRead
+from app.schemas.financial_analysis import (
+    AIAnalysisCreateRequest,
+    AIAnalysisRead,
+    MerchantAIAnalysisRead,
+)
+from app.services.financial_analysis_service import to_merchant_read_model
 from app.services.authorization_service import get_user_business_ids, resolve_business_id
 from app.services.financial_analysis_service import (
     AIAnalysisServiceError,
@@ -20,7 +25,7 @@ router = APIRouter(prefix="/api/ai", tags=["ai-analyses"])
 
 @router.post(
     "/explain-reconciliation",
-    response_model=AIAnalysisRead,
+    response_model=MerchantAIAnalysisRead,
     status_code=status.HTTP_201_CREATED,
 )
 def explain_reconciliation_endpoint(
@@ -55,10 +60,10 @@ def explain_reconciliation_endpoint(
 
     if execution.replayed:
         response.status_code = status.HTTP_200_OK
-    return to_read_model(execution.analysis)
+    return to_merchant_read_model(execution.analysis)
 
 
-@router.get("/analyses", response_model=list[AIAnalysisRead])
+@router.get("/analyses", response_model=list[MerchantAIAnalysisRead])
 def list_analyses_endpoint(
     business_id: str | None = None,
     limit: int = Query(default=20, ge=1, le=50),
@@ -67,10 +72,10 @@ def list_analyses_endpoint(
 ) -> list[AIAnalysisRead]:
     resolved = resolve_business_id(db, current_user, business_id)
     rows = list_analyses(db, business_id=resolved, limit=limit)
-    return [to_read_model(row) for row in rows]
+    return [to_merchant_read_model(row) for row in rows]
 
 
-@router.get("/analyses/{analysis_id}", response_model=AIAnalysisRead)
+@router.get("/analyses/{analysis_id}", response_model=MerchantAIAnalysisRead)
 def get_analysis_endpoint(
     analysis_id: str,
     db: Session = Depends(get_db),
@@ -80,7 +85,19 @@ def get_analysis_endpoint(
     for bid in business_ids:
         try:
             analysis = get_analysis(db, business_id=bid, analysis_id=analysis_id)
-            return to_read_model(analysis)
+            return to_merchant_read_model(analysis)
         except AIAnalysisServiceError:
             continue
     raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Analyse introuvable.")
+
+
+@router.get("/analyses/{analysis_id}/diagnostic", response_model=AIAnalysisRead)
+def get_analysis_diagnostic_endpoint(
+    analysis_id: str,
+    business_id: str | None = None,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_permission(Permission.AUDIT_READ)),
+) -> AIAnalysisRead:
+    resolved = resolve_business_id(db, current_user, business_id)
+    analysis = get_analysis(db, business_id=resolved, analysis_id=analysis_id)
+    return to_read_model(analysis)

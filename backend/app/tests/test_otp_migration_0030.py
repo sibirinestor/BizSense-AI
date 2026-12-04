@@ -112,7 +112,7 @@ def test_0029_0030_roundtrip_preserves_existing_user_data(tmp_path):
 
     up = _alembic(db_url, "upgrade", "head")
     assert up.returncode == 0, up.stderr
-    assert _revision(db_path) == "0030_otp_hardening"
+    assert _revision(db_path) == "0036_pending_confirmation_updated_at"
     assert {"pending_email", "pending_phone"} <= _columns(db_path, "users")
 
     engine = create_engine(db_url, future=True)
@@ -174,6 +174,6 @@ def test_0029_0030_roundtrip_preserves_existing_user_data(tmp_path):
     # Ré-upgrade : la chaîne reste jouable après un downgrade complet.
     up = _alembic(db_url, "upgrade", "head")
     assert up.returncode == 0, up.stderr
-    assert _revision(db_path) == "0030_otp_hardening"
+    assert _revision(db_path) == "0036_pending_confirmation_updated_at"
     assert "verification_requests" in _tables(db_path)
     assert {"pending_email", "pending_phone"} <= _columns(db_path, "users")

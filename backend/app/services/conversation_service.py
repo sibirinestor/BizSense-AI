@@ -7,7 +7,7 @@ from sqlalchemy.orm import Session
 from app.models.conversation import Conversation, Message
 from app.models.enums import ConversationState, MessageDirection, MessageStatus, MessageType
 from app.models.merchant import Business, User, WhatsAppIdentity
-from app.core.channels import VOICE_CHANNEL
+from app.core.channels import VOICE_CHANNEL, WEB_TEXT_CHANNEL
 from app.core.phone import canonicalize_phone_number, legacy_normalize_phone_number, phone_lookup_candidates
 from app.services.authorization_service import get_user_business_ids
 from app.services.identity_service import (
@@ -479,3 +479,35 @@ def list_conversations(db: Session, *, business_id: str | None = None) -> list[C
 
 def get_conversation(db: Session, conversation_id: str) -> Conversation | None:
     return db.get(Conversation, conversation_id)
+
+
+def get_or_create_web_text_conversation(
+    db: Session, *, business_id: str, user_id: str
+) -> Conversation:
+    """Conversation du canal texte web, une par utilisateur et par commerce."""
+    stmt = select(Conversation).where(
+        Conversation.business_id == business_id,
+        Conversation.channel == WEB_TEXT_CHANNEL,
+        Conversation.channel_user_id == user_id,
+    )
+    conversation = db.execute(stmt).scalar_one_or_none()
+    if conversation is not None:
+        return conversation
+
+    conversation = Conversation(
+        business_id=business_id,
+        channel=WEB_TEXT_CHANNEL,
+        channel_user_id=user_id,
+        state=ConversationState.IDLE,
+    )
+    savepoint = db.begin_nested()
+    try:
+        db.add(conversation)
+        db.flush()
+        savepoint.commit()
+    except IntegrityError:
+        savepoint.rollback()
+        conversation = db.execute(stmt).scalar_one_or_none()
+        if conversation is None:
+            raise
+    return conversation

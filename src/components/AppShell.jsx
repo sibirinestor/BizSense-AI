@@ -38,7 +38,12 @@ export function AppShell({ children, drawerOpen, setDrawerOpen }) {
     business,
     user,
     notifications,
-    dispatch,
+    unreadNotifications,
+    markNotificationRead,
+    markAllNotificationsRead,
+    refreshNotifications,
+    dataStatus,
+    dataError,
     week,
     weeks,
     notify,
@@ -194,26 +199,41 @@ export function AppShell({ children, drawerOpen, setDrawerOpen }) {
                 type="button"
                 className="icon-btn bell"
                 onClick={() => setBellOpen((v) => !v)}
-                aria-label={`Notifications${notifications.length ? ` (${notifications.length} non lues)` : ''}`}
+                aria-label={`Notifications${unreadNotifications ? ` (${unreadNotifications} non lues)` : ''}`}
                 aria-expanded={bellOpen}
               >
                 <Icon name="bell" size={19} />
-                {notifications.length > 0 && <span className="bell__dot" />}
+                {unreadNotifications > 0 && <span className="bell__dot" />}
               </button>
               <Popover open={bellOpen} onClose={() => setBellOpen(false)} width={330}>
                 <div className="row row--between" style={{ padding: '8px 10px 6px' }}>
                   <span className="pop__label" style={{ padding: 0 }}>Notifications</span>
-                  {notifications.length > 0 && (
-                    <button
-                      type="button"
-                      className="btn--link"
-                      onClick={() => dispatch({ type: 'read-notifications' })}
-                    >
-                      Tout marquer comme lu
-                    </button>
-                  )}
+                  <div className="row" style={{ gap: 8 }}>
+                    {isLive && (
+                      <button type="button" className="btn--link" onClick={() => refreshNotifications()}>
+                        Actualiser
+                      </button>
+                    )}
+                    {unreadNotifications > 0 && (
+                      <button
+                        type="button"
+                        className="btn--link"
+                        onClick={() => markAllNotificationsRead()}
+                      >
+                        Tout marquer comme lu
+                      </button>
+                    )}
+                  </div>
                 </div>
-                {notifications.length === 0 ? (
+                {isLive && dataStatus === 'loading' && notifications.length === 0 ? (
+                  <p style={{ padding: '14px 12px 16px', fontSize: 12.5, color: 'var(--muted)' }}>
+                    Chargement des notifications…
+                  </p>
+                ) : isLive && dataError ? (
+                  <p style={{ padding: '14px 12px 16px', fontSize: 12.5, color: 'var(--muted)' }}>
+                    Impossible de charger les notifications.
+                  </p>
+                ) : notifications.length === 0 ? (
                   <p style={{ padding: '14px 12px 16px', fontSize: 12.5, color: 'var(--muted)' }}>
                     Vous êtes à jour. Aucune notification.
                   </p>
@@ -225,8 +245,8 @@ export function AppShell({ children, drawerOpen, setDrawerOpen }) {
                       className="pop__item"
                       style={{ alignItems: 'flex-start', padding: '10px 12px' }}
                       onClick={() => {
-                        go(n.to)
-                        dispatch({ type: 'read-notifications' })
+                        markNotificationRead(n.id)
+                        setBellOpen(false)
                       }}
                     >
                       <span className="dot" style={{ marginTop: 5 }} />
@@ -238,7 +258,8 @@ export function AppShell({ children, drawerOpen, setDrawerOpen }) {
                           {n.text}
                         </span>
                         <span style={{ display: 'block', fontSize: 10, color: 'var(--muted-2)', marginTop: 4 }}>
-                          {n.time}
+                          {n.category || 'notification'}{n.priority ? ` · ${n.priority}` : ''} · {n.time}
+                          {n.status === 'read' ? ' · lu' : ' · non lu'}
                         </span>
                       </span>
                     </button>
