@@ -27,6 +27,8 @@ from app.services.financial_analysis_service import (
     explain_snapshot_for_chat,
 )
 from app.services.reconciliation_service import list_closes
+from app.services.business_intelligence_service import build_daily_report
+from app.services.notification_service import list_notifications
 from app.services.weekly_summary_service import (
     build_weekly_summary,
     format_fcfa,
@@ -62,6 +64,10 @@ _DAY_SUMMARY = re.compile(
     r"\b(?:aujourd'hui|aujourd’hui|journ[ée]e|du jour|ce jour)\b",
     re.IGNORECASE,
 )
+_NOTIFS = re.compile(r"\b(notifications?|alertes?)\b", re.IGNORECASE)
+_LOW_STOCK = re.compile(r"\b(stock faible|rupture|produit.*stock|reapprovision)\b", re.IGNORECASE)
+_RECEIVABLES = re.compile(r"\b(cr[ée]ances?|impay[ée]s?|qui me doit|clients? (?:me )?doivent)\b", re.IGNORECASE)
+_MARGIN = re.compile(r"\b(marge|b[ée]n[ée]fice net)\b", re.IGNORECASE)
 _TOP_PRODUCTS = re.compile(
     r"\b(?:produits?|articles?)\b.*"
     r"\b(?:mieux|meilleur|meilleures?|plus vendus?|top|se vendent)\b"
@@ -587,5 +593,51 @@ def answer_business_question(
                 + "."
             )
         return "\n".join(lines)
+
+    if not english and _NOTIFS.search(cleaned):
+        result = list_notifications(db, business_id, unread_only=False, limit=10)
+        if not result.items:
+            return "Aucune notification pour le moment."
+        lines = [f"Notifications ({result.unread_count} non lue(s)) :"]
+        for item in result.items:
+            lines.append(f"• {item.title} : {item.body}")
+        return "\n".join(lines)
+
+    if not english and _LOW_STOCK.search(cleaned):
+        report = build_daily_report(db, business_id=business_id, report_date=today)
+        if not report.stock.low_stock:
+            return "Aucun produit à stock faible détecté aujourd'hui."
+        lines = ["Produits à stock faible ou à risque de rupture :"]
+        for item in report.stock.low_stock:
+            lines.append(f"• {item.name} : {item.quantity} {item.unit} (couverture {item.days_of_cover or '?'} jour(s))")
+        return "\n".join(lines)
+
+    if not english and _RECEIVABLES.search(cleaned):
+        report = build_daily_report(db, business_id=business_id, report_date=today)
+        r = report.receivables
+        return (
+            f"Créances clients :\n"
+            f"• Reste à recouvrer : {format_fcfa(r.outstanding)}\n"
+            f"• Nouveau crédit aujourd'hui : {format_fcfa(r.new_credit)}\n"
+            f"• Remboursements reçus aujourd'hui : {format_fcfa(r.repayments_received)}\n"
+            f"• En retard : {r.overdue_count} créance(s) pour {format_fcfa(r.overdue_amount)}\n"
+            f"• À échéance aujourd'hui : {r.due_today_count} créance(s) pour {format_fcfa(r.due_today_amount)}"
+        )
+
+    if not english and _MARGIN.search(cleaned):
+        report = build_daily_report(db, business_id=business_id, report_date=today)
+        margin = report.financial.gross_margin_estimate
+        if margin is None:
+            return report.financial.gross_margin_note
+        return (
+            f"Marge brute estimée aujourd'hui : {format_fcfa(margin)}.\n"
+            f"Chiffre d'affaires : {format_fcfa(report.financial.revenue)} ; "
+            f"dépenses : {format_fcfa(report.financial.expenses)}.\n"
+            "Ce n'est pas le bénéfice net : les charges fixes, impôts et amortissements ne sont pas inclus."
+        )
+
+    if not english and _DAY_SUMMARY.search(cleaned) is None and cleaned.lower() in {"bilan", "bilan du jour", "bilan aujourd'hui"}:
+        report = build_daily_report(db, business_id=business_id, report_date=today)
+        return report.text
 
     return None

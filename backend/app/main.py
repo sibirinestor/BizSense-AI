@@ -29,6 +29,7 @@ from app.api.routes import (
     customers,
     financial_accounts,
     health,
+    intelligence,
     onboarding,
     pending_confirmations,
     privacy,
@@ -622,6 +623,7 @@ app.include_router(customers.router)
 app.include_router(receivables.router)
 app.include_router(reconciliations.router)
 app.include_router(reports.router)
+app.include_router(intelligence.router, prefix="/api")
 app.include_router(categories.router)
 app.include_router(products.router)
 app.include_router(sales.router)

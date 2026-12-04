@@ -18,6 +18,10 @@ class ExtractedSaleLine(StrictSchema):
     quantity: Decimal | None = Field(default=None, gt=0)
     unit: str | None = Field(default=None, max_length=32)
     unit_price: int | None = Field(default=None, ge=0)
+    # Un prix explicitement annoncé comme total de la ligne (« pour 8 000 »).
+    line_total: int | None = Field(default=None, ge=0)
+    # « deux paquets à 8 000 » ne dit pas si 8 000 est l'unité ou le total.
+    price_ambiguous: bool = False
     raw_excerpt: str | None = Field(default=None, max_length=500)
 
     @field_validator("quantity")
@@ -60,15 +64,31 @@ class SaleExtractionDraft(StrictSchema):
 class SaleDraftLine(StrictSchema):
     description: str = Field(..., min_length=1, max_length=255)
     product_id: str | None = None
+    # matched = rattachée au catalogue ; free = produit libre ; ambiguous = à
+    # désambiguïser. Une ligne libre reste vendable, sans mise à jour du stock.
+    catalog_status: Literal["matched", "free", "ambiguous"] = "free"
+    stock_tracked: bool = False
     quantity: Decimal | None = Field(default=None, gt=0)
     unit: str = Field(default="pièce", max_length=32)
     unit_price: int | None = Field(default=None, ge=0)
+    # Prix total explicitement dicté, en attente de la quantité pour calculer
+    # le prix unitaire. Aucun total n'est présenté tant qu'il n'est pas résolu.
+    line_total_hint: int | None = Field(default=None, ge=0)
+    price_ambiguous: bool = False
     catalog_price: int | None = Field(default=None, ge=0)
     price_source: Literal["merchant", "catalog", "proposed"] = "proposed"
 
 
 class SaleQuestion(StrictSchema):
-    kind: Literal["product", "quantity", "price", "payment_method", "customer", "customer_choice"]
+    kind: Literal[
+        "product",
+        "quantity",
+        "price",
+        "price_basis",
+        "payment_method",
+        "customer",
+        "customer_choice",
+    ]
     line_index: int | None = None
     text: str
     options: list[str] = Field(default_factory=list)

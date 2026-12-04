@@ -62,6 +62,7 @@ export function useVoiceRecorder({ onAudio } = {}) {
   const [phase, setPhase] = useState('idle')
   const [elapsedMs, setElapsedMs] = useState(0)
   const [error, setError] = useState(null)
+  const [level, setLevel] = useState(0)
 
   const sessionRef = useRef(null)
   const onAudioRef = useRef(onAudio)
@@ -78,6 +79,7 @@ export function useVoiceRecorder({ onAudio } = {}) {
     if (!mountedRef.current) return
     setPhase('idle')
     setElapsedMs(0)
+    setLevel(0)
     if (discard) return
     if (!blob.size) {
       setError(MIC_ERROR_MESSAGES.failed)
@@ -105,6 +107,7 @@ export function useVoiceRecorder({ onAudio } = {}) {
     if (mountedRef.current) {
       setPhase('idle')
       setElapsedMs(0)
+      setLevel(0)
     }
   }, [])
 
@@ -128,6 +131,7 @@ export function useVoiceRecorder({ onAudio } = {}) {
 
     setError(null)
     setElapsedMs(0)
+    setLevel(0)
     setPhase('requesting')
 
     let stream
@@ -244,6 +248,7 @@ export function useVoiceRecorder({ onAudio } = {}) {
         session.vad = result.state
         if (mountedRef.current) {
           setElapsedMs(Math.min(MAX_TURN_MS, at - result.state.startedAt))
+          setLevel(level)
         }
         if (result.stop) stop()
       }, 100)
@@ -282,6 +287,7 @@ export function useVoiceRecorder({ onAudio } = {}) {
     error,
     isRecording: phase === 'recording',
     isRequesting: phase === 'requesting',
+    level,
     start,
     stop,
     cancel: abort,

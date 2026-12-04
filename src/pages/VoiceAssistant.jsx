@@ -163,7 +163,7 @@ export default function VoiceAssistant() {
   const [support] = useState(() => detectVoiceSupport())
   const player = useMemo(() => createSpeechPlayer(), [])
   const recorder = useVoiceRecorder({ onAudio: (audio) => sendTurn(audio) })
-  const { isRecording, isRequesting, elapsedMs } = recorder
+  const { isRecording, isRequesting, elapsedMs, level } = recorder
 
   const toggleSpeak = useCallback(() => {
     setSpeakEnabled((value) => !value)
@@ -675,14 +675,21 @@ export default function VoiceAssistant() {
                             {line.description || 'Produit'}
                           </span>
                           <strong className="voice-pending__amount">
-                            {formatFCFA(
-                              Number(line.quantity || 1) * Number(line.unit_price || 0),
-                            )}
+                            {line.price_ambiguous || line.unit_price == null
+                              ? 'À préciser'
+                              : formatFCFA(
+                                  Number(line.quantity || 1) * Number(line.unit_price),
+                                )}
                           </strong>
                           {line.quantity ? (
                             <span className="voice-pending__desc">
                               {line.quantity} {line.unit || ''}
                               {line.unit_price ? ` × ${formatFCFA(line.unit_price)}` : ''}
+                            </span>
+                          ) : null}
+                          {line.catalog_status === 'free' ? (
+                            <span className="voice-pending__flag">
+                              Produit libre · stock non suivi
                             </span>
                           ) : null}
                         </li>
@@ -776,9 +783,26 @@ export default function VoiceAssistant() {
                 </strong>
                 <span>{orbHint}</span>
               </div>
-              <div className="voice-wave" aria-hidden="true">
+              <div
+                className={`voice-wave${isRecording ? ' is-live' : ''}${
+                  isRecording && level >= 0.015 ? ' is-speaking' : ''
+                }`}
+                aria-hidden="true"
+              >
                 {Array.from({ length: 12 }).map((_, index) => (
-                  <span key={index} />
+                  <span
+                    key={index}
+                    style={
+                      isRecording
+                        ? {
+                            height: `${Math.max(
+                              4,
+                              Math.round(4 + level * 22 + (index % 4) * 2),
+                            )}px`,
+                          }
+                        : undefined
+                    }
+                  />
                 ))}
               </div>
             </footer>

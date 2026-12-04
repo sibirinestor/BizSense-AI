@@ -152,9 +152,17 @@ def test_multi_product_reference_scenario(client, db_session, auth_context):
         "et deux kilos de sucre à 1 000 FCFA. Le client a payé 40 000 en espèces.",
     )
     body = _body(r)
+    assert "au total" in body and "chacun" in body
+    assert r.json()["state"] == "awaiting_sale_clarification"
+    assert _sales(db_session) == []
+
+    # Chaque ligne à quantité multiple demande sa base de prix, sans supposer
+    # que le montant dicté est unitaire.
+    _body(_sim(client, number, "chacun"))
+    _body(_sim(client, number, "chacun"))
+    body = _body(_sim(client, number, "chacun"))
     assert "13 000 FCFA" in body
     assert "client" in body.lower()
-    assert r.json()["state"] == "awaiting_sale_clarification"
     assert _sales(db_session) == []
 
     body = _body(_sim(client, number, "Kossi"))
@@ -204,17 +212,29 @@ def test_catalogue_product_matching(client, db_session):
     assert sale.lines[0].description == "Riz local 25 kg"
 
 
-# 4. Unknown product: asks for the exact name, never creates anything
-def test_unknown_product_asks_and_creates_nothing(client, db_session):
+# 4. Unknown product: kept as a free line, never creates a catalogue entry
+def test_unknown_product_is_free_line_and_creates_nothing(client, db_session):
     _product(client, name="Riz", sale_price=18000)
+    products_before = client.get("/api/products").json()
     number = "+22881000004"
     _sim(client, number, "Bonjour")
 
     body = _body(_sim(client, number, "J'ai vendu 2 cartons de lait à 5 000, payé 10 000 en cash."))
-    assert "Je ne trouve pas" in body
+    assert "RÉCAPITULATIF DE LA VENTE" in body
     assert "lait" in body.lower()
+    assert "produit libre" in body.lower()
+    assert "aucune fiche" in body.lower()
     assert _sales(db_session) == []
     assert _transactions(db_session) == []
+    assert len(client.get("/api/products").json()) == len(products_before)
+
+    body = _body(_sim(client, number, "1"))
+    assert "Vente enregistrée avec succès" in body
+    sale = _sales(db_session)[0]
+    assert sale.total_amount == 10000
+    assert sale.lines[0].product_id is None
+    assert sale.lines[0].description.lower() == "lait"
+    assert len(client.get("/api/products").json()) == len(products_before)
 
 
 # 5. Close product names: explicit disambiguation required
@@ -303,6 +323,8 @@ def test_partial_payment_requires_customer(client, db_session):
     _sim(client, number, "Bonjour")
 
     body = _body(_sim(client, number, "J'ai vendu 2 sacs de riz à 18 000, payé 30 000 en cash."))
+    assert "au total" in body and "chacun" in body
+    body = _body(_sim(client, number, "chacun"))
     assert "6 000 FCFA restants" in body
     assert _sales(db_session) == []
 
@@ -321,6 +343,8 @@ def test_full_credit_sale(client, db_session):
     _sim(client, number, "Bonjour")
 
     body = _body(_sim(client, number, "J'ai vendu 2 sacs de riz à 18 000 à crédit pour Kossi."))
+    assert "au total" in body and "chacun" in body
+    body = _body(_sim(client, number, "chacun"))
     assert "Montant encaissé : 0 FCFA" in body
     assert "Reste à payer : 36 000 FCFA" in body
     assert "Client : Kossi" in body
@@ -341,6 +365,8 @@ def test_credit_sale_asks_customer_then_resolves(client, db_session, auth_contex
     _sim(client, number, "Bonjour")
 
     body = _body(_sim(client, number, "J'ai vendu 2 sacs de riz à 18 000 à crédit."))
+    assert "au total" in body and "chacun" in body
+    body = _body(_sim(client, number, "chacun"))
     assert "À quel client" in body
     _sim(client, number, "Kossi")
     _sim(client, number, "1")
@@ -361,6 +387,8 @@ def test_duplicate_customer_names_require_selection(client, db_session, auth_con
     _sim(client, number, "Bonjour")
 
     body = _body(_sim(client, number, "J'ai vendu 2 sacs de riz à 18 000 à crédit pour Kossi."))
+    assert "au total" in body and "chacun" in body
+    body = _body(_sim(client, number, "chacun"))
     assert "Plusieurs clients" in body
     assert "1. Kossi" in body and "2. Kossi" in body
     assert _sales(db_session) == []
