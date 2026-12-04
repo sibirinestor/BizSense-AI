@@ -145,6 +145,8 @@ def load_payload(pending: PendingConfirmation) -> PendingConfirmationPayload:
 
 def save_payload(pending: PendingConfirmation, payload: PendingConfirmationPayload) -> None:
     pending.payload = json.dumps(payload.model_dump(mode="json"), ensure_ascii=False)
+    if hasattr(pending, "updated_at"):
+        pending.updated_at = utcnow()
 
 
 def expire_if_needed(db: Session, pending: PendingConfirmation, now: datetime | None = None) -> PendingConfirmation:
@@ -153,6 +155,8 @@ def expire_if_needed(db: Session, pending: PendingConfirmation, now: datetime | 
     if pending.status == PendingConfirmationStatus.PENDING and expires_at and expires_at <= now_dt:
         pending.status = PendingConfirmationStatus.EXPIRED
         pending.resolved_at = now_dt
+        if hasattr(pending, "updated_at"):
+            pending.updated_at = now_dt
         db.flush()
     return pending
 

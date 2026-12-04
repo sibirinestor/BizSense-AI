@@ -237,6 +237,23 @@ export const reportsApi = {
   },
 }
 
+/* ---------------------------- Notifications ------------------------------- */
+
+export const notificationsApi = {
+  list: ({ unreadOnly = false, limit = 50 } = {}) => {
+    const params = new URLSearchParams()
+    if (unreadOnly) params.set('unread_only', 'true')
+    if (limit) params.set('limit', String(limit))
+    const qs = params.toString()
+    return api.get(`/api/intelligence/notifications${qs ? `?${qs}` : ''}`)
+  },
+  markRead: (id) => api.patch(`/api/intelligence/notifications/${encodeURIComponent(id)}/read`, {}),
+  markAllRead: () => api.post('/api/intelligence/notifications/read-all', {}),
+  dismiss: (id) => api.delete(`/api/intelligence/notifications/${encodeURIComponent(id)}`),
+  getPreferences: () => api.get('/api/intelligence/notifications/preferences'),
+  updatePreferences: (payload) => api.put('/api/intelligence/notifications/preferences', payload),
+}
+
 /* ------------------------------- WhatsApp --------------------------------- */
 
 export const whatsappApi = {
@@ -267,6 +284,13 @@ export const assistantApi = {
       headers: { 'Idempotency-Key': idempotencyKey },
       timeoutMs: 120000,
     }),
+  textTurn: (payload, idempotencyKey = newIdempotencyKey()) =>
+    api.request('/api/assistant/text/turn', {
+      method: 'POST',
+      body: payload,
+      headers: { 'Idempotency-Key': idempotencyKey },
+      timeoutMs: 120000,
+    }),
   pending: (id) => api.get(`/api/pending-confirmations/${id}`),
   pendingList: (businessId, status = 'pending') => {
     const params = new URLSearchParams({ status })
@@ -275,4 +299,5 @@ export const assistantApi = {
   },
   confirmPending: (id) => api.post(`/api/pending-confirmations/${id}/confirm`, null),
   cancelPending: (id) => api.post(`/api/pending-confirmations/${id}/cancel`, null),
+  patchPending: (id, payload) => api.patch(`/api/pending-confirmations/${id}`, payload),
 }

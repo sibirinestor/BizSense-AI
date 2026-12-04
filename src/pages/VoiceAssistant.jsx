@@ -133,6 +133,9 @@ export default function VoiceAssistant() {
 
   const [turns, setTurns] = useState([])
   const flowRef = useRef(null)
+  // On colle le fil en bas seulement si l'utilisateur y était déjà : remonter
+  // pour relire un échange ne doit pas être annulé par l'arrivée d'un message.
+  const stickToBottomRef = useRef(true)
   const [historyDialog, setHistoryDialog] = useState(null)
   const [historyDialogError, setHistoryDialogError] = useState(null)
   const [historyDialogOpen, setHistoryDialogOpen] = useState(false)
@@ -160,7 +163,7 @@ export default function VoiceAssistant() {
   const [support] = useState(() => detectVoiceSupport())
   const player = useMemo(() => createSpeechPlayer(), [])
   const recorder = useVoiceRecorder({ onAudio: (audio) => sendTurn(audio) })
-  const { isRecording, isRequesting, elapsedMs } = recorder
+  const { isRecording, isRequesting, elapsedMs, level } = recorder
 
   const toggleSpeak = useCallback(() => {
     setSpeakEnabled((value) => !value)
@@ -182,6 +185,13 @@ export default function VoiceAssistant() {
     player.stop()
     setSpeaking(false)
   }, [player])
+
+  const onChatScroll = useCallback(() => {
+    const node = flowRef.current
+    if (!node) return
+    const distance = node.scrollHeight - node.scrollTop - node.clientHeight
+    stickToBottomRef.current = distance < 80
+  }, [])
 
   const lastSaved = business?.updated_at || '—'
 
@@ -288,6 +298,16 @@ export default function VoiceAssistant() {
   }
 
   const [decision, setDecision] = useState(null)
+
+  useEffect(() => {
+    const node = flowRef.current
+    if (!node || !stickToBottomRef.current) return
+    node.scrollTop = node.scrollHeight
+  }, [turns.length, pending?.id, error, decision, busy, showHistory])
+
+  useEffect(() => {
+    if (!showHistory) stickToBottomRef.current = true
+  }, [showHistory])
 
   const sendTurn = useCallback(
     async ({ blob, durationMs, key }) => {
@@ -526,7 +546,14 @@ export default function VoiceAssistant() {
                 </span>
               </header>
 
-              <div className="voice-room__chat" ref={flowRef} role="log" aria-live="polite" aria-label="Conversation vocale">
+              <div
+                className="voice-room__chat"
+                ref={flowRef}
+                onScroll={onChatScroll}
+                role="log"
+                aria-live="polite"
+                aria-label="Conversation vocale"
+              >
                 <div className="voice-room__divider">
                   <span>AUJOURD’HUI</span>
                 </div>
@@ -648,14 +675,21 @@ export default function VoiceAssistant() {
                             {line.description || 'Produit'}
                           </span>
                           <strong className="voice-pending__amount">
-                            {formatFCFA(
-                              Number(line.quantity || 1) * Number(line.unit_price || 0),
-                            )}
+                            {line.price_ambiguous || line.unit_price == null
+                              ? 'À préciser'
+                              : formatFCFA(
+                                  Number(line.quantity || 1) * Number(line.unit_price),
+                                )}
                           </strong>
                           {line.quantity ? (
                             <span className="voice-pending__desc">
                               {line.quantity} {line.unit || ''}
                               {line.unit_price ? ` × ${formatFCFA(line.unit_price)}` : ''}
+                            </span>
+                          ) : null}
+                          {line.catalog_status === 'free' ? (
+                            <span className="voice-pending__flag">
+                              Produit libre · stock non suivi
                             </span>
                           ) : null}
                         </li>
@@ -749,9 +783,26 @@ export default function VoiceAssistant() {
                 </strong>
                 <span>{orbHint}</span>
               </div>
-              <div className="voice-wave" aria-hidden="true">
+              <div
+                className={`voice-wave${isRecording ? ' is-live' : ''}${
+                  isRecording && level >= 0.015 ? ' is-speaking' : ''
+                }`}
+                aria-hidden="true"
+              >
                 {Array.from({ length: 12 }).map((_, index) => (
-                  <span key={index} />
+                  <span
+                    key={index}
+                    style={
+                      isRecording
+                        ? {
+                            height: `${Math.max(
+                              4,
+                              Math.round(4 + level * 22 + (index % 4) * 2),
+                            )}px`,
+                          }
+                        : undefined
+                    }
+                  />
                 ))}
               </div>
             </footer>

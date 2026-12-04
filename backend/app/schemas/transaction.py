@@ -22,7 +22,7 @@ class TransactionOperationDraft(StrictSchema):
 
     operation_index: int = Field(..., ge=1)
     transaction_type: TransactionType
-    amount: int = Field(..., gt=0, le=MAX_MONEY_AMOUNT, description="Amount in FCFA/XOF, integer")
+    amount: int | None = Field(default=None, gt=0, le=MAX_MONEY_AMOUNT, description="Amount in FCFA/XOF, integer")
     currency: str = Field(default="XOF", min_length=3, max_length=8)
     category: str | None = Field(default=None, max_length=120)
     payment_method: PaymentMethod = Field(default=PaymentMethod.UNKNOWN)
@@ -242,5 +242,6 @@ class PendingConfirmationRead(StrictSchema):
     expires_at: datetime | None = None
     resolved_at: datetime | None = None
     created_at: datetime
+    updated_at: datetime | None = None
 
     model_config = ConfigDict(from_attributes=True, extra="ignore")

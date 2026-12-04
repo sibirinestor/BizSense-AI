@@ -13,6 +13,7 @@ from types import SimpleNamespace
 import httpx
 import pytest
 
+from app.ai.sale_extraction import SimulatedSaleExtractionProvider
 from app.api.deps import (
     get_financial_analysis_provider,
     get_sale_extraction_provider,
@@ -308,6 +309,47 @@ def test_clarification_does_not_create_a_business_operation(client, voice, db_se
     # La demande de précision reste une seule conversation, pas une opération.
     assert db_session.query(Conversation).count() == 1
     assert message_count(db_session) == 1
+
+
+def test_voice_free_product_sale_full_pipeline(client, voice, db_session):
+    """Le canal vocal complet ne bloque pas sur un produit inconnu."""
+    _settings, use, _ = voice
+    app.dependency_overrides[get_sale_extraction_provider] = lambda: SimulatedSaleExtractionProvider()
+    use(
+        [
+            "J'ai vendu un sac de la risière à 4800 et deux paquets de "
+            "Vital d'eau Vital à 8000 francs.",
+            "chacun",
+            "Kossi",
+            "oui",
+        ]
+    )
+
+    first = post_turn(client, key="voice-free-preview")
+    assert first.status_code == 200, first.text
+    assert "au total" in first.json()["reply"] and "chacun" in first.json()["reply"]
+    assert db_session.query(Sale).count() == 0
+
+    second = post_turn(client, key="voice-free-basis")
+    assert second.status_code == 200, second.text
+    assert "20 800 FCFA" in second.json()["reply"]
+    assert "client" in second.json()["reply"].lower()
+    assert db_session.query(Sale).count() == 0
+
+    third = post_turn(client, key="voice-free-customer")
+    assert third.status_code == 200, third.text
+    assert "RÉCAPITULATIF DE LA VENTE" in third.json()["reply"]
+    assert "produit libre" in third.json()["reply"].lower()
+    assert db_session.query(Sale).count() == 0
+
+    fourth = post_turn(client, key="voice-free-confirm")
+    assert fourth.status_code == 200, fourth.text
+    assert "Vente enregistrée avec succès" in fourth.json()["reply"]
+    db_session.expire_all()
+    sales = db_session.query(Sale).all()
+    assert len(sales) == 1
+    assert sales[0].total_amount == 20800
+    assert [line.product_id for line in sales[0].lines] == [None, None]
 
 
 def test_confirmation_through_a_second_voice_turn_writes_once(client, voice, db_session):

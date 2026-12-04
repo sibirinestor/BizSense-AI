@@ -9,3 +9,5 @@ WHATSAPP_CHANNEL = "whatsapp"
 WHATSAPP_SIMULATED_CHANNEL = "whatsapp_simulated"
 # Application web (assistant vocal). Distinct de WhatsApp par conception.
 VOICE_CHANNEL = "web_voice"
+# Application web (assistant textuel).
+WEB_TEXT_CHANNEL = "web_text"

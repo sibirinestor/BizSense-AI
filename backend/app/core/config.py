@@ -16,6 +16,9 @@ class Settings(BaseSettings):
     app_name: str = "BizSense AI"
     app_env: str = "development"
     debug: bool = False
+    # Autorisation explicite, uniquement en staging, d'utiliser des fournisseurs
+    # simulés/console. Jamais en production. Désactivée par défaut.
+    allow_simulated_providers: bool = False
     api_host: str = "0.0.0.0"
     api_port: int = 8000
 

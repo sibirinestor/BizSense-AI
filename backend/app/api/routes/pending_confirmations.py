@@ -1,4 +1,6 @@
 import json
+from datetime import datetime, timezone
+from decimal import Decimal
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 from sqlalchemy import select
@@ -15,17 +17,22 @@ from app.schemas.transaction import (
     PendingConfirmationRead,
     TransactionRead,
 )
+from app.schemas.extraction import PendingDraftPatchRequest
 from app.services.audit_service import record_audit
 from app.services.authorization_service import (
     require_resource_business_access,
     scope_to_authorized_businesses,
 )
-from app.services.confirmation_service import cancel_pending, confirm_pending
+from app.services.confirmation_service import cancel_pending, confirm_pending, expire_if_needed, load_payload, save_payload
 from app.services.conversation_service import set_conversation_state
+from app.services.db_locking import lock_instance
 from app.services.sale_conversation_service import (
     cancel_sale_pending,
     handle_sale_confirmation,
+    load_sale_payload,
+    save_sale_payload,
 )
+from app.services.sale_conversation_service import _present as _present_sale
 
 router = APIRouter(prefix="/api/pending-confirmations", tags=["pending-confirmations"])
 
@@ -42,6 +49,7 @@ def _to_read(pending: PendingConfirmation) -> PendingConfirmationRead:
         "expires_at": pending.expires_at,
         "resolved_at": pending.resolved_at,
         "created_at": pending.created_at,
+        "updated_at": pending.updated_at,
     }
     return PendingConfirmationRead.model_validate(data)
 
@@ -167,6 +175,8 @@ def confirm_pending_confirmation(
     )
     # Un refus (expiré, déjà confirmé) peut avoir modifié le statut : on
     # persiste aussi dans ce cas, sans quoi l'aperçu resterait « en attente ».
+    if hasattr(pending, "updated_at"):
+        pending.updated_at = datetime.now(timezone.utc)
     db.commit()
     db.refresh(pending)
     return _decision(pending, result)
@@ -203,6 +213,125 @@ def cancel_pending_confirmation(
             "kind": pending.kind,
         },
     )
+    if hasattr(pending, "updated_at"):
+        pending.updated_at = datetime.now(timezone.utc)
     db.commit()
     db.refresh(pending)
     return _decision(pending, result)
+
+
+@router.patch("/{pending_id}", response_model=PendingConfirmationRead)
+def patch_pending_confirmation(
+    pending_id: str,
+    request: Request,
+    payload_patch: PendingDraftPatchRequest,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_permission(Permission.FINANCE_WRITE)),
+) -> PendingConfirmationRead:
+    pending = _load_pending(db, current_user, pending_id)
+    pending = lock_instance(db, pending)
+    pending = expire_if_needed(db, pending)
+
+    if pending.status.value != "pending":
+        db.commit()
+        raise HTTPException(status_code=409, detail="pending_not_editable")
+    if payload_patch.expected_updated_at is not None:
+        expected = payload_patch.expected_updated_at
+        current = getattr(pending, "updated_at", None)
+        if current is not None:
+            current_utc = current if current.tzinfo is not None else current.replace(tzinfo=timezone.utc)
+            expected_utc = expected if expected.tzinfo is not None else expected.replace(tzinfo=timezone.utc)
+            if current_utc.astimezone(timezone.utc) != expected_utc.astimezone(timezone.utc):
+                raise HTTPException(status_code=409, detail="pending_conflict")
+
+    if pending.kind == "transaction_preview":
+        payload = load_payload(pending)
+        ops_by_index = {op.operation_index: op for op in payload.operations}
+        for patch_op in payload_patch.operations:
+            op = ops_by_index.get(patch_op.operation_index)
+            if op is None:
+                raise HTTPException(status_code=404, detail=f"operation_not_found:{patch_op.operation_index}")
+            changed = patch_op.changed_fields or [k for k in patch_op.model_fields_set if k not in {"operation_index", "operation_id", "changed_fields"}]
+            for field in changed:
+                if hasattr(patch_op, field) and hasattr(op, field):
+                    setattr(op, field, getattr(patch_op, field))
+            op.needs_clarification = False
+            op.clarification_question = None
+        validation = __import__('app.services.financial_rules', fromlist=['validate_operations']).validate_operations(payload.operations)
+        if not validation.ok:
+            # keep editable but mark as needing clarification
+            for op in payload.operations:
+                for err in validation.errors:
+                    if err.endswith('needs_clarification') or 'required' in err:
+                        op.needs_clarification = True
+        pending.confirmation_prompt = __import__('app.services.confirmation_service', fromlist=['build_preview_message']).build_preview_message(payload)
+        save_payload(pending, payload)
+    elif pending.kind == "sale_preview":
+        payload = load_sale_payload(pending)
+        for patch_op in payload_patch.operations:
+            # for sale, operation_index 1 maps to draft; lines patched by line_index
+            if patch_op.customer_name is not None:
+                payload.customer_name = patch_op.customer_name
+            if patch_op.payment_method is not None and patch_op.payment_method.value in {"cash", "mobile_money"}:
+                payload.payment_method = patch_op.payment_method.value
+            if patch_op.lines:
+                by_index = {i + 1: line for i, line in enumerate(payload.lines)}
+                for line_patch in patch_op.lines:
+                    idx = line_patch.get("line_index")
+                    line = by_index.get(idx)
+                    if line is None:
+                        continue
+                    if "description" in line_patch and line_patch["description"] is not None:
+                        description = str(line_patch["description"]).strip()
+                        if not description or len(description) > 255:
+                            raise HTTPException(status_code=422, detail="invalid_sale_line_description")
+                    if "quantity" in line_patch and line_patch["quantity"] is not None:
+                        try:
+                            quantity = Decimal(str(line_patch["quantity"]))
+                        except Exception:
+                            raise HTTPException(status_code=422, detail="invalid_sale_line_quantity")
+                        if quantity <= 0:
+                            raise HTTPException(status_code=422, detail="invalid_sale_line_quantity")
+                    if "unit_price" in line_patch and line_patch["unit_price"] is not None:
+                        try:
+                            unit_price = int(line_patch["unit_price"])
+                        except (TypeError, ValueError):
+                            raise HTTPException(status_code=422, detail="invalid_sale_line_price")
+                        if unit_price < 0:
+                            raise HTTPException(status_code=422, detail="invalid_sale_line_price")
+                    if "line_total_hint" in line_patch and line_patch["line_total_hint"] is not None:
+                        try:
+                            line_total_hint = int(line_patch["line_total_hint"])
+                        except (TypeError, ValueError):
+                            raise HTTPException(status_code=422, detail="invalid_sale_line_total")
+                        if line_total_hint < 0:
+                            raise HTTPException(status_code=422, detail="invalid_sale_line_total")
+                    for key in ["description", "quantity", "unit", "unit_price", "line_total_hint", "product_id", "catalog_status", "price_source"]:
+                        if key in line_patch and line_patch[key] is not None:
+                            if key == "quantity":
+                                setattr(line, key, Decimal(str(line_patch[key])))
+                            else:
+                                setattr(line, key, line_patch[key])
+                    line.price_ambiguous = False
+        message, _state = _present_sale(db, payload, pending.business_id)
+        pending.confirmation_prompt = message
+        save_sale_payload(pending, payload)
+    else:
+        raise HTTPException(status_code=400, detail="unsupported_pending_kind")
+
+    record_audit(
+        db,
+        action="assistant.pending.patched",
+        resource_type="pending_confirmation",
+        resource_id=pending.id,
+        business_id=pending.business_id,
+        actor=current_user,
+        request=request,
+        status="success",
+        metadata={"kind": pending.kind},
+    )
+    if hasattr(pending, "updated_at"):
+        pending.updated_at = datetime.now(timezone.utc)
+    db.commit()
+    db.refresh(pending)
+    return _to_read(pending)

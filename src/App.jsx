@@ -28,6 +28,7 @@ const Settings = lazy(() => import('./pages/Settings.jsx'))
 const WhatsApp = lazy(() => import('./pages/WhatsApp.jsx'))
 const Catalogue = lazy(() => import('./pages/Catalogue.jsx'))
 const VoiceAssistant = lazy(() => import('./pages/VoiceAssistant.jsx'))
+const TextAssistant = lazy(() => import('./pages/TextAssistant.jsx'))
 
 const PAGES = {
   '/': Overview,
@@ -39,6 +40,7 @@ const PAGES = {
   '/whatsapp': WhatsApp,
   '/catalogue': Catalogue,
   '/parametres': Settings,
+  '/assistant-texte': TextAssistant,
 }
 
 /**

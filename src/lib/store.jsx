@@ -21,6 +21,7 @@ import {
   financialAccountsApi,
   hasSession,
   readToken,
+  notificationsApi,
   receivablesApi,
   reconciliationApi,
   reportsApi,
@@ -34,6 +35,7 @@ import {
   adaptCategory,
   adaptClose,
   adaptFinancialAccount,
+  adaptNotification,
   adaptProduct,
   adaptReceivable,
   adaptSale,
@@ -78,6 +80,7 @@ const EMPTY_LIVE = {
   receivables: [],
   closes: [],
   analyses: [],
+  notifications: [],
   weeklySummary: null,
   whatsappStatus: null,
   financeError: null,
@@ -382,13 +385,14 @@ export function StoreProvider({ children }) {
       ])
       // Les données financières complètent le tableau de bord sans le rendre
       // dépendant : un rôle sans accès finance conserve les ventes et le catalogue.
-      const [accountsResult, receivablesResult, closesResult, analysesResult, whatsappResult] =
+      const [accountsResult, receivablesResult, closesResult, analysesResult, whatsappResult, notificationsResult] =
         await Promise.allSettled([
           financialAccountsApi.list(businessId),
           receivablesApi.list(businessId),
           reconciliationApi.list(businessId),
           aiApi.list(businessId),
           whatsappApi.status(),
+          notificationsApi.list({ limit: 50 }),
         ])
       const financeError =
         [accountsResult, receivablesResult, closesResult].find((r) => r.status === 'rejected')
@@ -415,6 +419,10 @@ export function StoreProvider({ children }) {
         analyses: analysesResult.status === 'fulfilled' ? analysesResult.value || [] : [],
         whatsappStatus:
           whatsappResult.status === 'fulfilled' ? whatsappResult.value || null : null,
+        notifications:
+          notificationsResult.status === 'fulfilled'
+            ? (notificationsResult.value?.items || []).map(adaptNotification)
+            : [],
         financeError,
         loadedAt: new Date().toISOString(),
       })
@@ -841,6 +849,63 @@ export function StoreProvider({ children }) {
     [businessId],
   )
 
+  const refreshNotifications = useCallback(async () => {
+    if (!isLive) return { ok: true }
+    try {
+      const result = await notificationsApi.list({ limit: 50 })
+      setLive((prev) => ({
+        ...prev,
+        notifications: (result?.items || []).map(adaptNotification),
+      }))
+      return { ok: true, unreadCount: result?.unread_count ?? 0 }
+    } catch (error) {
+      return { ok: false, error }
+    }
+  }, [isLive])
+
+  const markNotificationRead = useCallback(
+    async (id) => {
+      if (!isLive) {
+        dispatch({ type: 'read-notifications' })
+        return { ok: true }
+      }
+      try {
+        await notificationsApi.markRead(id)
+        setLive((prev) => ({
+          ...prev,
+          notifications: (prev.notifications || []).map((item) =>
+            item.id === id ? { ...item, status: 'read', read: true } : item,
+          ),
+        }))
+        return { ok: true }
+      } catch (error) {
+        return { ok: false, error }
+      }
+    },
+    [isLive],
+  )
+
+  const markAllNotificationsRead = useCallback(async () => {
+    if (!isLive) {
+      dispatch({ type: 'read-notifications' })
+      return { ok: true }
+    }
+    try {
+      await notificationsApi.markAllRead()
+      setLive((prev) => ({
+        ...prev,
+        notifications: (prev.notifications || []).map((item) => ({
+          ...item,
+          status: 'read',
+          read: true,
+        })),
+      }))
+      return { ok: true }
+    } catch (error) {
+      return { ok: false, error }
+    }
+  }, [isLive])
+
   const sendAssistantMessage = useCallback(
     async (text) => {
       const currentUser = authRef.current.user
@@ -965,7 +1030,10 @@ export function StoreProvider({ children }) {
     weeklySummary: isLive ? live.weeklySummary : null,
     whatsappStatus: isLive ? live.whatsappStatus : null,
     financeError: isLive ? live.financeError : null,
-    notifications: isLive ? [] : app.notifications,
+    notifications: isLive ? live.notifications : app.notifications,
+    unreadNotifications: isLive
+      ? (live.notifications || []).filter((item) => item.status === 'unread' || item.read === false).length
+      : (app.notifications || []).length,
     sales: isLive ? live.sales : [],
     pendingSales,
     products: isLive ? live.products : [],
@@ -1011,6 +1079,9 @@ export function StoreProvider({ children }) {
     cancelTransaction,
     runAnalysis,
     fetchWeeklySummary,
+    refreshNotifications,
+    markNotificationRead,
+    markAllNotificationsRead,
     sendAssistantMessage,
     capabilities,
   }

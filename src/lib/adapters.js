@@ -84,6 +84,27 @@ export function adaptTransaction(tx) {
   }
 }
 
+export function adaptNotification(notification) {
+  const createdAt = notification?.created_at || notification?.scheduled_for || null
+  const { date, time } = splitDateTime(createdAt)
+  return {
+    id: notification?.id,
+    businessId: notification?.business_id || null,
+    category: notification?.category || 'report',
+    priority: notification?.priority || 'normal',
+    title: notification?.title || 'Notification',
+    text: notification?.body || '',
+    status: notification?.status || 'unread',
+    read: notification?.status === 'read',
+    scheduledFor: notification?.scheduled_for || null,
+    createdAt: createdAt,
+    readAt: notification?.read_at || null,
+    data: notification?.data && typeof notification.data === 'object' ? notification.data : {},
+    time: time ? `${date} ${time}` : date,
+    to: null,
+  }
+}
+
 export function adaptSale(sale) {
   const { date, time } = splitDateTime(sale.sale_date)
   return {

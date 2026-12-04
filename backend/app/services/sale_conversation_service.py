@@ -28,6 +28,7 @@ from app.ai.sale_extraction import (
     parse_amount_value,
     parse_product_phrase,
     parse_quantity_value,
+    price_basis_is_ambiguous,
 )
 from app.core.config import get_settings
 from app.models.catalog import Product
@@ -106,6 +107,8 @@ def load_sale_payload(pending: PendingConfirmation) -> SaleDraftPayload:
 
 def save_sale_payload(pending: PendingConfirmation, payload: SaleDraftPayload) -> None:
     pending.payload = json.dumps(payload.model_dump(mode="json"), ensure_ascii=False)
+    if hasattr(pending, "updated_at"):
+        pending.updated_at = utcnow()
 
 
 def create_sale_pending_confirmation(
@@ -192,6 +195,126 @@ def resolve_catalog_product(
     return close[0], []
 
 
+def _clean_free_description(value: str) -> str:
+    cleaned = re.sub(r"\s+", " ", (value or "").strip()).strip(" .,!?:;")
+    if not cleaned:
+        return "Produit"
+    cleaned = cleaned[:255]
+    # Le parseur normalise les noms ; on restitue au moins une majuscule
+    # initiale pour un affichage lisible dans l'aperçu.
+    return cleaned[0].upper() + cleaned[1:]
+
+
+def _free_product_instruction(text: str) -> bool:
+    """Reconnaît une réponse qui demande explicitement un produit libre."""
+
+    normalized = normalize_text(text)
+    if re.search(
+        r"\b(?:sans|hors)\s+(?:le\s+)?catalogue\b|"
+        r"\b(?:pas\s+besoin|n['’]?as\s+pas\s+besoin)\s+(?:de\s+)?(?:voir\s+)?(?:le\s+)?catalogue\b|"
+        r"\bne\s+(?:cherche|regarde)\s+pas\b|"
+        r"\bsans\s+(?:chercher|regarder)\s+(?:dans\s+)?(?:le\s+)?catalogue\b|"
+        r"\bproduit\s+libre\b|"
+        r"\bvalide[\s-]+(?:moi\s+)?(?:mon|le|la|ce)\s+produit\b",
+        normalized,
+    ):
+        return True
+    # « Valide-moi mon produit qu'on a acheté » : instruction de validation
+    # d'un produit libre, pas une confirmation de l'aperçu complet.
+    return bool(
+        re.search(r"\bvalide\b", normalized)
+        and re.search(r"\bproduit\b", normalized)
+        and not re.search(r"\b(?:total|montant|prix)\b", normalized)
+    )
+
+
+def _free_name_from_answer(answer: str, fallback: str) -> str:
+    """Extrait un nom utilisable d'une réponse de clarification libre."""
+
+    cleaned = re.sub(r"\s+", " ", (answer or "").strip()).strip(" .,!?:;")
+    cleaned = re.sub(
+        r"^(?:non|oui|alors|c'est|le produit c'est|le nom c'est|nom)\s*[:,]?\s*",
+        "",
+        cleaned,
+        flags=re.IGNORECASE,
+    )
+    cleaned = re.sub(
+        r"^(?:enregistre|enregistrer|valide|valider|utilise|prends|mets)\s+"
+        r"(?:le|la|ce|cette|mon|ma)?\s*(?:produit)?\s*",
+        "",
+        cleaned,
+        flags=re.IGNORECASE,
+    )
+    cleaned = re.sub(
+        r"\b(?:simplement|sans\s+(?:chercher|le\s+catalogue)|dans\s+le\s+catalogue|"
+        r"au\s+catalogue|comme\s+produit\s+libre|s'il\s+te\s+plait)\b",
+        " ",
+        cleaned,
+        flags=re.IGNORECASE,
+    )
+    cleaned = re.sub(r"\s+", " ", cleaned).strip(" .,!?:;")
+    if not cleaned or len(cleaned.split()) > 7:
+        return fallback
+    return cleaned[:255]
+
+
+def _clear_price_ambiguity_from_payment(payload: SaleDraftPayload) -> None:
+    """Un montant payé égal au total calculé confirme les prix unitaires.
+
+    « 2 sacs à 18 000, payé 36 000 » ne demande pas de clarification : le
+    montant encaissé prouve que 18 000 est bien le prix de chaque sac.
+    """
+
+    if not payload.amount_paid:
+        return
+    if not any(line.price_ambiguous for line in payload.lines):
+        return
+    total = Decimal(0)
+    for line in payload.lines:
+        if line.quantity is None or line.unit_price is None:
+            return
+        total += Decimal(line.quantity) * Decimal(line.unit_price)
+    if total != Decimal(payload.amount_paid):
+        return
+    for line in payload.lines:
+        line.price_ambiguous = False
+
+
+_INVARIABLE_UNITS = {"kg", "g", "l", "ml", "cl", "m", "cm", "mm", "t"}
+
+
+def _display_unit(unit: str, quantity: Decimal | None) -> str:
+    if quantity is None or Decimal(quantity) <= 1:
+        return unit
+    if unit.lower() in _INVARIABLE_UNITS or unit.endswith("s"):
+        return unit
+    return unit + "s"
+
+
+def _price_basis_question_text(line: SaleDraftLine) -> str:
+    unit = _display_unit(line.unit, line.quantity)
+    return (
+        f"Les {format_quantity(line.quantity)} {unit} de "
+        f"{line.description} coûtent {format_amount(line.unit_price)} "
+        f"au total, ou {format_amount(line.unit_price)} chacun ?"
+    )
+
+
+def _resolve_line_total_hint(line: SaleDraftLine) -> bool:
+    """Transforme un total de ligne explicite en prix unitaire entier."""
+
+    if line.line_total_hint is None or line.quantity is None or Decimal(line.quantity) <= 0:
+        return False
+    unit = Decimal(line.line_total_hint) / Decimal(line.quantity)
+    if unit != unit.to_integral_value():
+        return False
+    line.unit_price = int(unit)
+    line.price_source = "merchant"
+    line.price_ambiguous = False
+    line.line_total_hint = None
+    return True
+
+
 def _line_from_extraction(
     db: Session, *, business_id: str, extracted
 ) -> tuple[SaleDraftLine, str | None]:
@@ -199,8 +322,18 @@ def _line_from_extraction(
         db, business_id=business_id, product_text=extracted.product_text
     )
     catalog_price = product.sale_price if product else None
-    if extracted.unit_price is not None:
+    line_total_hint = getattr(extracted, "line_total", None)
+    ambiguous = getattr(extracted, "price_ambiguous", False)
+    if line_total_hint is not None:
+        unit_price, price_source = None, "merchant"
+    elif extracted.unit_price is not None:
         unit_price, price_source = extracted.unit_price, "merchant"
+        ambiguous = ambiguous or price_basis_is_ambiguous(
+            raw_excerpt=getattr(extracted, "raw_excerpt", None),
+            quantity=extracted.quantity,
+            unit_price=extracted.unit_price,
+            line_total=None,
+        )
     elif catalog_price is not None:
         unit_price, price_source = catalog_price, "catalog"
     else:
@@ -211,23 +344,32 @@ def _line_from_extraction(
         unit = product.unit if (not extracted.unit or extracted.unit == "pièce") else extracted.unit
         product_id = product.id
     else:
-        description = extracted.product_text.strip().capitalize()
+        description = _clean_free_description(extracted.product_text)
         unit = extracted.unit or "pièce"
         product_id = None
 
     line = SaleDraftLine(
         description=description[:255],
         product_id=product_id,
+        catalog_status=(
+            "matched" if product is not None else "ambiguous" if options else "free"
+        ),
+        stock_tracked=bool(product is not None and product.track_stock),
         quantity=extracted.quantity,
         unit=(unit or "pièce")[:32],
         unit_price=unit_price,
+        line_total_hint=line_total_hint,
+        price_ambiguous=bool(ambiguous),
         catalog_price=catalog_price,
         price_source=price_source,
     )
+    _resolve_line_total_hint(line)
     if options:
         return line, "ambiguous"
     if product is None:
-        return line, "not_found"
+        # Un produit inconnu est une ligne libre : il ne bloque pas la vente
+        # et ne crée aucune fiche produit.
+        return line, "free"
     return line, None
 
 
@@ -259,6 +401,8 @@ def _clean_customer_answer(text: str) -> str:
 def _apply_product_to_line(line: SaleDraftLine, product: Product) -> None:
     line.product_id = product.id
     line.description = product.name[:255]
+    line.catalog_status = "matched"
+    line.stock_tracked = bool(product.track_stock)
     if line.unit in ("", "pièce") and product.unit:
         line.unit = product.unit[:32]
     line.catalog_price = product.sale_price
@@ -333,7 +477,9 @@ def _refresh_questions(
     questions: list[SaleQuestion] = []
 
     for index, line in enumerate(payload.lines):
-        if line.product_id is None:
+        # Seule une ambiguïté entre plusieurs produits du catalogue demande une
+        # sélection. Un produit absent est conservé comme ligne libre.
+        if line.product_id is None and line.catalog_status == "ambiguous":
             product, options = resolve_catalog_product(
                 db, business_id=business_id, product_text=line.description
             )
@@ -347,24 +493,15 @@ def _refresh_questions(
                         line_index=index,
                         text=(
                             f"J'ai trouvé plusieurs produits pour « {line.description} ». "
-                            f"Lequel est-ce : {' / '.join(names)} ?"
+                            f"Lequel est-ce : {' / '.join(names)} ? "
+                            "Réponds « sans catalogue » pour l'enregistrer comme produit libre."
                         ),
                         options=names,
                     )
                 )
                 continue
             else:
-                questions.append(
-                    SaleQuestion(
-                        kind="product",
-                        line_index=index,
-                        text=(
-                            f"Je ne trouve pas « {line.description} » dans ton catalogue. "
-                            "Donne-moi le nom exact du produit (je ne le crée pas automatiquement)."
-                        ),
-                    )
-                )
-                continue
+                line.catalog_status = "free"
 
         if line.quantity is None:
             questions.append(
@@ -372,6 +509,28 @@ def _refresh_questions(
                     kind="quantity",
                     line_index=index,
                     text=f"Quelle quantité de {line.description} as-tu vendue ?",
+                )
+            )
+            continue
+        if line.line_total_hint is not None and not _resolve_line_total_hint(line):
+            questions.append(
+                SaleQuestion(
+                    kind="price",
+                    line_index=index,
+                    text=(
+                        f"Le total de {format_amount(line.line_total_hint)} pour "
+                        f"{format_quantity(line.quantity)} {line.unit} de {line.description} "
+                        "ne donne pas un prix unitaire entier. Quel est le prix d'une unité ?"
+                    ),
+                )
+            )
+            continue
+        if line.price_ambiguous and line.unit_price is not None:
+            questions.append(
+                SaleQuestion(
+                    kind="price_basis",
+                    line_index=index,
+                    text=_price_basis_question_text(line),
                 )
             )
             continue
@@ -458,11 +617,17 @@ def _refresh_questions(
 
 def _recap_text(payload: SaleDraftPayload, sale: Sale) -> str:
     lines: list[str] = ["RÉCAPITULATIF DE LA VENTE", ""]
-    for line in sale.lines:
+    for draft_line, line in zip(payload.lines, sale.lines):
         lines.append(
             f"• {line.description} : {format_quantity(line.quantity)} × "
             f"{format_amount(line.unit_price)} = {format_amount(line.line_total)}"
         )
+        if draft_line.catalog_status == "matched":
+            stock = "stock suivi" if draft_line.stock_tracked else "stock non suivi"
+            lines.append(f"  Catalogue : rattaché ({stock})")
+        else:
+            lines.append("  Catalogue : produit libre, non rattaché")
+            lines.append("  Stock : non mis à jour")
     lines.append("")
     if sale.discount_total:
         lines.append(f"Sous-total : {format_amount(sale.subtotal)}")
@@ -484,6 +649,19 @@ def _recap_text(payload: SaleDraftPayload, sale: Sale) -> str:
             "Prix catalogue utilisés (dis-moi si le prix réel est différent) : "
             + ", ".join(from_catalog)
         )
+    free_lines = [line.description for line in payload.lines if line.catalog_status == "free"]
+    if free_lines:
+        lines.append(
+            "Produits libres (hors catalogue, aucune fiche créée, stock non mis à jour) : "
+            + ", ".join(free_lines)
+        )
+    uncertain = [
+        line.description
+        for line in payload.lines
+        if line.price_ambiguous or line.line_total_hint is not None
+    ]
+    if uncertain:
+        lines.append("Prix encore à préciser : " + ", ".join(uncertain))
     lines.append("")
     lines.append("Réponds avec :")
     lines.append("1. Confirmer")
@@ -551,6 +729,7 @@ def start_sale_draft(
             db, business_id=business_id, extracted=extracted
         )
         payload.lines.append(line)
+    _clear_price_ambiguity_from_payment(payload)
 
     pending = create_sale_pending_confirmation(
         db,
@@ -586,6 +765,15 @@ def _apply_clarification_answer(
 
     if question.kind in {"product"} and question.line_index is not None:
         line = payload.lines[question.line_index]
+        if _free_product_instruction(answer):
+            # Le commerçant demande explicitement de ne pas chercher au
+            # catalogue : on garde son nom et on enregistre une ligne libre.
+            line.product_id = None
+            line.catalog_status = "free"
+            line.catalog_price = None
+            line.stock_tracked = False
+            question.options = []
+            return True
         product, options = resolve_catalog_product(
             db, business_id=business_id, product_text=answer
         )
@@ -596,14 +784,18 @@ def _apply_clarification_answer(
             question.options = [candidate.name for candidate in options]
             question.text = (
                 f"Toujours plusieurs possibilités : {' / '.join(question.options)}. "
-                "Donne-moi le nom exact."
+                "Donne-moi le nom exact, ou réponds « sans catalogue » pour un produit libre."
             )
             return False
-        question.text = (
-            f"Je ne trouve pas « {answer} » dans ton catalogue. "
-            "Donne-moi le nom exact du produit."
-        )
-        return False
+        # Nom corrigé mais introuvable : il reste vendable comme produit libre.
+        # On ne répète pas la même question et on ne crée aucune fiche.
+        line.description = _free_name_from_answer(answer, line.description)
+        line.product_id = None
+        line.catalog_status = "free"
+        line.catalog_price = None
+        line.stock_tracked = False
+        question.options = []
+        return True
 
     if question.kind == "quantity" and question.line_index is not None:
         quantity = parse_quantity_value(answer)
@@ -612,6 +804,47 @@ def _apply_clarification_answer(
             return False
         payload.lines[question.line_index].quantity = quantity
         return True
+
+    if question.kind == "price_basis" and question.line_index is not None:
+        line = payload.lines[question.line_index]
+        normalized = normalize_text(answer)
+        wants_total = bool(
+            re.search(r"\b(?:total|ensemble|tout|globale?ment)\b", normalized)
+        )
+        wants_unit = bool(
+            re.search(
+                r"\b(?:chacun|chacune|chaque|unite|par\s+[a-z]+|"
+                r"le\s+(?:sac|paquet|bidon|carton|kilo|litre|bouteille|piece))\b",
+                normalized,
+            )
+        )
+        if wants_total and not wants_unit:
+            if line.quantity is None or line.unit_price is None:
+                question.text = "Quel est le montant total de cette ligne en FCFA ?"
+                question.kind = "price"
+                return False
+            # Le montant dicté était le total : on le divise par la quantité.
+            line.line_total_hint = int(line.unit_price)
+            line.unit_price = None
+            line.price_ambiguous = False
+            if _resolve_line_total_hint(line):
+                return True
+            question.text = (
+                "Le total ne se divise pas en un prix unitaire entier. "
+                "Quel est le prix d'une unité en FCFA ?"
+            )
+            question.kind = "price"
+            return False
+        if wants_unit and not wants_total:
+            # Le prix déjà saisi est bien le prix de chaque unité.
+            line.price_ambiguous = False
+            line.line_total_hint = None
+            return True
+        question.text = (
+            "Réponds « chacun » si c'est le prix d'une unité, ou « total » "
+            "si c'est le montant des deux."
+        )
+        return False
 
     if question.kind == "price":
         amount = parse_amount_value(answer)
@@ -623,8 +856,11 @@ def _apply_clarification_answer(
             payload.amount_paid = amount
             payload.paid_in_full = False
             return True
-        payload.lines[question.line_index].unit_price = amount
-        payload.lines[question.line_index].price_source = "merchant"
+        line = payload.lines[question.line_index]
+        line.unit_price = amount
+        line.line_total_hint = None
+        line.price_ambiguous = False
+        line.price_source = "merchant"
         return True
 
     if question.kind == "payment_method":
@@ -682,7 +918,37 @@ def handle_sale_clarification(
 
     if _is_cancel(text):
         return cancel_sale_pending(db, pending=pending, now=now)
-    if _is_confirm(text):
+    if (
+        payload.questions
+        and payload.questions[0].kind == "price_basis"
+        and payload.questions[0].line_index is not None
+        and _free_product_instruction(text)
+    ):
+        # Le commerçant répond sur le catalogue alors que la question porte sur
+        # le prix : on accuse réception sans valider un total encore ambigu.
+        line = payload.lines[payload.questions[0].line_index]
+        line.product_id = None
+        line.catalog_status = "free"
+        line.catalog_price = None
+        line.stock_tracked = False
+        message = (
+            "C'est noté : pas besoin du catalogue, le produit reste libre et "
+            "le stock ne sera pas mis à jour. "
+            + _price_basis_question_text(line)
+        )
+        payload.questions[0].text = message
+        save_sale_payload(pending, payload)
+        pending.confirmation_prompt = message
+        db.flush()
+        return SaleFlowResult(
+            ok=True,
+            message=message,
+            new_state=ConversationState.AWAITING_SALE_CLARIFICATION,
+            pending=pending,
+        )
+    if _is_confirm(text) and not (
+        payload.questions and payload.questions[0].kind == "product"
+    ):
         return SaleFlowResult(
             ok=False,
             message=(

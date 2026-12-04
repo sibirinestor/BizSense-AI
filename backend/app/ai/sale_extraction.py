@@ -133,6 +133,23 @@ _PRICE_SUFFIX_RE = re.compile(
     r"\s+(?:a|à)\s+(\d[\d \u00a0.,]*)(?:\s*(?:fcfa|f\s*cfa|cfa|francs?|xof|f))?.*$",
     re.IGNORECASE,
 )
+# Total explicite de la ligne : « pour 8 000 », « 8 000 au total ».
+_TOTAL_SUFFIX_RE = re.compile(
+    r"\s+(?:pour|au\s+total|en\s+tout|total)\s+"
+    r"(?P<amount>\d[\d \u00a0.,]*)(?:\s*(?:fcfa|f\s*cfa|cfa|francs?|xof|f))?\s*$",
+    re.IGNORECASE,
+)
+_TOTAL_AFTER_RE = re.compile(
+    r"\s+(?P<amount>\d[\d \u00a0.,]*)(?:\s*(?:fcfa|f\s*cfa|cfa|francs?|xof|f))?"
+    r"\s+(?:au\s+total|en\s+tout)\s*$",
+    re.IGNORECASE,
+)
+# « à 8 000 chacun / le paquet / par sac » lève l'ambiguïté unitaire.
+_UNIT_PRICE_QUALIFIER_RE = re.compile(
+    r"\b(?:chacun|chacune|chaque|unite|par\s+[a-z]+|"
+    r"l['’]?unite|le\s+(?:sac|paquet|bidon|carton|kilo|litre|bouteille|piece)|la\s+piece)\b",
+    re.IGNORECASE,
+)
 _WORD_PRICE_SUFFIX_RE = re.compile(r"\s+(?:a|à)\s+(?P<price>.+)$", re.IGNORECASE)
 _CLIENT_PURCHASE_PREFIX_RE = re.compile(
     r"^(?:(?:un|une|le|la)\s+)?client\s+(?:[a-z][a-z'\-]+\s+){0,2}"
@@ -210,6 +227,23 @@ def normalize_text(value: str | None) -> str:
     text = "".join(ch for ch in text if not unicodedata.combining(ch))
     text = re.sub(r"\s+", " ", text)
     return text
+
+
+def price_basis_is_ambiguous(
+    *,
+    raw_excerpt: str | None,
+    quantity: Decimal | None,
+    unit_price: int | None,
+    line_total: int | None,
+) -> bool:
+    """Vrai si un prix unitaire a été déduit sans que le commerçant ait dit
+    s'il s'agissait du prix de chaque unité ou du total de la ligne."""
+
+    if line_total is not None or unit_price is None or quantity is None:
+        return False
+    if Decimal(quantity) <= 1:
+        return False
+    return not bool(_UNIT_PRICE_QUALIFIER_RE.search(normalize_text(raw_excerpt or "")))
 
 
 def _normalize_name_token(token: str) -> str:
@@ -304,19 +338,27 @@ def parse_product_phrase(raw_clause: str) -> ExtractedSaleLine | None:
     remainder = re.sub(r"\s+(?:a|au)\s+credit\b.*$", "", remainder).strip()
 
     documented_price: int | None = None
-    m_price = _PRICE_SUFFIX_RE.search(remainder)
-    if m_price:
-        documented_price = _parse_amount(m_price.group(1))
-        remainder = remainder[: m_price.start()].strip()
-    else:
-        # « trois sacs de riz à cinq mille chacun » : le prix peut être dicté
-        # en lettres. On ne consomme la queue que si elle contient un montant.
-        m_word_price = _WORD_PRICE_SUFFIX_RE.search(remainder)
-        if m_word_price:
-            word_price = parse_leading_french_number(m_word_price.group("price"))
-            if word_price is not None:
-                documented_price = word_price
-                remainder = remainder[: m_word_price.start()].strip()
+    documented_total: int | None = None
+    # Un total explicite (« pour 8 000 », « 8 000 au total ») ne doit jamais
+    # être confondu avec un prix unitaire.
+    m_total = _TOTAL_SUFFIX_RE.search(remainder) or _TOTAL_AFTER_RE.search(remainder)
+    if m_total:
+        documented_total = _parse_amount(m_total.group("amount"))
+        remainder = remainder[: m_total.start()].strip()
+    if documented_total is None:
+        m_price = _PRICE_SUFFIX_RE.search(remainder)
+        if m_price:
+            documented_price = _parse_amount(m_price.group(1))
+            remainder = remainder[: m_price.start()].strip()
+        else:
+            # « trois sacs de riz à cinq mille chacun » : le prix peut être dicté
+            # en lettres. On ne consomme la queue que si elle contient un montant.
+            m_word_price = _WORD_PRICE_SUFFIX_RE.search(remainder)
+            if m_word_price:
+                word_price = parse_leading_french_number(m_word_price.group("price"))
+                if word_price is not None:
+                    documented_price = word_price
+                    remainder = remainder[: m_word_price.start()].strip()
 
     product_text = _clean_product_text(remainder)
     if not product_text or len(product_text) < 2:
@@ -333,6 +375,13 @@ def parse_product_phrase(raw_clause: str) -> ExtractedSaleLine | None:
         quantity=quantity,
         unit=unit[:32],
         unit_price=documented_price,
+        line_total=documented_total,
+        price_ambiguous=price_basis_is_ambiguous(
+            raw_excerpt=raw_clause,
+            quantity=quantity,
+            unit_price=documented_price,
+            line_total=documented_total,
+        ),
         raw_excerpt=raw_clause.strip()[:500],
     )
 
@@ -441,17 +490,20 @@ Règles:
 - N'invente jamais un produit ni un prix: recopie ce que le commerçant a dit.
 - "product_text" est le nom du produit tel que compris, sans quantité ni prix.
 - "unit_price" est le prix unitaire en FCFA entier uniquement s'il est explicitement donné, sinon null.
+- "line_total" est le total explicite de la ligne en FCFA, sinon null.
+- "price_ambiguous" est true quand un prix est donné après « à » pour plusieurs unités sans préciser « chacun », « chaque », « l'unité » ou « par ... ».
 - "quantity" est un nombre (peut être décimal) uniquement si explicitement donné, sinon null.
 - "payment_method": cash, mobile_money ou unknown.
-- « 2 sacs à 18000 » : 18000 est le prix UNITAIRE, jamais le montant encaissé.
-- « 2 sacs pour 36000 » : 36000 est le total de la ligne ; unit_price = total divisé par la quantité si le résultat est entier, sinon null.
+- « 2 sacs à 18000 » : 18000 n'est pas assez précis ; mets unit_price=18000 et price_ambiguous=true, sans calculer de total.
+- « 2 sacs à 18000 chacun » : unit_price=18000, price_ambiguous=false.
+- « 2 sacs pour 36000 » ou « 36000 au total » : line_total=36000, unit_price=null, price_ambiguous=false.
 - "amount_paid": montant encaissé, seulement s'il est annoncé comme payé/versé/donné (« il a payé 5000 »), sinon null.
 - "paid_in_full": true si le commerçant dit comptant, tout payé, ou simplement « payé » (« payé en espèces ») sans montant partiel ni crédit ; sinon false.
 - "customer_name": nom du client seulement s'il est explicitement mentionné, sinon null.
 - "is_sale": true seulement si le message décrit une vente de produits identifiables.
 Réponds uniquement avec un objet JSON conforme au schéma, sans texte autour.
 Schéma:
-{"is_sale": bool, "lines": [{"product_text": str, "quantity": number|null, "unit": str|null, "unit_price": int|null, "raw_excerpt": str|null}], "amount_paid": int|null, "paid_in_full": bool, "payment_method": "cash"|"mobile_money"|"unknown", "discount_total": int, "customer_name": str|null, "notes": str|null, "confidence": number}"""
+{"is_sale": bool, "lines": [{"product_text": str, "quantity": number|null, "unit": str|null, "unit_price": int|null, "line_total": int|null, "price_ambiguous": bool, "raw_excerpt": str|null}], "amount_paid": int|null, "paid_in_full": bool, "payment_method": "cash"|"mobile_money"|"unknown", "discount_total": int, "customer_name": str|null, "notes": str|null, "confidence": number}"""
 
 
 class OpenAISaleExtractionProvider:

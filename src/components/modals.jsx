@@ -1,6 +1,7 @@
 import { createContext, useContext, useEffect, useMemo, useState } from 'react'
 import { Modal, Segmented } from './ui.jsx'
 import { useStore } from '../lib/store.jsx'
+import { assistantApi } from '../lib/api.js'
 import {
   METHOD_LABELS,
   formatDateLong,
@@ -58,6 +59,8 @@ const TRANSFER_DIRECTIONS = [
 export function UIProvider({ children }) {
   const [addOpen, setAddOpen] = useState(false)
   const [addType, setAddType] = useState('sale')
+  const [addDraft, setAddDraft] = useState(null)
+  const [addPendingId, setAddPendingId] = useState(null)
   const [repayId, setRepayId] = useState(null)
   const [correctionId, setCorrectionId] = useState(null)
 
@@ -65,6 +68,8 @@ export function UIProvider({ children }) {
     () => ({
       openAddTransaction: (options = {}) => {
         setAddType(options.type || 'sale')
+        setAddDraft(options.draft || null)
+        setAddPendingId(options.pendingId || options.draft?.pending_confirmation_id || null)
         setAddOpen(true)
       },
       openRepayment: (creditId) => setRepayId(creditId),
@@ -79,7 +84,13 @@ export function UIProvider({ children }) {
       <AddTransactionModal
         open={addOpen}
         initialType={addType}
-        onClose={() => setAddOpen(false)}
+        initialDraft={addDraft}
+        initialPendingId={addPendingId}
+        onClose={() => {
+          setAddDraft(null)
+          setAddPendingId(null)
+          setAddOpen(false)
+        }}
       />
       <RepaymentModal creditId={repayId} onClose={() => setRepayId(null)} />
       <CorrectionModal
@@ -100,7 +111,7 @@ export function useUI() {
 /* Ajouter une transaction                                            */
 /* ------------------------------------------------------------------ */
 
-function AddTransactionModal({ open, initialType, onClose }) {
+function AddTransactionModal({ open, initialType, initialDraft, initialPendingId, onClose }) {
   const { dispatch, notify, isLive, createTransaction, createCreditSale } = useStore()
   const [type, setType] = useState(initialType)
   const [amount, setAmount] = useState('')
@@ -115,9 +126,37 @@ function AddTransactionModal({ open, initialType, onClose }) {
   const [submitting, setSubmitting] = useState(false)
 
   const [lastInitial, setLastInitial] = useState(initialType)
+  const [lastDraft, setLastDraft] = useState(null)
+  const [draftPendingId, setDraftPendingId] = useState(null)
   if (open && initialType !== lastInitial) {
     setLastInitial(initialType)
     setType(initialType)
+  }
+  if (open && initialDraft && initialDraft !== lastDraft) {
+    setLastDraft(initialDraft)
+    setDraftPendingId(initialPendingId || initialDraft.pending_confirmation_id || null)
+    const op = Array.isArray(initialDraft.operations) ? initialDraft.operations[0] : null
+    if (op) {
+      if (op.transaction_type === 'expense') setType('expense')
+      else if (op.transaction_type === 'internal_transfer') setType('transfer')
+      else if (op.transaction_type === 'personal_withdrawal') setType('withdrawal')
+      else if (op.transaction_type === 'owner_contribution') setType('contribution')
+      else if (op.transaction_type === 'credit_sale') setType('credit')
+      else setType('sale')
+      if (op.amount) setAmount(String(op.amount))
+      if (op.description) setDescription(String(op.description).slice(0, 60))
+      if (op.category) setCategory(String(op.category))
+      if (op.customer_name) setCustomer(String(op.customer_name))
+      if (op.payment_method === 'cash' || op.payment_method === 'mobile_money') setMethod(op.payment_method === 'cash' ? 'cash' : 'momo')
+      if (op.occurred_at) setDate(String(op.occurred_at).slice(0, 10))
+      if (op.source_account && op.destination_account) {
+        setTransferDirection(op.source_account === 'cash' ? 'cash_to_momo' : 'momo_to_cash')
+      }
+    }
+  }
+  if (!open && lastDraft) {
+    setLastDraft(null)
+    setDraftPendingId(null)
   }
 
   useEffect(() => {
@@ -127,7 +166,8 @@ function AddTransactionModal({ open, initialType, onClose }) {
     setMethod('cash')
     setError('')
     setSubmitting(false)
-  }, [open, isLive])
+    setDraftPendingId((prev) => prev || initialPendingId || null)
+  }, [open, isLive, initialPendingId])
 
   const value = Number(amount) || 0
   const categories = type === 'expense' ? EXPENSE_CATEGORIES : SALE_CATEGORIES
@@ -163,6 +203,73 @@ function AddTransactionModal({ open, initialType, onClose }) {
   async function submit(e) {
     e.preventDefault()
     if (submitting) return
+    if (draftPendingId) {
+      if (value <= 0) {
+        setError('Indiquez un montant supérieur à zéro.')
+        return
+      }
+      if (type !== 'transfer' && !description.trim()) {
+        setError('Ajoutez une courte description pour retrouver cette opération.')
+        return
+      }
+      if (type === 'credit' && !customer.trim()) {
+        setError('Indiquez le nom du client pour suivre ce crédit.')
+        return
+      }
+      const transferDescription =
+        description.trim() ||
+        `Transfert ${transferDirection === 'cash_to_momo' ? 'Caisse → Mobile Money' : 'Mobile Money → Caisse'}`
+      const transactionType =
+        type === 'sale'
+          ? method === 'cash'
+            ? 'cash_sale'
+            : 'mobile_money_sale'
+          : type === 'credit'
+            ? 'credit_sale'
+            : type === 'contribution'
+              ? 'owner_contribution'
+              : type === 'withdrawal'
+                ? 'personal_withdrawal'
+                : type === 'transfer'
+                  ? 'internal_transfer'
+                  : 'expense'
+      const paymentMethod =
+        type === 'transfer'
+          ? sourceAccount === 'cash'
+            ? 'cash'
+            : 'mobile_money'
+          : method === 'cash'
+            ? 'cash'
+            : 'mobile_money'
+      setSubmitting(true)
+      setError('')
+      try {
+        await assistantApi.patchPending(draftPendingId, {
+          operations: [
+            {
+              operation_index: 1,
+              transaction_type: transactionType,
+              amount: value,
+              description: description.trim() || transferDescription,
+              category: type === 'transfer' || type === 'withdrawal' ? null : category.trim() || null,
+              payment_method: paymentMethod,
+              occurred_at: new Date(`${date}T12:00:00`).toISOString(),
+              customer_name: type === 'credit' ? customer.trim() : null,
+              source_account: type === 'transfer' ? sourceAccount : null,
+              destination_account: type === 'transfer' ? destinationAccount : null,
+            },
+          ],
+        })
+        notify('Brouillon mis à jour', 'Les modifications ont été enregistrées dans l’aperçu. Confirmez pour enregistrer.')
+        reset()
+        onClose()
+      } catch (err) {
+        setError(err?.message || 'Le brouillon n’a pas pu être mis à jour.')
+      } finally {
+        setSubmitting(false)
+      }
+      return
+    }
     if (value <= 0) {
       setError('Indiquez un montant supérieur à zéro.')
       return

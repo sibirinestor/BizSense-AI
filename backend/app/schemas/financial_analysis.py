@@ -210,6 +210,8 @@ class AIAnalysisCreateRequest(BaseModel):
 
 
 class AIAnalysisRead(BaseModel):
+    """Vue diagnostic complète (admin/support technique autorisé)."""
+
     model_config = ConfigDict(from_attributes=True)
 
     id: str
@@ -227,5 +229,65 @@ class AIAnalysisRead(BaseModel):
     confidence: str | None = None
     error_code: str | None = None
     created_by_user_id: str | None = None
+    created_at: datetime
+    completed_at: datetime | None = None
+
+
+# ---------------------------------------------------------------------------
+# Vue commerçant : uniquement des informations exploitables, sans identifiants
+# techniques, références snapshot, codes internes ni score numérique.
+# ---------------------------------------------------------------------------
+
+
+class MerchantAnalysisFact(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    statement: str = Field(min_length=1, max_length=280)
+    amount: int
+
+
+class MerchantAnalysisHypothesis(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    statement: str = Field(min_length=1, max_length=280)
+    reason: str = Field(min_length=1, max_length=280)
+
+
+class MerchantMissingData(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    label: str = Field(min_length=1, max_length=160)
+
+
+class MerchantRecommendation(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    action: str = Field(min_length=1, max_length=280)
+
+
+class MerchantAnalysisResult(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    summary: str = Field(min_length=1, max_length=500)
+    facts: list[MerchantAnalysisFact] = Field(default_factory=list, max_length=12)
+    hypotheses: list[MerchantAnalysisHypothesis] = Field(default_factory=list, max_length=8)
+    missing_data: list[MerchantMissingData] = Field(default_factory=list, max_length=10)
+    recommendations: list[MerchantRecommendation] = Field(default_factory=list, max_length=8)
+    confidence_label: str = Field(min_length=1, max_length=40)
+
+
+class MerchantAIAnalysisRead(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: str
+    business_id: str
+    analysis_type: str
+    close_id: str
+    account_id: str | None = None
+    period_start: date
+    period_end: date
+    status: str
+    result: MerchantAnalysisResult | None = None
+    confidence_label: str | None = None
     created_at: datetime
     completed_at: datetime | None = None

@@ -172,7 +172,7 @@ def test_sale_multi_product(client, auth_context, db_session):
     assert len(sale.lines) == 2
 
 
-def test_sale_unknown_product_keeps_pending(client, auth_context, db_session):
+def test_sale_unknown_product_confirms_as_free_line(client, auth_context, db_session):
     pending = _sale_pending(
         db_session,
         business_id=auth_context["business_id"],
@@ -185,14 +185,16 @@ def test_sale_unknown_product_keeps_pending(client, auth_context, db_session):
 
     response = client.post(f"/api/pending-confirmations/{pending.id}/confirm")
     assert response.status_code == 200, response.text
-    body = response.json()
-    assert body["ok"] is False
-    assert "Je ne trouve pas" in body["message"] or "riz inconnu" in body["message"]
+    assert response.json()["ok"] is True
 
     db_session.expire_all()
-    assert db_session.query(Sale).count() == 0
+    sale = db_session.query(Sale).one()
+    assert sale.total_amount == 36000
+    assert len(sale.lines) == 1
+    assert sale.lines[0].product_id is None
+    assert sale.lines[0].description == "riz inconnu"
     assert db_session.get(PendingConfirmation, pending.id).status is (
-        PendingConfirmationStatus.PENDING
+        PendingConfirmationStatus.CONFIRMED
     )
 
 

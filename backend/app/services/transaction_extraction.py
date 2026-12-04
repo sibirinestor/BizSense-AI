@@ -75,6 +75,24 @@ def _normalize_for_match(text: str) -> str:
     return _normalize(text)
 
 
+
+
+def _collapse_repeated_words(text: str) -> str:
+    """Supprime les répétitions immédiates dues à une transcription vocale hésitante.
+
+    « j'ai j'ai payé trois trois sachets » devient « j'ai payé trois sachets ».
+    On ne touche qu'aux répétitions consécutives pour ne pas déformer un message
+    volontairement insisté sur deux mots différents.
+    """
+
+    words = (text or "").split()
+    collapsed: list[str] = []
+    for word in words:
+        if collapsed and collapsed[-1].lower().strip(".,!?;:") == word.lower().strip(".,!?;:"):
+            continue
+        collapsed.append(word)
+    return " ".join(collapsed)
+
 def _parse_amount(raw: str) -> int | None:
     cleaned = raw.strip().replace("\u00a0", " ")
     cleaned = re.sub(r"[.,\s]", "", cleaned)
@@ -110,7 +128,11 @@ def _extract_amounts(text: str) -> list[_Candidate]:
 
     # Les montants dictés en lettres (« quinze mille ») sont fréquents à l'oral.
     # On ignore les doublons si la même valeur a déjà été trouvée en chiffres.
+    # Les petits nombres sans devise sont souvent des quantités (« trois sacs »),
+    # pas des montants FCFA.
     for word_amount in find_word_amounts(text):
+        if word_amount.amount < 50:
+            continue
         if any(candidate.amount == word_amount.amount for candidate in candidates):
             continue
         candidates.append(
@@ -377,7 +399,7 @@ def _looks_like_supplier_payment(text: str) -> bool:
 
 
 def _looks_like_stock_purchase(text: str) -> bool:
-    return _contains_any(text, ["achat stock", "acheter stock", "achat de stock", "marchandise", "marchandises", "inventaire", "approvisionnement", "reapprovisionnement"])
+    return _contains_any(text, ["achat stock", "acheter stock", "achat de stock", "stock", "stocks", "sachet", "sachets", "marchandise", "marchandises", "inventaire", "approvisionnement", "reapprovisionnement"])
 
 
 def _looks_like_personal_withdrawal(text: str) -> bool:
@@ -599,15 +621,23 @@ class DeterministicTransactionExtractor:
                 original_text=original,
             )
 
+        # Les notes vocales contiennent souvent des répétitions (« j'ai j'ai payé »).
+        # On les réduit avant toute extraction pour éviter les faux montants.
+        working = _collapse_repeated_words(original)
+
         tz = ZoneInfo(self.default_timezone)
         now_dt = now.astimezone(tz) if now else datetime.now(tz)
-        normalized = _normalize_for_match(original)
+        normalized = _normalize_for_match(working)
 
         # Ignore obvious non-financial questions/greetings.
         if _contains_any(normalized, ["bonjour", "salut", "bonsoir", "merci", "comment ca va"]) and not _extract_amounts(original):
             return ExtractionResult(success=False, needs_clarification=False, errors=["non_financial_message"], original_text=original)
 
-        fragments = _split_operations(original)
+        fragments = _split_operations(working)
+        # Une seule somme pour plusieurs fragments (« ... et le tout me fait X »)
+        # décrit une seule opération : on ne doit pas la décomposer.
+        if len(fragments) > 1 and len(_extract_amounts(working)) == 1:
+            fragments = [working]
         operations: list[TransactionOperationDraft] = []
         errors: list[str] = []
         questions: list[str] = []

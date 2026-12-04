@@ -1,186 +1,119 @@
-# Backend BizSense AI sur Render.
+# BizSense AI — configuration Render de préproduction (staging).
 #
-# Le frontend n'est pas déclaré ici : il est publié sur Cloudflare Pages
-# (https://bizsense-ai.pages.dev) avec la Function functions/api/[[path]].js qui
-# proxifie /api/* vers ce service. Un site statique Render en doublon a été
-# retiré : deux frontends à synchroniser, deux origines CORS, deux caches.
+# Trois processus indépendants partagent le même PostgreSQL staging :
+#   1. API FastAPI (web)
+#   2. Worker de notifications (background worker)
+#   3. Scheduler d'intelligence commerciale (background worker)
 #
-# Base : PostgreSQL managé externe (Neon, voir docs/POSTGRESQL.md). La base
-# PostgreSQL gratuite de Render expire 30 jours après sa création et est
-# supprimée 14 jours plus tard : inutilisable pour un pilote.
-services:
-  - type: web
-    name: bizsense-backend
-    runtime: docker
-    # `starter` : instance persistante, sans mise en veille. Le plan `free`
-    # s'endort après 15 min d'inactivité (première requête à 30-60 s) et ne
-    # convient pas à un MVP utilisé régulièrement. Le plan payant doit être
-    # validé avant la première mise en ligne.
-    plan: starter
-    # Région la plus proche des utilisateurs (Togo) et de la base Neon
-    # (eu-central-1 / Francfort).
-    region: frankfurt
-    branch: dev
-    dockerfilePath: ./backend/Dockerfile
-    dockerContext: ./backend
-    # /health/ready vérifie la connexion PostgreSQL ET que le schéma est à la
-    # révision Alembic attendue : une migration manquante renvoie 503 et bloque
-    # la bascule. Un canal externe (WhatsApp/Rodium) non configuré, lui, laisse
-    # un 200.
-    healthCheckPath: /health/ready
-    # Migration unique avant de basculer le trafic : évite que plusieurs
-    # instances lancent `alembic upgrade head` en parallèle. Le plan gratuit
-    # Render ignore cette commande ; le CMD du Dockerfile applique alors la
-    # migration au démarrage (idempotente, une seule instance).
-    preDeployCommand: python -m scripts.migrate
-    # Déploiement manuel : la CI doit être verte et le pilote validé avant.
-    autoDeployTrigger: "off"
+# Aucun déploiement n'est déclenché par ce fichier : autoDeployTrigger=off.
+# Les migrations ne sont exécutées que par le Web Service, avant bascule du
+# trafic. Les workers ne migrent jamais la base.
+
+envVarGroups:
+  - name: bizsense-staging-shared
     envVars:
-      # Mode strict : au démarrage, secrets, CORS, SMTP, WhatsApp et providers
-      # incomplets bloquent le boot ; aucune valeur secrète n’est définie ici.
       - key: APP_ENV
-        value: production
+        value: staging
       - key: DEBUG
         value: "false"
-      # Les migrations ne sont pas lancées au démarrage : elles le sont par
-      # `preDeployCommand` ci-dessus.
+      # Autorisation explicite, staging uniquement, d'utiliser des fournisseurs
+      # simulés/console. Jamais en production.
+      - key: ALLOW_SIMULATED_PROVIDERS
+        value: "true"
       - key: DB_AUTO_MIGRATE
         value: "false"
       - key: MAX_REQUEST_BODY_BYTES
         value: "10000000"
-      # URL PostgreSQL externe, ex. Neon (postgresql+psycopg://...?sslmode=require).
-      # URL Neon avec TLS obligatoire : ...?sslmode=require. Sans ce paramètre,
-      # le backend refuse de démarrer en production.
+      - key: DEFAULT_TIMEZONE
+        value: Africa/Lome
+      - key: DEFAULT_CURRENCY
+        value: XOF
+      - key: FORWARDED_ALLOW_IPS
+        value: "127.0.0.1"
+      - key: WHATSAPP_PROVIDER
+        value: simulated
+      - key: FINANCIAL_ANALYSIS_PROVIDER
+        value: none
+      - key: MESSAGE_UNDERSTANDING_PROVIDER
+        value: none
+      - key: SALE_EXTRACTION_PROVIDER
+        value: simulated
+      - key: TRANSCRIPTION_PROVIDER
+        value: none
+      - key: EMAIL_PROVIDER
+        value: console
+      - key: AI_GATEWAY_ALLOWED_MODELS
+        value: ""
+      - key: PHONE_VERIFICATION_EXPOSE_CODE
+        value: "false"
+      - key: ADMIN_MFA_REQUIRED_IN_PRODUCTION
+        value: "true"
+
+services:
+  - type: web
+    name: bizsense-backend-staging
+    runtime: docker
+    plan: starter
+    region: frankfurt
+    branch: dev
+    dockerfilePath: ./backend/Dockerfile
+    dockerContext: ./backend
+    healthCheckPath: /health/ready
+    # Migration unique avant bascule du trafic : évite les alembic concurrents.
+    preDeployCommand: python -m scripts.migrate
+    autoDeployTrigger: "off"
+    envVars:
+      - fromGroup: bizsense-staging-shared
       - key: DATABASE_URL
         sync: false
       - key: AUTH_SECRET_KEY
         generateValue: true
       - key: AUTH_ALGORITHM
         value: HS256
-      # `*` : Render n'expose le conteneur qu'à travers son proxy, qui ajoute
-      # l'adresse réelle dans X-Forwarded-For (l'application ne retient l'en-tête
-      # que si le pair est de confiance). Avec la valeur locale 127.0.0.1, tous
-      # les clients partageraient l'adresse du proxy et les limiteurs par IP
-      # (OTP, échange de lien d'accès) deviendraient des plafonds globaux.
-      # À resserrer sur les plages du proxy si le port devient joignable
-      # directement depuis Internet.
-      - key: FORWARDED_ALLOW_IPS
-        value: "*"
-      # Secret partagé avec la Function Cloudflare Pages. Render le génère ;
-      # recopier la valeur dans la variable PROXY_SHARED_SECRET du projet Pages
-      # avant la bascule. Sans elle, toutes les routes API répondent 403.
-      - key: PROXY_SHARED_SECRET
-        generateValue: true
-      # Origine du site publié sur Cloudflare Pages. Ajouter d'autres origines
-      # (préversions, futur domaine) séparées par des virgules.
-      - key: CORS_ORIGINS
-        value: https://bizsense-ai.pages.dev
-      # Utilisée dans les liens de vérification et de réinitialisation.
-      - key: FRONTEND_APP_URL
-        value: https://bizsense-ai.pages.dev
-      # Pour tester Gmail API OAuth, passer à `gmail` après avoir renseigné
-      # GMAIL_CLIENT_ID, GMAIL_CLIENT_SECRET, GMAIL_REFRESH_TOKEN et GMAIL_SENDER.
-      - key: EMAIL_PROVIDER
-        value: resend
-      # OTP : secret dédié obligatoire, distinct de AUTH_SECRET_KEY.
       - key: OTP_HASH_SECRET
         generateValue: true
-      # Template Meta d'authentification approuvé, requis par le service OTP.
-      - key: WHATSAPP_OTP_TEMPLATE_NAME
+      - key: CORS_ORIGINS
         sync: false
-      - key: WHATSAPP_OTP_TEMPLATE_LANGUAGE
-        value: fr
-      - key: SMTP_HOST
+      - key: FRONTEND_APP_URL
         sync: false
-      - key: SMTP_PORT
-        value: "587"
-      - key: SMTP_USERNAME
-        sync: false
-      - key: SMTP_PASSWORD
-        sync: false
-      - key: SMTP_FROM
-        sync: false
-      - key: SMTP_STARTTLS
-        value: "true"
-      - key: SMTP_SSL
-        value: "false"
-      - key: SMTP_TIMEOUT_SECONDS
-        value: "10"
-      - key: GMAIL_CLIENT_ID
-        sync: false
-      - key: GMAIL_CLIENT_SECRET
-        sync: false
-      - key: GMAIL_REFRESH_TOKEN
-        sync: false
-      - key: GMAIL_SENDER
-        sync: false
-      - key: GMAIL_TOKEN_URL
-        value: https://oauth2.googleapis.com/token
-      - key: GMAIL_API_BASE_URL
-        value: https://gmail.googleapis.com
-      - key: GMAIL_TIMEOUT_SECONDS
-        value: "10"
-      # Google Sign-In : client OAuth Web distinct du client Gmail API.
-      # Renseigner les trois premières valeurs dans le dashboard Render.
-      - key: GOOGLE_OAUTH_CLIENT_ID
-        sync: false
-      - key: GOOGLE_OAUTH_CLIENT_SECRET
-        sync: false
-      - key: GOOGLE_OAUTH_REDIRECT_URI
-        sync: false
-      - key: GOOGLE_OAUTH_TOKEN_URL
-        value: https://oauth2.googleapis.com/token
-      - key: GOOGLE_OAUTH_USERINFO_URL
-        value: https://www.googleapis.com/oauth2/v3/userinfo
-      - key: GOOGLE_OAUTH_TIMEOUT_SECONDS
-        value: "10"
-      - key: WHATSAPP_PROVIDER
-        value: cloud
-      - key: WHATSAPP_VERIFY_TOKEN
-        sync: false
+      - key: PROXY_SHARED_SECRET
+        generateValue: true
       - key: PRIVACY_CONTACT_EMAIL
-        sync: false
-      - key: WHATSAPP_ACCESS_TOKEN
-        sync: false
-      - key: WHATSAPP_PHONE_NUMBER_ID
-        sync: false
-      - key: WHATSAPP_APP_SECRET
         sync: false
       - key: WHATSAPP_BUSINESS_PHONE_NUMBER
         value: "22873394050"
-      - key: WHATSAPP_DISPLAY_PHONE_NUMBER
+
+  - type: worker
+    name: bizsense-notification-worker-staging
+    runtime: docker
+    plan: starter
+    region: frankfurt
+    branch: dev
+    dockerfilePath: ./backend/Dockerfile
+    dockerContext: ./backend
+    autoDeployTrigger: "off"
+    # Surcharge le CMD du Dockerfile : pas de migration, pas d'Uvicorn.
+    dockerCommand: >-
+      python -m scripts.run_notification_worker
+      --batch-size 50 --poll-interval 10 --stuck-timeout 300
+    envVars:
+      - fromGroup: bizsense-staging-shared
+      - key: DATABASE_URL
         sync: false
-      - key: SUPPORT_PHONE
+
+  - type: worker
+    name: bizsense-business-intelligence-scheduler-staging
+    runtime: docker
+    plan: starter
+    region: frankfurt
+    branch: dev
+    dockerfilePath: ./backend/Dockerfile
+    dockerContext: ./backend
+    autoDeployTrigger: "off"
+    # Surcharge le CMD du Dockerfile : pas de migration, pas d'Uvicorn.
+    dockerCommand: >-
+      python -m scripts.run_scheduler --poll-interval 60
+    envVars:
+      - fromGroup: bizsense-staging-shared
+      - key: DATABASE_URL
         sync: false
-      - key: WHATSAPP_API_VERSION
-        value: v26.0
-      - key: RODIUM_API_KEY
-        sync: false
-      - key: RODIUM_API_URL
-        value: https://api.rodiumai.io/v1
-      - key: FINANCIAL_ANALYSIS_PROVIDER
-        value: rodium
-      # Liste blanche obligatoire : seuls ces identifiants fournisseur sont
-      # appelables. Un identifiant absent (ou une liste vide) est refusé, le
-      # modèle n'est jamais activé par défaut.
-      - key: AI_GATEWAY_ALLOWED_MODELS
-        value: rodium:anthropic/claude-haiku-5-5,rodium:google/gemini-3.8-flash,rodium:google/gemini-3.5-transcribe
-      # Identifiants vérifiés dans app/services/ai_gateway/registry.py.
-      - key: RODIUM_MODEL
-        value: anthropic/claude-haiku-5-5
-      - key: RODIUM_FALLBACK_MODELS
-        value: google/gemini-3.8-flash
-      - key: RODIUM_TIMEOUT_SECONDS
-        value: "90"
-      - key: RODIUM_MAX_OUTPUT_TOKENS
-        value: "6000"
-      - key: RODIUM_FAST_MODEL
-        value: google/gemini-3.8-flash
-      - key: MESSAGE_UNDERSTANDING_PROVIDER
-        value: rodium
-      - key: SALE_EXTRACTION_PROVIDER
-        value: rodium
-      - key: RODIUM_STT_MODEL
-        value: google/gemini-3.5-transcribe
-      - key: TRANSCRIPTION_PROVIDER
-        value: rodium

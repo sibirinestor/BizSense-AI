@@ -8,6 +8,9 @@
  * Le choix est mémorisé par appareil, comme le mode aperçu/réel existant
  * (`bizsense.mode`), afin qu'un rechargement de page retrouve le bon écran
  * sans créer de préférence serveur supplémentaire.
+ *
+ * Le premier lancement ouvre le mode vocal : c'est l'expérience principale
+ * pour un commerçant. Le mode classique reste mémorisé dès qu'il est choisi.
  */
 
 export const VOICE_PATH = '/assistant'
@@ -39,11 +42,13 @@ export function isVoicePath(path) {
 
 export function readPreferredMode() {
   const store = storage()
-  if (!store) return MODE_CLASSIC
+  if (!store) return MODE_VOICE
   try {
-    return store.getItem(INTERFACE_MODE_STORAGE_KEY) === MODE_VOICE ? MODE_VOICE : MODE_CLASSIC
+    return store.getItem(INTERFACE_MODE_STORAGE_KEY) === MODE_CLASSIC
+      ? MODE_CLASSIC
+      : MODE_VOICE
   } catch {
-    return MODE_CLASSIC
+    return MODE_VOICE
   }
 }
 
@@ -51,7 +56,7 @@ export function writePreferredMode(mode) {
   const store = storage()
   if (!store) return
   try {
-    store.setItem(INTERFACE_MODE_STORAGE_KEY, mode === MODE_VOICE ? MODE_VOICE : MODE_CLASSIC)
+    store.setItem(INTERFACE_MODE_STORAGE_KEY, mode === MODE_CLASSIC ? MODE_CLASSIC : MODE_VOICE)
   } catch {
     /* stockage indisponible : le mode reste celui de la route courante */
   }

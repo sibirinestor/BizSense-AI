@@ -77,6 +77,7 @@ from app.services.assistant_insights import (
     answer_balance_declaration,
     answer_business_question,
     answer_business_question_with_ai,
+    answer_general_question_with_ai,
 )
 from app.services.transaction_extraction import (
     get_transaction_extractor,
@@ -351,6 +352,12 @@ _GREETING_ONLY_AGAIN_RE = re.compile(
     re.IGNORECASE,
 )
 
+_SOCIAL_ONLY_RE = re.compile(
+    r"^\s*(comment (?:tu|vous|ca|ça) va(?:s)?|ca va|ça va|how are you|how's it going|"
+    r"tu vas bien|vous allez bien)[\s!.,?]*$",
+    re.IGNORECASE,
+)
+
 # « 3 » seul n'est pas inclus : hors menu, il peut être un montant. Seul le
 # mot explicite est interprété comme une annulation sans opération en attente.
 _CANCEL_ALONE_RE = re.compile(r"^\s*(annuler|annule|cancel)[\s!.,?]*$", re.IGNORECASE)
@@ -401,6 +408,13 @@ def _small_talk_reply(text: str, *, locale: str = "fr") -> str | None:
         return GREETING_MESSAGE_EN if english else GREETING_MESSAGE
     if _CANCEL_ALONE_RE.fullmatch(cleaned):
         return CANCEL_NO_PENDING_MESSAGE
+    if _SOCIAL_ONLY_RE.fullmatch(cleaned):
+        if english:
+            return "I'm doing well, thanks! How can I help your business today?"
+        return (
+            "Ça va bien, merci ! Et toi, comment se passe ton commerce aujourd'hui ? "
+            "Je peux t'aider à enregistrer une vente, une dépense ou consulter tes chiffres."
+        )
     return None
 
 
@@ -509,6 +523,24 @@ async def _run_pre_account_entry(
 
 def _normalize_text(text: str | None) -> str:
     return (text or "").strip()
+
+
+def _normalize_voice_transcript(text: str | None) -> str:
+    """Normalise légèrement une transcription vocale sans perdre l'information.
+
+    - supprime les répétitions immédiates (« j'ai j'ai payé ») ;
+    - conserve le texte original sinon (pas de correction de montant/devinette).
+    """
+    raw = _normalize_text(text)
+    if not raw:
+        return ""
+    words = raw.split()
+    collapsed: list[str] = []
+    for word in words:
+        if collapsed and collapsed[-1].lower().strip(".,!?;:") == word.lower().strip(".,!?;:"):
+            continue
+        collapsed.append(word)
+    return " ".join(collapsed)
 
 
 def _is_first_contact(db: Session, conversation: Conversation, inbound_message: Message) -> bool:
@@ -657,7 +689,8 @@ def _merge_clarification_answer(source_text: str, answer: str, payload: PendingC
 
 _CONSULTATION_START_RE = re.compile(
     r"^\s*(combien|pourquoi|quel|quelle|quels|quelles|comment|est-ce|peux-tu|"
-    r"tu peux|fais|fais-moi|donne|donne-moi|montre|montre-moi|r[ée]sume)\b",
+    r"tu peux|fais|fais-moi|donne|donne-moi|montre|montre-moi|r[ée]sume|"
+    r"analyse|analyser|conseil|situation|performance)\b",
     re.IGNORECASE,
 )
 
@@ -1592,6 +1625,23 @@ async def _handle_turn(
         msg = await _reply(db, provider, conversation, wa_id, declaration_answer)
         return [msg], ConversationState.IDLE
 
+    # Vente conversationnelle : on tente d'abord d'interpréter une vente,
+    # même si le message contient aussi une question (ex. « ... sur MoMo ? »).
+    sale_outcome = await _handle_new_sale_attempt(
+        db,
+        provider,
+        conversation,
+        wa_id,
+        text,
+        inbound,
+        sale_extraction_provider,
+        user=user,
+        channel=conversation.channel,
+        correlation_id=correlation_id,
+    )
+    if sale_outcome is not None:
+        return sale_outcome
+
     # Les questions d'interprétation utilisent Rodium si configuré. La réponse
     # factuelle déterministe reste la base ; aucun montant n'est accepté sans
     # référence backend.
@@ -1616,20 +1666,19 @@ async def _handle_turn(
         msg = await _reply(db, provider, conversation, wa_id, answer)
         return [msg], ConversationState.IDLE
 
-    sale_outcome = await _handle_new_sale_attempt(
-        db,
-        provider,
-        conversation,
-        wa_id,
-        text,
-        inbound,
-        sale_extraction_provider,
-        user=user,
-        channel=conversation.channel,
-        correlation_id=correlation_id,
-    )
-    if sale_outcome is not None:
-        return sale_outcome
+    # Assistant conversationnel général : utilise le LLM pour expliquer,
+    # conseiller ou résumer à partir du bilan backend, sans inventer de données.
+    if _looks_like_consultation(text):
+        general_answer = await answer_general_question_with_ai(
+            db,
+            business_id=conversation.business_id,
+            text=text,
+            locale=response_locale,
+            conversation_id=conversation.id,
+        )
+        if general_answer:
+            msg = await _reply(db, provider, conversation, wa_id, general_answer)
+            return [msg], ConversationState.IDLE
 
     settings = get_settings()
     extractor = get_transaction_extractor(settings.default_timezone)
@@ -1934,8 +1983,11 @@ async def process_inbound_message(
                     reply = await _reply(db, provider, conversation, wa_id, audio_error)
                     outbound_messages.append(reply)
                 else:
+                    # La transcription brute reste visible dans l'historique.
                     inbound.transcription_text = transcribed_text
-                    text = _normalize_text(transcribed_text)
+                    # Le pipeline travaille sur une version légèrement normalisée,
+                    # sans jamais inventer ni corriger de valeur financière.
+                    text = _normalize_text(_normalize_voice_transcript(transcribed_text))
                     db.flush()
             if not (payload.message_type == MessageType.AUDIO and audio_error is not None):
                 turn_messages, new_state = await _handle_turn(
