@@ -29,7 +29,9 @@ services:
     # un 200.
     healthCheckPath: /health/ready
     # Migration unique avant de basculer le trafic : évite que plusieurs
-    # instances lancent `alembic upgrade head` en parallèle.
+    # instances lancent `alembic upgrade head` en parallèle. Le plan gratuit
+    # Render ignore cette commande ; le CMD du Dockerfile applique alors la
+    # migration au démarrage (idempotente, une seule instance).
     preDeployCommand: python -m scripts.migrate
     # Déploiement manuel : la CI doit être verte et le pilote validé avant.
     autoDeployTrigger: "off"
