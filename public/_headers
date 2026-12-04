@@ -6,7 +6,9 @@
   X-Content-Type-Options: nosniff
   Referrer-Policy: strict-origin-when-cross-origin
   X-Frame-Options: DENY
-  Permissions-Policy: geolocation=(), microphone=(), camera=(), payment=()
+  # microphone=(self) : le mode vocal appelle getUserMedia sur cette origine.
+  # Le laisser à () bloquerait le micro avant même la demande d'autorisation.
+  Permissions-Policy: geolocation=(), microphone=(self), camera=(), payment=()
   Strict-Transport-Security: max-age=31536000; includeSubDomains
   # connect-src reste à 'self' : l'API est appelée via le proxy same-origin
   # /api/*. Une API appelée sur une origine absolue doit être ajoutée ici.
