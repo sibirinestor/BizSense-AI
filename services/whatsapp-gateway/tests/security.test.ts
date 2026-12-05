@@ -1,0 +1,72 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { allowedPrivateTextMessage } from '../src/security.js';
+
+const allowlist = new Set(['22890000001']);
+const event = (remoteJid: string, fromMe = false) => ({
+  key: { remoteJid, fromMe, id: 'BAE5-message-0001' },
+  message: { conversation: 'Bonjour' },
+});
+
+test('accepts allowlisted private text only', () => {
+  assert.deepEqual(allowedPrivateTextMessage(event('22890000001@s.whatsapp.net'), allowlist), {
+    sender: '22890000001', text: 'Bonjour', id: 'BAE5-message-0001',
+  });
+  assert.equal(allowedPrivateTextMessage(event('22890000002@s.whatsapp.net'), allowlist), null);
+  assert.equal(allowedPrivateTextMessage(event('123@g.us'), allowlist), null);
+  assert.equal(allowedPrivateTextMessage(event('22890000001@s.whatsapp.net', true), allowlist), null);
+});
+
+test('accepts an allowlisted phone number carried in remoteJidAlt for LID chats', () => {
+  assert.deepEqual(allowedPrivateTextMessage({
+    key: {
+      remoteJid: '123456789012345@lid',
+      remoteJidAlt: '22890000001@s.whatsapp.net',
+      fromMe: false,
+      id: 'BAE5-message-0002',
+    },
+    message: { conversation: 'Bonjour' },
+  }, allowlist), {
+    sender: '22890000001', text: 'Bonjour', id: 'BAE5-message-0002',
+  });
+});
+
+test('rejects conflicting phone identities and group conversations', () => {
+  assert.equal(allowedPrivateTextMessage({
+    key: {
+      remoteJid: '22890000002@s.whatsapp.net',
+      remoteJidAlt: '22890000001@s.whatsapp.net',
+      fromMe: false,
+      id: 'BAE5-message-0003',
+    },
+    message: { conversation: 'Bonjour' },
+  }, allowlist), null);
+  assert.equal(allowedPrivateTextMessage({
+    key: {
+      remoteJid: '123456789012345@g.us',
+      remoteJidAlt: '22890000001@s.whatsapp.net',
+      fromMe: false,
+      id: 'BAE5-message-0004',
+    },
+    message: { conversation: 'Bonjour' },
+  }, allowlist), null);
+});
+
+test('rejects empty, non-text, and oversized messages', () => {
+  assert.equal(allowedPrivateTextMessage({ ...event('22890000001@s.whatsapp.net'), message: {} }, allowlist), null);
+  assert.equal(allowedPrivateTextMessage({ ...event('22890000001@s.whatsapp.net'), message: { conversation: ' '.repeat(2) } }, allowlist), null);
+  assert.equal(allowedPrivateTextMessage({ ...event('22890000001@s.whatsapp.net'), message: { conversation: 'x'.repeat(4001) } }, allowlist), null);
+});
+
+
+test('accepts interactive button and list replies as text', () => {
+  assert.deepEqual(allowedPrivateTextMessage({
+    key: { remoteJid: '22890000001@s.whatsapp.net', fromMe: false, id: 'BAE5-button-0001' },
+    message: { buttonsResponseMessage: { selectedButtonId: 'confirm:abc12345:confirm', selectedDisplayText: 'Confirmer' } },
+  }, allowlist), { sender: '22890000001', text: 'confirm:abc12345:confirm', id: 'BAE5-button-0001' });
+
+  assert.deepEqual(allowedPrivateTextMessage({
+    key: { remoteJid: '22890000001@s.whatsapp.net', fromMe: false, id: 'BAE5-list-0001' },
+    message: { listResponseMessage: { singleSelectReply: { selectedRowId: 'menu:1' }, title: 'Enregistrer une vente' } },
+  }, allowlist), { sender: '22890000001', text: 'menu:1', id: 'BAE5-list-0001' });
+});
