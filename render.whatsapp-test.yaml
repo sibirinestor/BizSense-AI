@@ -58,7 +58,7 @@ services:
         value: "true"
       - key: BAILEYS_DEMO_MAPPINGS_JSON
         # Replace user_id / business_id with the demo commerce IDs.
-        value: '{"22898664848":{"user_id":"REPLACE_USER_ID","business_id":"20000000-0000-4000-8000-000000000001"}}'
+        value: '{"22898664848":{"user_id":"10000000-0000-4000-8000-000000000001","business_id":"20000000-0000-4000-8000-000000000001"}}'
       - key: DATABASE_URL
         fromDatabase:
           name: bizsense-wa-test-db
