@@ -9,6 +9,7 @@ export type GatewayConfig = {
   enabled: boolean;
   qrDisplayEnabled: boolean;
   pairingPhone?: string;
+  allowAllNumbers: boolean;
 };
 
 function parseBoolean(value: string | undefined): boolean {
@@ -25,8 +26,9 @@ export function loadConfig(env = process.env): GatewayConfig {
   if (parsed.protocol !== 'https:' && !['localhost', '127.0.0.1'].includes(parsed.hostname)) {
     throw new Error('FASTAPI_INTERNAL_URL must use HTTPS outside localhost');
   }
-  if (!allowed.length || allowed.some((number) => !/^\+?[1-9][0-9]{7,14}$/.test(number))) {
-    throw new Error('WHATSAPP_ALLOWED_NUMBERS must contain valid E.164 test numbers');
+  const allowAllNumbers = parseBoolean(env.WHATSAPP_ALLOW_ALL_NUMBERS);
+  if (!allowAllNumbers && (!allowed.length || allowed.some((number) => !/^\+?[1-9][0-9]{7,14}$/.test(number)))) {
+    throw new Error('WHATSAPP_ALLOWED_NUMBERS must contain valid E.164 test numbers (or set WHATSAPP_ALLOW_ALL_NUMBERS=true)');
   }
   return {
     backendUrl: `${backendUrl.replace(/\/$/, '')}/api/internal/whatsapp/turn`,
@@ -36,6 +38,7 @@ export function loadConfig(env = process.env): GatewayConfig {
     enabled: parseBoolean(env.WHATSAPP_GATEWAY_ENABLED),
     qrDisplayEnabled: parseBoolean(env.WHATSAPP_QR_DISPLAY_ENABLED),
     pairingPhone: env.WHATSAPP_PAIRING_PHONE?.trim() || undefined,
+    allowAllNumbers: parseBoolean(env.WHATSAPP_ALLOW_ALL_NUMBERS),
   };
 }
 

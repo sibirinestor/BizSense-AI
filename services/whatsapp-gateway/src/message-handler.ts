@@ -10,7 +10,7 @@ function jidDomain(jid: string | null | undefined): string {
 }
 
 export async function handleIncoming(socket: WASocket, config: GatewayConfig, message: WAMessage): Promise<void> {
-  const inbound = allowedPrivateTextMessage(message, config.allowedNumbers);
+  const inbound = allowedPrivateTextMessage(message, config.allowedNumbers, config.allowAllNumbers);
   if (!inbound) {
     if (process.env.WHATSAPP_GATEWAY_DEBUG === 'true') {
       // Métadonnées seulement : jamais le JID complet, le numéro ni le contenu.

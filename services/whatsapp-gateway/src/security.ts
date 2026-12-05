@@ -60,7 +60,7 @@ function inboundText(message: InboundMessage): string | null {
   return null;
 }
 
-export function allowedPrivateTextMessage(message: InboundMessage, allowedNumbers: Set<string>): { sender: string; text: string; id: string } | null {
+export function allowedPrivateTextMessage(message: InboundMessage, allowedNumbers: Set<string>, allowAll: boolean = false): { sender: string; text: string; id: string } | null {
   const key = message.key;
   const jid = key?.remoteJid;
   const alt = key?.remoteJidAlt;
@@ -74,7 +74,7 @@ export function allowedPrivateTextMessage(message: InboundMessage, allowedNumber
   // Ne jamais autoriser deux identités téléphoniques contradictoires.
   if (jidPhone && altPhone && jidPhone !== altPhone) return null;
   const sender = [jidPhone, altPhone].find(
-    (phone): phone is string => Boolean(phone && allowedNumbers.has(phone)),
+    (phone): phone is string => Boolean(phone && (allowAll || allowedNumbers.has(phone))),
   );
   if (!sender) return null;
   const text = inboundText(message);
