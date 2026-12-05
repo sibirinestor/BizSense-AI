@@ -108,10 +108,8 @@ services:
       - key: WHATSAPP_SESSION_PATH
         value: "/tmp/wa-session"
       - key: FASTAPI_INTERNAL_URL
-        fromService:
-          name: bizsense-backend-wa-test
-          type: web
-          property: url
+        # Set manually after deploy: https://bizsense-backend-wa-test.onrender.com
+        sync: false
       - key: FASTAPI_INTERNAL_TOKEN
         fromService:
           name: bizsense-backend-wa-test
