@@ -78,6 +78,13 @@ class Settings(BaseSettings):
     # Limite locale de protection du webhook (par IP, par minute).
     whatsapp_webhook_rate_limit_per_minute: int = 600
 
+    # Baileys internal gateway (local/staging only). The route is refused in
+    # production regardless of these values.
+    baileys_internal_enabled: bool = False
+    baileys_internal_token: str = ""
+    baileys_demo_mappings_json: str = "{}"
+    baileys_rate_limit_per_minute: int = 30
+
     # Legacy AI flag (Phase 4). Kept for compatibility; it is not used by the
     # dedicated financial-analysis provider below.
     ai_provider: str = "mock"
