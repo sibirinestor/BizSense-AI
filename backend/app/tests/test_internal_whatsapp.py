@@ -1,0 +1,276 @@
+import json
+
+from app.models.merchant import Business, User
+
+
+def _configure_gateway(monkeypatch, *, enabled=True, token="test-internal-token-long-enough-32"):
+    from app.core.config import get_settings
+
+    settings = get_settings()
+    monkeypatch.setattr(settings, "baileys_internal_enabled", enabled, raising=False)
+    monkeypatch.setattr(settings, "baileys_internal_token", token, raising=False)
+    return settings
+
+
+def test_internal_whatsapp_rejects_missing_or_invalid_token(raw_client, monkeypatch):
+    _configure_gateway(monkeypatch)
+    payload = {
+        "from_number": "22890000001",
+        "external_message_id": "BAE5-message-0001",
+        "text": "Bonjour BizSense",
+    }
+
+    assert raw_client.post("/api/internal/whatsapp/turn", json=payload).status_code == 401
+    assert raw_client.post(
+        "/api/internal/whatsapp/turn",
+        json=payload,
+        headers={"X-BizSense-Internal-Token": "incorrect"},
+    ).status_code == 401
+
+
+def test_internal_whatsapp_rejects_token_reused_from_proxy(raw_client, monkeypatch):
+    settings = _configure_gateway(monkeypatch)
+    monkeypatch.setattr(settings, "proxy_shared_secret", "test-internal-token-long-enough-32")
+    response = raw_client.post(
+        "/api/internal/whatsapp/turn",
+        json={
+            "from_number": "22890000001",
+            "external_message_id": "BAE5-token-reuse-001",
+            "text": "Bonjour BizSense",
+        },
+        headers={"X-BizSense-Internal-Token": "test-internal-token-long-enough-32"},
+    )
+
+    assert response.status_code == 503
+    assert "token" not in response.text.lower()
+
+
+def test_internal_whatsapp_is_closed_without_kill_switch(raw_client, monkeypatch):
+    _configure_gateway(monkeypatch, enabled=False)
+    response = raw_client.post(
+        "/api/internal/whatsapp/turn",
+        json={
+            "from_number": "22890000001",
+            "external_message_id": "BAE5-message-0001",
+            "text": "Bonjour BizSense",
+        },
+        headers={"X-BizSense-Internal-Token": "test-internal-token-long-enough-32"},
+    )
+
+    assert response.status_code == 404
+
+
+def test_internal_whatsapp_maps_sender_on_server_and_uses_pipeline(
+    raw_client, auth_context, db_session, monkeypatch
+):
+    from app.api.routes import internal_whatsapp
+    from app.core.config import get_settings
+
+    settings = _configure_gateway(monkeypatch)
+    user = db_session.get(User, auth_context["user"]["id"])
+    business = db_session.get(Business, auth_context["business_id"])
+    monkeypatch.setattr(
+        settings,
+        "baileys_demo_mappings_json",
+        json.dumps({"22890000001": {"user_id": user.id, "business_id": business.id}}),
+    )
+    calls = {}
+
+    async def fake_process(db, **kwargs):
+        calls.update(kwargs)
+        class Result:
+            outbound_messages = []
+        return Result()
+
+    monkeypatch.setattr(internal_whatsapp, "process_inbound_message", fake_process)
+    response = raw_client.post(
+        "/api/internal/whatsapp/turn",
+        json={
+            "from_number": "22890000001",
+            "external_message_id": "BAE5-message-0002",
+            "text": "Bonjour BizSense",
+        },
+        headers={"X-BizSense-Internal-Token": "test-internal-token-long-enough-32"},
+    )
+
+    assert response.status_code == 200, response.text
+    assert calls["authenticated_user"].id == user.id
+    assert calls["conversation"].business_id == business.id
+    assert calls["payload"].from_number == "22890000001"
+
+
+def test_internal_whatsapp_rejects_gateway_supplied_business_id(raw_client, monkeypatch):
+    _configure_gateway(monkeypatch)
+    response = raw_client.post(
+        "/api/internal/whatsapp/turn",
+        json={
+            "from_number": "22890000001",
+            "external_message_id": "BAE5-message-0003",
+            "text": "Bonjour BizSense",
+            "business_id": "attacker-controlled",
+        },
+        headers={"X-BizSense-Internal-Token": "test-internal-token-long-enough-32"},
+    )
+
+    assert response.status_code == 422
+
+
+def test_internal_whatsapp_onboards_unmapped_sender(raw_client, monkeypatch):
+    _configure_gateway(monkeypatch)
+    response = raw_client.post(
+        "/api/internal/whatsapp/turn",
+        json={
+            "from_number": "22890000099",
+            "external_message_id": "BAE5-message-0004",
+            "text": "Créer mon compte",
+        },
+        headers={"X-BizSense-Internal-Token": "test-internal-token-long-enough-32"},
+    )
+
+    assert response.status_code == 200
+    assert response.json()["messages"]
+
+
+def test_internal_whatsapp_duplicate_message_is_not_reprocessed(
+    raw_client, auth_context, db_session, monkeypatch
+):
+    from app.core.config import get_settings
+
+    settings = _configure_gateway(monkeypatch)
+    user = db_session.get(User, auth_context["user"]["id"])
+    business = db_session.get(Business, auth_context["business_id"])
+    monkeypatch.setattr(
+        settings,
+        "baileys_demo_mappings_json",
+        json.dumps({"22890000001": {"user_id": user.id, "business_id": business.id}}),
+    )
+    payload = {
+        "from_number": "22890000001",
+        "external_message_id": "BAE5-duplicate-0001",
+        "text": "Bonjour BizSense",
+    }
+    headers = {"X-BizSense-Internal-Token": "test-internal-token-long-enough-32"}
+
+    first = raw_client.post("/api/internal/whatsapp/turn", json=payload, headers=headers)
+    second = raw_client.post("/api/internal/whatsapp/turn", json=payload, headers=headers)
+
+    assert first.status_code == second.status_code == 200
+    assert first.json()["messages"]
+    assert second.json() == {"messages": [], "duplicate": True}
+
+
+def test_internal_whatsapp_rejects_business_owned_by_another_user(
+    raw_client, auth_context, db_session, monkeypatch
+):
+    from app.core.config import get_settings
+
+    settings = _configure_gateway(monkeypatch)
+    user = db_session.get(User, auth_context["user"]["id"])
+    other_user = User(display_name="Other demo", is_active=True, is_verified=True)
+    db_session.add(other_user)
+    db_session.flush()
+    other_business = Business(owner_user_id=other_user.id, name="Other demo business")
+    db_session.add(other_business)
+    db_session.commit()
+    monkeypatch.setattr(
+        settings,
+        "baileys_demo_mappings_json",
+        json.dumps({"22890000001": {"user_id": user.id, "business_id": other_business.id}}),
+    )
+
+    response = raw_client.post(
+        "/api/internal/whatsapp/turn",
+        json={
+            "from_number": "22890000001",
+            "external_message_id": "BAE5-cross-tenant-001",
+            "text": "Bonjour BizSense",
+        },
+        headers={"X-BizSense-Internal-Token": "test-internal-token-long-enough-32"},
+    )
+
+    assert response.status_code == 403
+
+
+def test_internal_whatsapp_rejects_malformed_phone(raw_client, monkeypatch):
+    _configure_gateway(monkeypatch)
+    headers = {"X-BizSense-Internal-Token": "test-internal-token-long-enough-32"}
+    cases = ["123", "abc", "12345678901234567", "+00000000", "22890000001x"]
+    for phone in cases:
+        response = raw_client.post(
+            "/api/internal/whatsapp/turn",
+            json={"from_number": phone, "external_message_id": "BAE5-malformed-001", "text": "Bonjour"},
+            headers=headers,
+        )
+        assert response.status_code == 422, f"phone={phone!r} got {response.status_code}"
+
+
+def test_internal_whatsapp_rejects_empty_text(raw_client, monkeypatch):
+    _configure_gateway(monkeypatch)
+    response = raw_client.post(
+        "/api/internal/whatsapp/turn",
+        json={"from_number": "22890000001", "external_message_id": "BAE5-empty-001", "text": "   "},
+        headers={"X-BizSense-Internal-Token": "test-internal-token-long-enough-32"},
+    )
+    assert response.status_code == 422
+
+
+def test_internal_whatsapp_rejects_oversized_body(raw_client, monkeypatch):
+    _configure_gateway(monkeypatch)
+    response = raw_client.post(
+        "/api/internal/whatsapp/turn",
+        json={
+            "from_number": "22890000001",
+            "external_message_id": "BAE5-big-001",
+            "text": "x" * 4001,
+        },
+        headers={"X-BizSense-Internal-Token": "test-internal-token-long-enough-32"},
+    )
+    assert response.status_code == 422
+
+
+def test_internal_whatsapp_rate_limits_sender(raw_client, auth_context, db_session, monkeypatch):
+    from app.core.config import get_settings
+
+    settings = _configure_gateway(monkeypatch)
+    user = db_session.get(User, auth_context["user"]["id"])
+    business = db_session.get(Business, auth_context["business_id"])
+    monkeypatch.setattr(
+        settings,
+        "baileys_demo_mappings_json",
+        json.dumps({"22890000001": {"user_id": user.id, "business_id": business.id}}),
+    )
+    monkeypatch.setattr(settings, "baileys_rate_limit_per_minute", 2)
+    from app.api.routes import internal_whatsapp
+
+    internal_whatsapp._rate_limiter.max_attempts = 2
+    headers = {"X-BizSense-Internal-Token": "test-internal-token-long-enough-32"}
+    statuses = []
+    for i in range(4):
+        r = raw_client.post(
+            "/api/internal/whatsapp/turn",
+            json={
+                "from_number": "22890000001",
+                "external_message_id": f"BAE5-rl-{i}",
+                "text": "Bonjour",
+            },
+            headers=headers,
+        )
+        statuses.append(r.status_code)
+    assert 429 in statuses, f"no 429 in {statuses}"
+
+
+def test_internal_whatsapp_multiple_unknown_senders_onboard(raw_client, monkeypatch):
+    _configure_gateway(monkeypatch)
+    headers = {"X-BizSense-Internal-Token": "test-internal-token-long-enough-32"}
+    for i, phone in enumerate(["22890000011", "22890000022", "22890000033"]):
+        response = raw_client.post(
+            "/api/internal/whatsapp/turn",
+            json={
+                "from_number": phone,
+                "external_message_id": f"BAE5-multi-{i}",
+                "text": "Bonjour, je veux créer mon compte",
+            },
+            headers=headers,
+        )
+        assert response.status_code == 200, f"phone={phone} got {response.status_code}: {response.text[:200]}"
+        assert response.json().get("messages"), f"no messages for {phone}"
