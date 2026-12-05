@@ -21,6 +21,7 @@ AMOUNT_TOKEN_RE = re.compile(
     r"(?<!\d)(\d{1,3}(?:[ \u00A0.,]\d{3})+|\d+)(?:\s*(fcfa|f\s*cfa|cfa|f|xof))?(?!\d)",
     re.IGNORECASE,
 )
+_NEGATIVE_AMOUNT_RE = re.compile(r"(?<![\w\d])[-−]\s*\d+(?:[ \u00A0.,]\d{3})*(?![\d-])")
 SPLIT_RE = re.compile(r"\s*(?:[\n;]+|\s+(?:et|puis|ensuite)\s+)\s*", re.IGNORECASE)
 
 _MONTHS = {
@@ -491,6 +492,10 @@ def _detect_transaction_type(text: str, payment_method: PaymentMethod) -> Transa
     if _looks_like_expense(text):
         return TransactionType.EXPENSE
     return None
+
+
+def has_negative_amount(text: str | None) -> bool:
+    return bool(_NEGATIVE_AMOUNT_RE.search(text or ""))
 
 
 def looks_like_new_transaction(text: str) -> bool:

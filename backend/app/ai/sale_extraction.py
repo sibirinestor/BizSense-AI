@@ -174,6 +174,8 @@ _CUSTOMER_PATTERNS = (
         re.IGNORECASE,
     ),
     re.compile(r"\bpour\s+([a-z][a-z'\-]+(?:\s+[a-z][a-z'\-]+){0,2})\s*$", re.IGNORECASE),
+    re.compile(r"\bs['’]?appelle\s+([a-z][a-z'\-]+(?:\s+[a-z][a-z'\-]+){0,2})", re.IGNORECASE),
+    re.compile(r"\bnomm[ée]e?\s+([a-z][a-z'\-]+(?:\s+[a-z][a-z'\-]+){0,2})", re.IGNORECASE),
 )
 _NAME_STOPWORDS = {
     "a",
@@ -434,6 +436,10 @@ class SimulatedSaleExtractionProvider:
                 detected = _detect_payment_method(clause_norm)
                 if detected != "unknown":
                     payment_method = detected
+                    # « réglé en cash/mobile » sans montant explicite = payé
+                    # intégralement (formulation naturelle).
+                    if amounts == [] and amount_paid is None:
+                        paid_in_full = True
                 continue
 
             line = parse_product_phrase(clause)
