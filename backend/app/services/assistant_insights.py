@@ -57,6 +57,7 @@ _EXPECTED_BALANCE = re.compile(
 )
 _WEEK = re.compile(r"\b(semaine|hebdo|r[ée]sum[ée]|bilan)\b", re.IGNORECASE)
 _TODAY = re.compile(r"\b(aujourd'hui|aujourd’hui|ce jour)\b", re.IGNORECASE)
+_YESTERDAY = re.compile(r"\b(hier|yesterday)\b", re.IGNORECASE)
 _DAY_SUMMARY = re.compile(
     r"\b(?:bilan|r[ée]sum[ée]|r[ée]cap|point)\b.*"
     r"\b(?:aujourd'hui|aujourd’hui|journ[ée]e|du jour|ce jour)\b",
@@ -521,6 +522,9 @@ def answer_business_question(
         if today_re.search(cleaned):
             start = end = today
             label = "today" if english else "aujourd'hui"
+        elif _YESTERDAY.search(cleaned):
+            start = end = today - timedelta(days=1)
+            label = "yesterday" if english else "hier"
         else:
             start, end = week_bounds(today)
             label = (
@@ -551,6 +555,9 @@ def answer_business_question(
         if today_re.search(cleaned):
             start = end = today
             label = "today" if english else "aujourd'hui"
+        elif _YESTERDAY.search(cleaned):
+            start = end = today - timedelta(days=1)
+            label = "yesterday" if english else "hier"
         else:
             start, end = week_bounds(today)
             label = (

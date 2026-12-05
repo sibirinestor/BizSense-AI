@@ -5,6 +5,13 @@ from app.models.ai_usage import AIQuota, AIPrice, AIUsageRecord, AIBudget, AIBud
 from app.models.audit import AuditLog
 from app.models.catalog import Category, Product
 from app.models.identity_verification import PhoneVerificationCode
+from app.models.intelligence import (
+    BusinessNotification,
+    BusinessNotificationPreference,
+    BusinessReport,
+    JobRun,
+    NotificationDelivery,
+)
 from app.models.sales import Sale, SaleLine
 from app.models.conversation import Conversation, Message, WebhookEvent
 from app.models.finance import (
@@ -38,6 +45,9 @@ __all__ = [
     "AccountBalanceDeclaration",
     "AuditLog",
     "Business",
+    "BusinessNotification",
+    "BusinessNotificationPreference",
+    "BusinessReport",
     "DailyAccountClose",
     "Category",
     "Conversation",
@@ -45,7 +55,9 @@ __all__ = [
     "CustomerReceivable",
     "FinancialAccount",
     "IdentityPhoneConflict",
+    "JobRun",
     "Message",
+    "NotificationDelivery",
     "PendingConfirmation",
     "PhoneVerificationCode",
     "PlatformSetting",

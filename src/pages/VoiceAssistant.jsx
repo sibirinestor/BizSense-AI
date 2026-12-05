@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Icon, Logo } from '../components/Icon.jsx'
 import { ModeSwitch } from '../components/ModeSwitch.jsx'
-import { Modal, Skeleton } from '../components/ui.jsx'
+import { Modal } from '../components/ui.jsx'
 import { assistantApi } from '../lib/api.js'
 import { formatFCFA } from '../lib/format.js'
 import { readLastClassicPath } from '../lib/interfaceMode.js'
@@ -14,6 +14,7 @@ import {
   buildVoiceFormData,
   describeVoiceError,
   readSpeakPreference,
+  shouldResumeListening,
   writeSpeakPreference,
 } from '../lib/voiceSession.js'
 import { detectVoiceSupport, voiceUnsupportedLabel } from '../lib/voiceSupport.js'
@@ -25,6 +26,9 @@ const CHANNEL_LABELS = {
 }
 
 const CHANNEL_FALLBACK = 'Conversation'
+
+const DUPLICATE_TURN_MESSAGE =
+  'Ce message avait déjà été traité : aucune nouvelle opération n’a été créée.'
 
 const STATE_LABELS = {
   idle: 'Prêt',
@@ -91,6 +95,22 @@ function linesOf(pending) {
   return Array.isArray(lines) ? lines : []
 }
 
+/** Bulle de réponse de l'assistant, partagée par l'accueil, les tours et le repli. */
+function AssistantBubble({ text, meta = null, className = 'voice-turn__assistant' }) {
+  return (
+    <div className={className}>
+      <span className="voice-bubble__avatar" aria-hidden="true">
+        b.
+      </span>
+      <div className="voice-bubble__body">
+        <span className="voice-bubble__author">BizSense AI</span>
+        <p>{text}</p>
+        {meta}
+      </div>
+    </div>
+  )
+}
+
 function HistoryList({ items, onOpen }) {
   if (!items?.length) {
     return <p className="voice-history-card__empty">Aucune conversation enregistrée.</p>
@@ -125,20 +145,23 @@ function HistoryList({ items, onOpen }) {
  */
 export default function VoiceAssistant() {
   const { user, business, refresh } = useStore()
-  const { navigate, params } = useRouter()
+  const { navigate } = useRouter()
   const firstName = firstNameOf(user?.name) || firstNameOf(business?.name)
   const displayName = user?.name || business?.name || 'Ama'
   const businessId = business?.id
-  const openId = params?.open
 
   const [turns, setTurns] = useState([])
   const flowRef = useRef(null)
+  const speechRunRef = useRef(0)
   const [historyDialog, setHistoryDialog] = useState(null)
   const [historyDialogError, setHistoryDialogError] = useState(null)
   const [historyDialogOpen, setHistoryDialogOpen] = useState(false)
   const [showHistory, setShowHistory] = useState(false)
   const audioUrlsRef = useRef([])
   const [pending, setPending] = useState(null)
+  const [decision, setDecision] = useState(null)
+  const [voiceConversationId, setVoiceConversationId] = useState(null)
+  const [autoListenPending, setAutoListenPending] = useState(false)
   const [busy, setBusy] = useState(false)
   const busyRef = useRef(false)
   useEffect(() => {
@@ -156,7 +179,6 @@ export default function VoiceAssistant() {
   }, [speakEnabled])
 
   const [speaking, setSpeaking] = useState(false)
-  const [voiceWarning, setVoiceWarning] = useState(null)
   const [support] = useState(() => detectVoiceSupport())
   const player = useMemo(() => createSpeechPlayer(), [])
   const recorder = useVoiceRecorder({ onAudio: (audio) => sendTurn(audio) })
@@ -167,11 +189,20 @@ export default function VoiceAssistant() {
   }, [])
 
   const speak = useCallback(
-    (text) => {
+    (text, { onDone } = {}) => {
       if (!player.supported || !speakEnabledRef.current) return false
-      const started = player.speak(text, {
+      const runId = speechRunRef.current + 1
+      speechRunRef.current = runId
+      let started = false
+      started = player.speak(text, {
         onStart: () => setSpeaking(true),
-        onEnd: () => setSpeaking(false),
+        onEnd: () => {
+          setSpeaking(false)
+          // `onEnd` est aussi appelé quand la synthèse échoue ou est
+          // interrompue : on ne relance l'écoute que si cette lecture est
+          // toujours la lecture courante.
+          if (started && speechRunRef.current === runId) onDone?.()
+        },
       })
       return started
     },
@@ -179,11 +210,20 @@ export default function VoiceAssistant() {
   )
 
   const stopSpeaking = useCallback(() => {
-    player.stop()
+    // Invalide le `onDone` d'une lecture interrompue.
+    speechRunRef.current += 1
+    player.cancel()
     setSpeaking(false)
   }, [player])
 
-  const lastSaved = business?.updated_at || '—'
+  // Couper la voix interrompt aussi la lecture en cours et toute reprise d'écoute.
+  useEffect(() => {
+    if (speakEnabled) return
+    stopSpeaking()
+    setAutoListenPending(false)
+  }, [speakEnabled, stopSpeaking])
+
+  const lastSaved = business?.updated_at ? formatStamp(business.updated_at) : '—'
 
   const leaveVoiceMode = () => navigate(readLastClassicPath())
 
@@ -205,32 +245,44 @@ export default function VoiceAssistant() {
   useEffect(() => {
     let cancelled = false
     assistantApi
-      .pendingList(businessId)
+      .pendingList(businessId, 'pending', voiceConversationId)
       .then((items) => {
         if (cancelled) return
         const latest = Array.isArray(items) ? items[0] : null
-        if (!latest) return
+        if (!latest) {
+          // La conversation vocale est connue : un aperçu d'un autre canal ne
+          // doit pas rester affiché ici.
+          if (voiceConversationId) setPending(null)
+          return
+        }
         setPending((prev) =>
-          prev || {
-            id: latest.id,
-            prompt: latest.confirmation_prompt,
-            status: latest.status,
-            expiresAt: latest.expires_at,
-            payload: latest.payload,
-          },
+          prev && prev.id === latest.id
+            ? prev
+            : {
+                id: latest.id,
+                prompt: latest.confirmation_prompt,
+                status: latest.status,
+                expiresAt: latest.expires_at,
+                payload: latest.payload,
+              },
         )
       })
       .catch(() => {})
     return () => {
       cancelled = true
     }
-  }, [businessId])
+  }, [businessId, voiceConversationId])
 
   const loadHistory = useCallback(async () => {
     setHistory((prev) => ({ ...prev, status: 'loading' }))
     try {
       const items = await assistantApi.conversations(businessId)
-      setHistory({ status: 'ready', items: Array.isArray(items) ? items : [] })
+      const list = Array.isArray(items) ? items : []
+      setHistory({ status: 'ready', items: list })
+      const voiceConversation = list.find((item) => item.channel === 'web_voice')
+      if (voiceConversation?.id) {
+        setVoiceConversationId((prev) => prev || voiceConversation.id)
+      }
     } catch {
       setHistory({ status: 'error', items: [] })
     }
@@ -261,6 +313,7 @@ export default function VoiceAssistant() {
     busyRef.current = true
     setBusy(true)
     setError(null)
+    setAutoListenPending(false)
     try {
       const result =
         action === 'confirm'
@@ -280,69 +333,87 @@ export default function VoiceAssistant() {
       loadHistory()
       if (result?.message) speak(result.message)
     } catch (decisionError) {
-      setError(describeVoiceError(decisionError))
+      const info = describeVoiceError(decisionError)
+      setError(info)
+      speak(info.message)
     } finally {
       busyRef.current = false
       setBusy(false)
     }
   }
 
-  const [decision, setDecision] = useState(null)
-
   const sendTurn = useCallback(
     async ({ blob, durationMs, key }) => {
       if (busyRef.current) return
       if (blob.size > MAX_UPLOAD_BYTES) {
-        setError(describeVoiceError({ status: 413, data: { detail: 'audio_too_large' } }))
+        const info = describeVoiceError({ status: 413, data: { detail: 'audio_too_large' } })
+        setError(info)
+        speak(info.message)
         return
       }
       busyRef.current = true
       setBusy(true)
       setError(null)
       setRetry(null)
+      setAutoListenPending(false)
       try {
         const form = buildVoiceFormData({ blob, durationMs })
         const data = await assistantApi.voiceTurn(form, key)
+        if (data.conversation_id) setVoiceConversationId(data.conversation_id)
         const inboundMessageId = data.inbound_message_id || key
-        const isDuplicate = turns.some((turn) => turn.inboundMessageId === inboundMessageId)
+        const isDuplicate =
+          turns.some((turn) => turn.inboundMessageId === inboundMessageId) ||
+          (Boolean(data.duplicate) &&
+            !data.reply &&
+            !(Array.isArray(data.messages) && data.messages.length))
         let pendingIdToLoad = null
         let shouldClearPending = false
+        let turnRecord = null
+        let spokenText = ''
         if (isDuplicate) {
-          setDecision({
-            ok: true,
-            message: 'Ce message avait déjà été traité : aucune nouvelle opération n’a été créée.',
-          })
+          setDecision({ ok: true, message: DUPLICATE_TURN_MESSAGE })
+          spokenText = DUPLICATE_TURN_MESSAGE
           pendingIdToLoad = data.pending_confirmation_id || null
         } else {
           const audioUrl = URL.createObjectURL(blob)
           audioUrlsRef.current.push(audioUrl)
-          setTurns((prev) => [
-            ...prev,
-            {
-              id: inboundMessageId,
-              inboundMessageId,
-              transcript: data.transcript || '',
-              reply: data.reply || '',
-              messages: Array.isArray(data.messages) ? data.messages : [],
-              state: data.state,
-              pendingId: data.pending_confirmation_id || null,
-              duplicate: Boolean(data.duplicate || data.idempotent_replay),
-              at: new Date().toISOString(),
-              audioUrl,
-            },
-          ])
+          turnRecord = {
+            id: inboundMessageId,
+            inboundMessageId,
+            transcript: data.transcript || '',
+            reply: data.reply || '',
+            messages: Array.isArray(data.messages) ? data.messages : [],
+            state: data.state,
+            requiresClarification: Boolean(data.requires_clarification),
+            pendingId: data.pending_confirmation_id || null,
+            duplicate: Boolean(data.duplicate || data.idempotent_replay),
+            at: new Date().toISOString(),
+            audioUrl,
+          }
+          setTurns((prev) => [...prev, turnRecord])
           if (data.pending_confirmation_id) {
             pendingIdToLoad = data.pending_confirmation_id
           } else {
             shouldClearPending = true
           }
           setDecision(null)
+          spokenText = data.reply || ''
         }
         await refresh?.()
         loadHistory()
-        if (data.reply) speak(data.reply)
         busyRef.current = false
         setBusy(false)
+        // La voix lit exactement le texte affiché. Une question de précision
+        // rouvre l'écoute une fois la lecture terminée ; une confirmation non.
+        if (spokenText) {
+          speak(spokenText, {
+            onDone: () => {
+              if (turnRecord && shouldResumeListening(turnRecord)) {
+                setAutoListenPending(true)
+              }
+            },
+          })
+        }
         if (pendingIdToLoad) {
           await loadPending(pendingIdToLoad)
         } else if (shouldClearPending) {
@@ -351,6 +422,7 @@ export default function VoiceAssistant() {
       } catch (sendError) {
         const info = describeVoiceError(sendError)
         setError(info)
+        speak(info.message)
         if (info.keyReusable) setRetry({ blob, durationMs, key })
         busyRef.current = false
         setBusy(false)
@@ -365,20 +437,46 @@ export default function VoiceAssistant() {
       return
     }
     if (busy || isRequesting) return
+    // Interrompre la lecture évite que le microphone capte la voix de
+    // l'assistant et déclenche une réponse en double.
+    stopSpeaking()
+    setAutoListenPending(false)
+    setError(null)
+    setRetry(null)
+    setDecision(null)
     recorder.start()
-  }, [busy, isRequesting, recorder, isRecording])
+  }, [busy, isRequesting, recorder, isRecording, stopSpeaking])
 
   useEffect(() => {
     if (recorder.error) {
-      setError({ code: 'microphone', message: recorder.error, retryable: false })
+      const info = { code: 'microphone', message: recorder.error, retryable: false }
+      setError(info)
+      speak(info.message)
     }
-  }, [recorder.error])
+  }, [recorder.error, speak])
+
+  // Reprise d'écoute : déclenchée uniquement après la fin de la lecture d'une
+  // question de précision. Si personne ne parle, le microphone se referme.
+  useEffect(() => {
+    if (!autoListenPending) return
+    if (speaking || busy || isRecording || isRequesting) return
+    setAutoListenPending(false)
+    recorder.start({ auto: true })
+  }, [autoListenPending, speaking, busy, isRecording, isRequesting, recorder])
 
   useEffect(() => {
     return () => {
+      speechRunRef.current += 1
+      player.cancel()
       audioUrlsRef.current.forEach((url) => URL.revokeObjectURL(url))
     }
-  }, [])
+  }, [player])
+
+  // Garde le dernier échange visible quand la conversation dépasse la zone.
+  useEffect(() => {
+    const node = flowRef.current
+    if (node) node.scrollTop = node.scrollHeight
+  }, [turns, pending, busy, error, decision])
 
   const pendingOperations = operationsOf(pending)
   const pendingLines = linesOf(pending)
@@ -405,7 +503,6 @@ export default function VoiceAssistant() {
     return 'Aucun son n’est capturé hors enregistrement.'
   })()
 
-  const recorderStart = recorder.start
   const recorderStop = recorder.stop
 
   return (
@@ -533,13 +630,10 @@ export default function VoiceAssistant() {
 
                 {turns.length === 0 && !busy ? (
                   <>
-                    <div className="voice-bubble voice-bubble--assistant">
-                      <span className="voice-bubble__avatar" aria-hidden="true">b.</span>
-                      <div className="voice-bubble__body">
-                        <span className="voice-bubble__author">BizSense AI</span>
-                        <p>Bonjour {firstName || 'Ama'}. Que souhaitez-vous enregistrer ?</p>
-                      </div>
-                    </div>
+                    <AssistantBubble
+                      className="voice-bubble voice-bubble--assistant"
+                      text={`Bonjour ${firstName || 'Ama'}. Que souhaitez-vous enregistrer ?`}
+                    />
                     <div className="voice-example">
                       <span className="voice-example__label">
                         <Icon name="chat" size={15} />
@@ -565,48 +659,46 @@ export default function VoiceAssistant() {
                         <p className="voice-turn__user voice-turn__user--empty" role="status">
                           Transcription indisponible
                         </p>
-                    )}
-                    {turn.audioUrl ? (
-                      <div className="voice-turn__audio">
-                        <audio controls preload="none" src={turn.audioUrl} aria-label="Réécouter votre enregistrement" />
-                      </div>
-                    ) : null}
-                    {assistantMessages.length ? (
-                      assistantMessages.map((message) => (
-                        <div className="voice-turn__assistant" key={message.id}>
-                          <span className="voice-bubble__avatar" aria-hidden="true">b.</span>
-                          <div className="voice-bubble__body">
-                            <span className="voice-bubble__author">BizSense AI</span>
-                            <p>{message.body_text}</p>
-                            <div className="voice-turn__meta">
-                              <span>{formatStamp(message.created_at || turn.at)}</span>
-                              {player.supported ? (
-                                <button
-                                  type="button"
-                                  className="voice-turn__replay"
-                                  onClick={() => speak(message.body_text)}
-                                  aria-label="Écouter à nouveau cette réponse"
-                                >
-                                  <Icon name="volume" size={13} />
-                                  Écouter
-                                </button>
-                              ) : null}
-                            </div>
-                          </div>
+                      )}
+                      {turn.audioUrl ? (
+                        <div className="voice-turn__audio">
+                          <audio
+                            controls
+                            preload="none"
+                            src={turn.audioUrl}
+                            aria-label="Réécouter votre enregistrement"
+                          />
                         </div>
-                      ))
-                    ) : turn.reply ? (
-                      <div className="voice-turn__assistant">
-                        <span className="voice-bubble__avatar" aria-hidden="true">b.</span>
-                        <div className="voice-bubble__body">
-                          <span className="voice-bubble__author">BizSense AI</span>
-                          <p>{turn.reply}</p>
-                        </div>
-                      </div>
-                    ) : null}
-                  </div>
-                )
-              })}
+                      ) : null}
+                      {assistantMessages.length ? (
+                        assistantMessages.map((message) => (
+                          <AssistantBubble
+                            key={message.id}
+                            text={message.body_text}
+                            meta={
+                              <div className="voice-turn__meta">
+                                <span>{formatStamp(message.created_at || turn.at)}</span>
+                                {player.supported ? (
+                                  <button
+                                    type="button"
+                                    className="voice-turn__replay"
+                                    onClick={() => speak(message.body_text)}
+                                    aria-label="Écouter à nouveau cette réponse"
+                                  >
+                                    <Icon name="volume" size={13} />
+                                    Écouter
+                                  </button>
+                                ) : null}
+                              </div>
+                            }
+                          />
+                        ))
+                      ) : turn.reply ? (
+                        <AssistantBubble text={turn.reply} />
+                      ) : null}
+                    </div>
+                  )
+                })}
 
               {pending ? (
                 <section className="card voice-pending" aria-labelledby="voice-pending-title">

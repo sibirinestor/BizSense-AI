@@ -6,11 +6,16 @@
  * conservé en arrière-plan : composant démonté ou onglet masqué = capture
  * annulée. L'audio brut ne quitte la mémoire que sous forme de Blob envoyé au
  * backend ; rien n'est stocké.
+ *
+ * `start({ auto: true })` arme une écoute de suivi après une question de
+ * l'assistant : elle se referme après `AUTO_LISTEN_NO_SPEECH_MS` si aucune
+ * parole n'est détectée et n'envoie alors aucun audio.
  */
 
 import { useCallback, useEffect, useRef, useState } from 'react'
 
 import {
+  AUTO_LISTEN_NO_SPEECH_MS,
   MAX_TURN_MS,
   createVadState,
   newTurnKey,
@@ -72,7 +77,11 @@ export function useVoiceRecorder({ onAudio } = {}) {
     if (!session || session.closed) return
     const durationMs = Math.max(0, Date.now() - session.startedAtWall)
     const blob = new Blob(session.chunks, { type: session.mimeType || 'audio/webm' })
-    const discard = session.discard
+    // Une écoute automatique qui n'a capté aucune parole ne produit pas de tour :
+    // le microphone se referme sans envoyer un audio silencieux au backend.
+    const silentAutoListen =
+      session.auto && Boolean(session.analyser) && !session.vad?.spoke
+    const discard = session.discard || silentAutoListen
     release(session)
     if (sessionRef.current === session) sessionRef.current = null
     if (!mountedRef.current) return
@@ -118,8 +127,9 @@ export function useVoiceRecorder({ onAudio } = {}) {
     }
   }, [])
 
-  const start = useCallback(async () => {
+  const start = useCallback(async (options = {}) => {
     if (sessionRef.current) return false
+    const auto = Boolean(options?.auto)
     const scope = typeof window !== 'undefined' ? window : undefined
     if (!scope?.navigator?.mediaDevices?.getUserMedia || typeof scope.MediaRecorder !== 'function') {
       setError('L’enregistrement audio n’est pas disponible dans ce navigateur.')
@@ -172,6 +182,7 @@ export function useVoiceRecorder({ onAudio } = {}) {
       stream,
       recorder,
       chunks: [],
+      auto,
       key: newTurnKey(),
       mimeType: recorder.mimeType || mimeType || '',
       startedAtWall: Date.now(),
@@ -240,7 +251,11 @@ export function useVoiceRecorder({ onAudio } = {}) {
         }
         const level = Math.sqrt(sum / session.buffer.length)
         const at = typeof performance !== 'undefined' ? performance.now() : Date.now()
-        const result = stepVad(session.vad, { level, at })
+        const result = stepVad(
+          session.vad,
+          { level, at },
+          { noSpeechMs: session.auto ? AUTO_LISTEN_NO_SPEECH_MS : 0 },
+        )
         session.vad = result.state
         if (mountedRef.current) {
           setElapsedMs(Math.min(MAX_TURN_MS, at - result.state.startedAt))

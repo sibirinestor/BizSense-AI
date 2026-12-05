@@ -14,6 +14,8 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.ai.assistant_language import handle_language_command, normalize_locale
+from app.ai.conversation_context import expand_followup_query
+from app.ai.intent_classifier import AssistantIntent, classify_intent
 from app.ai.message_rewriter import build_message_rewriter, may_contain_amount
 from app.ai.sale_extraction import (
     SaleExtractionError,
@@ -22,11 +24,13 @@ from app.ai.sale_extraction import (
     SaleExtractionUnavailable,
     looks_like_sale_description,
 )
+from app.core.channels import VOICE_CHANNEL
 from app.core.config import get_settings
 from app.messaging.base import MessagingProvider
 from app.models.conversation import Conversation, Message
 from app.models.enums import (
     ConversationState,
+    MessageDirection,
     MessageStatus,
     MessageType,
     PendingConfirmationStatus,
@@ -78,6 +82,8 @@ from app.services.assistant_insights import (
     answer_business_question,
     answer_business_question_with_ai,
 )
+from app.services.business_advisor import answer_business_intelligence
+from app.services.conversation_orchestrator import run_conversation_planner
 from app.services.transaction_extraction import (
     get_transaction_extractor,
     looks_like_new_transaction,
@@ -666,7 +672,65 @@ def _looks_like_consultation(text: str) -> bool:
     cleaned = (text or "").strip()
     if not cleaned:
         return False
-    return "?" in cleaned or bool(_CONSULTATION_START_RE.search(cleaned))
+    if "?" in cleaned or bool(_CONSULTATION_START_RE.search(cleaned)):
+        return True
+    # Une demande de conseil ou d'analyse peut être formulée sans point
+    # d'interrogation (« conseille-moi pour cette semaine »).
+    return classify_intent(cleaned).intent in {
+        AssistantIntent.ASK_ADVICE,
+        AssistantIntent.ANALYZE_PERFORMANCE,
+        AssistantIntent.ASK_EXPLANATION,
+        AssistantIntent.COMPARE_PERIODS,
+    }
+
+
+_CONSULTATION_INTENTS = {
+    AssistantIntent.ASK_ADVICE,
+    AssistantIntent.ANALYZE_PERFORMANCE,
+    AssistantIntent.ASK_EXPLANATION,
+    AssistantIntent.COMPARE_PERIODS,
+}
+
+
+def _consultation_answer(
+    db: Session, *, business_id: str, text: str, locale: str
+) -> str | None:
+    """Réponse déterministe partagée par tous les canaux.
+
+    L'analyse métier (``business_advisor``) répond d'abord aux sujets de
+    conseil (santé du commerce, produits, tendances, créances, stock,
+    qualité des données). Les consultations factuelles (ventes, dépenses,
+    solde) restent servies par ``assistant_insights``. Aucun LLM n'est requis.
+
+    Une demande de conseil sans sujet précis reçoit la vue d'ensemble plutôt
+    qu'une clarification, afin de ne jamais la confondre avec une opération.
+    """
+    advisor_answer = None
+    try:
+        advisor_answer = answer_business_intelligence(
+            db, business_id=business_id, text=text
+        )
+    except Exception:  # pragma: no cover - chemin de dégradation défensif
+        logger.exception(
+            "Analyse métier indisponible ; repli sur la réponse factuelle."
+        )
+    if advisor_answer:
+        return advisor_answer
+
+    factual_answer = answer_business_question(
+        db, business_id=business_id, text=text, locale=locale
+    )
+    if factual_answer:
+        return factual_answer
+
+    if classify_intent(text).intent in _CONSULTATION_INTENTS:
+        try:
+            return answer_business_intelligence(
+                db, business_id=business_id, text="Comment va mon commerce ?"
+            )
+        except Exception:  # pragma: no cover - chemin de dégradation défensif
+            logger.exception("Vue d'ensemble indisponible.")
+    return None
 
 
 def _is_confirmation(text: str) -> bool:
@@ -899,7 +963,7 @@ async def _handle_awaiting_confirmation(
     # jamais écrire l'opération en attente.
     if _looks_like_consultation(text):
         cancel_pending(db, pending=pending)
-        answer = answer_business_question(
+        answer = _consultation_answer(
             db, business_id=conversation.business_id, text=text, locale=locale
         )
         body = (
@@ -958,6 +1022,31 @@ async def _handle_correction(
     return [msg], result.new_state
 
 
+def _last_inbound_text(
+    db: Session, *, conversation: Conversation, current: Message
+) -> str | None:
+    """Texte du message entrant précédent, pour prolonger une clarification.
+
+    Une demande de précision sans opération extraite ne crée aucun
+    ``PendingConfirmation``. Le texte d'origine doit donc être relu dans
+    l'historique de la conversation pour que la réponse suivante soit fusionnée
+    avec lui au lieu de repartir de zéro.
+    """
+    previous = db.execute(
+        select(Message)
+        .where(
+            Message.conversation_id == conversation.id,
+            Message.direction == MessageDirection.INBOUND,
+            Message.id != current.id,
+        )
+        .order_by(Message.created_at.desc())
+    ).scalars().first()
+    if previous is None:
+        return None
+    value = (previous.transcription_text or previous.body_text or "").strip()
+    return value or None
+
+
 async def _handle_clarification(
     db: Session,
     provider: MessagingProvider,
@@ -966,13 +1055,25 @@ async def _handle_clarification(
     text: str,
     inbound: Message,
     locale: str = "fr",
+    source_text: str | None = None,
 ) -> tuple[list[Message], ConversationState]:
     pending = get_active_pending_confirmation(db, conversation.id)
-    if pending is not None:
+    # Une clarification peut exister sans pending (aucune opération extraite) :
+    # `source_text` porte alors le message d'origine relu dans l'historique.
+    if pending is not None or source_text:
         if _is_cancellation(text):
-            result = cancel_pending(db, pending=pending)
-            msg = await _reply(db, provider, conversation, wa_id, result.message)
-            return [msg], result.new_state
+            if pending is not None:
+                result = cancel_pending(db, pending=pending)
+                msg = await _reply(db, provider, conversation, wa_id, result.message)
+                return [msg], result.new_state
+            msg = await _reply(
+                db,
+                provider,
+                conversation,
+                wa_id,
+                "D'accord, j'abandonne cette opération. Rien n'a été enregistré.",
+            )
+            return [msg], ConversationState.IDLE
         if _is_confirmation(text):
             msg = await _reply(
                 db,
@@ -1020,11 +1121,13 @@ async def _handle_clarification(
         else:
             try:
                 payload = load_payload(pending)
-                source_text = payload.source_text or ""
-                merged_text = _merge_clarification_answer(source_text, text, payload)
+                payload_source = payload.source_text or ""
+                merged_text = _merge_clarification_answer(payload_source, text, payload)
             except Exception:
                 merged_text = text
             cancel_pending(db, pending=pending)
+    elif source_text:
+        merged_text = f"{source_text}. Précision: {text.strip()}".strip()
 
     extraction = extractor.extract(merged_text)
     return await _handle_extraction_result(db, provider, conversation, wa_id, extraction, inbound)
@@ -1452,6 +1555,17 @@ async def _handle_turn(
         msg = await _reply(db, provider, conversation, wa_id, language_reply)
         return [msg], kept_state
 
+    # Assistant vocal : une question de suivi courte (« Et hier ? »,
+    # « Et mes dépenses ? ») est complétée avec la question précédente. Le
+    # message conservé en historique reste celui réellement prononcé.
+    if conversation.channel == VOICE_CHANNEL and _looks_like_consultation(text):
+        previous_text = _last_inbound_text(
+            db, conversation=conversation, current=inbound
+        )
+        expanded = expand_followup_query(text, previous_text)
+        if expanded and expanded != text:
+            text = expanded
+
     if active_pending is None and previous_state in sale_states:
         # Never let an old "1" confirm an expired or cancelled sale.
         msg = await _reply(db, provider, conversation, wa_id, SALE_PENDING_EXPIRED_MESSAGE)
@@ -1460,6 +1574,36 @@ async def _handle_turn(
     if previous_state in sale_states and not sale_pending:
         previous_state = ConversationState.IDLE
         set_conversation_state(db, conversation, ConversationState.IDLE)
+
+    # Assistant vocal : une clarification sans pending (aucune opération
+    # extraite) doit prolonger le message précédent. Sans cela, la réponse à
+    # « Quel montant ? » repartait de zéro et l'assistant redemandait le type.
+    if (
+        conversation.channel == VOICE_CHANNEL
+        and active_pending is None
+        and previous_state == ConversationState.AWAITING_CLARIFICATION
+    ):
+        if looks_like_new_transaction(text) or _looks_like_consultation(text):
+            previous_state = ConversationState.IDLE
+            set_conversation_state(db, conversation, ConversationState.IDLE)
+        else:
+            source_text = _last_inbound_text(
+                db, conversation=conversation, current=inbound
+            )
+            if source_text:
+                return await _handle_clarification(
+                    db,
+                    provider,
+                    conversation,
+                    wa_id,
+                    text,
+                    inbound,
+                    locale=response_locale,
+                    source_text=source_text,
+                )
+            previous_state = ConversationState.IDLE
+            set_conversation_state(db, conversation, ConversationState.IDLE)
+
     if active_pending is None and previous_state in {
         ConversationState.AWAITING_TRANSACTION_CONFIRMATION,
         ConversationState.AWAITING_TRANSACTION_CORRECTION,
@@ -1592,6 +1736,25 @@ async def _handle_turn(
         msg = await _reply(db, provider, conversation, wa_id, declaration_answer)
         return [msg], ConversationState.IDLE
 
+    # Planificateur conversationnel central (Claude Haiku 5.5 via RodiumAI).
+    # Désactivé par défaut. Les brouillons d'opération complets restent au flux
+    # déterministe pour éviter un appel LLM inutile ; les autres demandes
+    # passent par la compréhension du planificateur.
+    if not looks_like_new_transaction(text):
+        planned_answer = await run_conversation_planner(
+            db,
+            business_id=conversation.business_id,
+            conversation=conversation,
+            text=text,
+            locale=response_locale,
+            user=user,
+            correlation_id=correlation_id,
+            source_message_id=inbound.id,
+        )
+        if planned_answer:
+            msg = await _reply(db, provider, conversation, wa_id, planned_answer)
+            return [msg], ConversationState.IDLE
+
     # Les questions d'interprétation utilisent Rodium si configuré. La réponse
     # factuelle déterministe reste la base ; aucun montant n'est accepté sans
     # référence backend.
@@ -1609,7 +1772,7 @@ async def _handle_turn(
     # Les questions de consultation sont répondues avec les chiffres backend,
     # avant toute tentative d'extraction financière (sinon « Combien ai-je
     # vendu ? » serait pris pour une opération).
-    answer = answer_business_question(
+    answer = _consultation_answer(
         db, business_id=conversation.business_id, text=text, locale=response_locale
     )
     if answer:
