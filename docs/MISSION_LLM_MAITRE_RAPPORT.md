@@ -3,7 +3,9 @@
 Rapport d'exécution — 5 décembre 2026
 
 Périmètre : branche `feature/voice-assistant-upgrade`, worktree isolé
-`/tmp/bizsense-voice-upgrade`, sans commit, sans push, sans déploiement.
+`/tmp/bizsense-voice-upgrade`. Travail commité en `65f443f`, puis
+`feature/voice-assistant` fast-forwardée sur ce même commit. Aucun push,
+aucun déploiement.
 
 ---
 
@@ -11,12 +13,15 @@ Périmètre : branche `feature/voice-assistant-upgrade`, worktree isolé
 
 ### 1.1 État Git
 
-- Branche de travail : `feature/voice-assistant-upgrade` (HEAD `a2c3957`).
+- Branche de travail : `feature/voice-assistant-upgrade`, commit `65f443f`.
+- `feature/voice-assistant` : fast-forwardée sur `65f443f` (même commit,
+  aucun commit de merge).
+- `origin/feature/voice-assistant` : reste à `a2c3957`, non poussé.
 - Dépôt principal : `/home/nestor/Documents/Bizsense ai`, branche
-  `feature/whatsapp-baileys-integration` (`c8df699`).
+  `fix/backup-script-versioning` (`4493971`).
 - Worktrees voisins d'autres agents non modifiés.
 - Six stashes existants conservés, aucun supprimé.
-- Aucun commit, aucun merge, aucun reset, aucun checkout destructif.
+- Aucun reset, aucun checkout destructif, aucun push.
 
 ### 1.2 Architecture conversationnelle avant modification
 
