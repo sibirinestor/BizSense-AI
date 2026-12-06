@@ -15,15 +15,28 @@ export type GatewayState = 'starting' | 'connecting' | 'connected' | 'disconnect
 
 type PairingCredentials = {
   registered?: boolean;
-  me?: unknown;
+  account?: unknown;
+  me?: { id?: unknown; name?: unknown; lid?: unknown } | null;
   pairingCode?: string;
 };
 
-// A pairing-code request writes a provisional identity (`me`) before the phone
-// validates the code. Baileys treats any `me` as a registered account, so an
-// interrupted pairing would otherwise fail with "logged out" on every restart.
+// A pairing-code request writes a provisional identity (`me`, name "~") before
+// the phone validates the code. Baileys treats any `me` as a registered
+// account, so an interrupted pairing would otherwise fail with "logged out"
+// on every restart. A completed QR pairing is different: Baileys leaves
+// `registered` false but stores the signed `account` identity together with
+// the real `me`. Only the provisional form may be cleared; clearing a real
+// QR-paired session would force a re-pairing on every restart (and let the
+// Postgres backup restore-then-overwrite loop destroy good credentials).
 export function clearStalePairingIdentity(creds: PairingCredentials): boolean {
   if (creds.registered) return false;
+  const me = creds.me ?? undefined;
+  if (creds.account && me && me.name !== '~') {
+    // Real QR-paired session: keep `me`/`account`, drop only a stale code.
+    if (!creds.pairingCode) return false;
+    delete creds.pairingCode;
+    return true;
+  }
   if (!creds.me && !creds.pairingCode) return false;
   delete creds.me;
   delete creds.pairingCode;

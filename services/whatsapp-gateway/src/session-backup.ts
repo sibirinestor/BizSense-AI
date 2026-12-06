@@ -44,6 +44,29 @@ function digest(content: string): string {
   return createHash('sha256').update(content).digest('hex');
 }
 
+// True while Baileys holds only a provisional pairing identity: a pairing code
+// was requested (or fresh keys were generated) but the phone has not validated
+// it yet. Uploading that creds.json would overwrite a previously backed-up,
+// validated session. A QR-validated session has `account` set with a real
+// `me`; a code-validated session has `registered === true`.
+export function isUnvalidatedCreds(content: string): boolean {
+  let creds: {
+    registered?: unknown;
+    account?: unknown;
+    pairingCode?: unknown;
+    me?: { name?: unknown } | null;
+  };
+  try {
+    creds = JSON.parse(content) as typeof creds;
+  } catch {
+    return false;
+  }
+  if (creds.registered === true) return false;
+  if (creds.me?.name === '~') return true;
+  if (Boolean(creds.account)) return false;
+  return Boolean(creds.pairingCode || creds.me);
+}
+
 async function ensureTable(client: Client): Promise<void> {
   await client.query(`
     CREATE TABLE IF NOT EXISTS whatsapp_sessions (
@@ -94,16 +117,18 @@ export function createSessionBackup(options: SessionBackupOptions): SessionBacku
     }
   };
 
-  const localFiles = async (): Promise<SessionFile[]> => {
+  const localFiles = async (): Promise<{ files: SessionFile[]; presentNames: string[] }> => {
     let entries;
     try {
       entries = await readdir(options.sessionPath, { withFileTypes: true });
     } catch {
-      return [];
+      return { files: [], presentNames: [] };
     }
     const files: SessionFile[] = [];
+    const presentNames: string[] = [];
     for (const entry of entries) {
       if (!entry.isFile() || !SESSION_FILE.test(entry.name)) continue;
+      presentNames.push(entry.name);
       const content = await readFile(join(options.sessionPath, entry.name), 'utf8');
       try {
         JSON.parse(content);
@@ -111,14 +136,19 @@ export function createSessionBackup(options: SessionBackupOptions): SessionBacku
         // A write is in progress; the next tick will pick the complete file.
         continue;
       }
+      if (entry.name === 'creds.json' && isUnvalidatedCreds(content)) {
+        // Never let a provisional pairing state overwrite a validated backup.
+        // The name stays in presentNames so pruning keeps the remote creds.
+        continue;
+      }
       files.push({ name: entry.name, content });
     }
-    return files;
+    return { files, presentNames };
   };
 
   const doFlush = async (): Promise<void> => {
     if (!pool || stopped) return;
-    const files = await localFiles();
+    const { files, presentNames } = await localFiles();
     // An empty local directory must never erase a remote backup: the container
     // may have restarted before restore, or the directory may be unreadable.
     if (!files.length) return;
@@ -138,7 +168,7 @@ export function createSessionBackup(options: SessionBackupOptions): SessionBacku
 
     await pool.query(
       'DELETE FROM whatsapp_sessions WHERE session_id = $1 AND NOT (file_name = ANY($2::text[]))',
-      [sessionId, files.map((file) => file.name)],
+      [sessionId, presentNames],
     );
   };
 
