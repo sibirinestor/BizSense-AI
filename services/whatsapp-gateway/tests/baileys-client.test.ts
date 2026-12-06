@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { clearStalePairingIdentity } from '../src/baileys-client.js';
+import { clearStalePairingIdentity, isRecentAppendMessage } from '../src/baileys-client.js';
 
 test('clears a provisional identity left by an interrupted pairing', () => {
   const creds = { registered: false, me: { id: '22873394050@s.whatsapp.net' }, pairingCode: 'ABCD1234' };
@@ -53,4 +53,16 @@ test('keeps registered credentials and leaves clean unregistered credentials unt
   const fresh = { registered: false };
   assert.equal(clearStalePairingIdentity(fresh), false);
   assert.deepEqual(fresh, { registered: false });
+});
+
+test('replays only recent append (history-sync) messages after reconnect', () => {
+  const now = 1_700_000_100_000;
+  const recent = { messageTimestamp: now / 1000 - 120 };
+  const old = { messageTimestamp: now / 1000 - 3600 };
+  const longLike = { messageTimestamp: { toString: () => String(now / 1000 - 30) } };
+  assert.equal(isRecentAppendMessage(recent, now), true);
+  assert.equal(isRecentAppendMessage(longLike, now), true);
+  assert.equal(isRecentAppendMessage(old, now), false);
+  assert.equal(isRecentAppendMessage({ messageTimestamp: undefined }, now), false);
+  assert.equal(isRecentAppendMessage({}, now), false);
 });

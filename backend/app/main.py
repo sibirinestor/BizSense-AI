@@ -114,6 +114,40 @@ def _log_whatsapp_configuration() -> None:
     )
 
 
+def _log_assistant_configuration() -> None:
+    """Trace l'état de l'assistant IA sans jamais révéler un secret.
+
+    Un opérateur doit pouvoir vérifier en une ligne si le LLM conversationnel
+    est réellement actif, ou si le bot répond uniquement avec le pipeline
+    déterministe faute de clé ou de modèle autorisé.
+    """
+    from app.services.ai_gateway.registry import model_is_allowed
+
+    s = get_settings()
+    provider = (getattr(s, "conversation_planner_provider", "none") or "none").strip().lower()
+    model = (getattr(s, "conversation_planner_model", "") or "").strip()
+    key_present = bool((getattr(s, "rodium_api_key", "") or "").strip())
+    allowed = model_is_allowed("rodium", model) if model else False
+    active = provider in {"rodium", "auto"} and key_present and allowed
+    logger.info(
+        "Assistant LLM: provider=%s model=%s api_key=%s gateway_allowed=%s active=%s "
+        "recaps=%s recap_hour=%s",
+        provider,
+        model or "missing",
+        "set" if key_present else "missing",
+        "yes" if allowed else "no",
+        "yes" if active else "no",
+        "on" if getattr(s, "whatsapp_recap_enabled", False) else "off",
+        getattr(s, "whatsapp_recap_hour", "-"),
+    )
+    if provider in {"rodium", "auto"} and key_present and not allowed:
+        logger.warning(
+            "Assistant LLM désactivé par la passerelle : ajoutez "
+            "rodium:%s à AI_GATEWAY_ALLOWED_MODELS.",
+            model or "anthropic/claude-haiku-5-5",
+        )
+
+
 def validate_runtime_security(cfg=None) -> None:
     s = cfg or get_settings()
     env = (s.app_env or "").strip().lower()
@@ -663,6 +697,7 @@ def on_startup() -> None:
     try:
         validate_runtime_security()
         _log_whatsapp_configuration()
+        _log_assistant_configuration()
         init_db()
     except Exception as exc:  # noqa: BLE001 - expose the real startup failure
         logger.exception("STARTUP FAILED: %s: %s", type(exc).__name__, exc)

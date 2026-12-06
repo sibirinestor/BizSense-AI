@@ -41,7 +41,10 @@ export async function sendTurn(
       'x-bizsense-internal-token': config.internalToken,
     },
     body: JSON.stringify(input),
-    signal: AbortSignal.timeout(15_000),
+    // 60 s : un cold start Render Free (30-60 s) plus une extraction Rodium
+    // dépassait l'ancien plafond de 15 s et faisait répondre « erreur
+    // technique » au premier message après veille.
+    signal: AbortSignal.timeout(60_000),
   });
   return parseTurnResponse(response);
 }
