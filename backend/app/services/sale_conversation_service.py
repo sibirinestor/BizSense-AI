@@ -391,11 +391,34 @@ def _customers_named(db: Session, *, business_id: str, name: str) -> list[Custom
 
 def _clean_customer_answer(text: str) -> str:
     cleaned = re.sub(
-        r"^(?:le\s+|la\s+|les\s+)?(?:client|cliente)\s+", "", text.strip(), flags=re.IGNORECASE
+        r"^(?:le\s+|la\s+|les\s+)?(?:client|cliente)\s*:?\s+",
+        "",
+        text.strip(),
+        flags=re.IGNORECASE,
     )
-    cleaned = re.sub(r"^(?:c'est|ce\s+est|pour)\s+", "", cleaned, flags=re.IGNORECASE)
+    cleaned = re.sub(
+        r"^(?:c'est|ce\s+est|est|pour)\s+", "", cleaned, flags=re.IGNORECASE
+    )
     cleaned = re.sub(r"(?:,|\s)+s'il\s+te\s+plait.*$", "", cleaned, flags=re.IGNORECASE)
     return cleaned.strip(" .,!?:;")
+
+
+def _customer_name_from_answer(text: str) -> str | None:
+    """Nom de client dans une réponse de clarification, même groupée.
+
+    Le commerçant répond souvent en une phrase qui contient aussi le
+    paiement (« Moussa, encaissé 1 500 en mobile money »). La réponse complète
+    est acceptée si elle ressemble à un nom ; sinon seul le premier segment
+    (avant « et », virgule ou point-virgule) est retenu, jamais une phrase.
+    """
+    name = _clean_customer_answer(text)
+    if name and not re.search(r"\d", name) and len(name.split()) <= 5:
+        return name
+    first_segment = re.split(r"\s+et\s+|[,;]", text or "", maxsplit=1)[0]
+    candidate = _clean_customer_answer(first_segment)
+    if candidate and not re.search(r"\d", candidate) and 1 <= len(candidate.split()) <= 3:
+        return candidate
+    return None
 
 
 def _apply_product_to_line(line: SaleDraftLine, product: Product) -> None:
@@ -878,12 +901,30 @@ def _apply_clarification_answer(
         return False
 
     if question.kind == "customer":
-        name = _clean_customer_answer(answer)
-        if not name or re.search(r"\d", name) or len(name.split()) > 5:
-            # Une phrase ou une autre opération n'est pas un nom de client.
+        name = _customer_name_from_answer(answer)
+        if not name:
+            # Une phrase sans nom identifiable n'est pas un nom de client.
             question.text = "Quel est le nom du client ? Réponds seulement par son nom."
             return False
         payload.customer_name = name[:160]
+        # La même réponse peut aussi contenir le paiement (« encaissé en
+        # mobile money ») : on l'applique au lieu de le perdre.
+        normalized_answer = normalize_text(answer)
+        if any(
+            word in normalized_answer
+            for word in ("momo", "mobile", "flooz", "tmoney", "wave", "orange")
+        ):
+            payload.payment_method = "mobile_money"
+        elif any(
+            word in normalized_answer for word in ("cash", "espece", "liquide", "caisse")
+        ):
+            payload.payment_method = "cash"
+        m_paid = _PAID_RE.search(answer)
+        if m_paid:
+            bundled_paid = parse_amount_value(m_paid.group("amount"))
+            if bundled_paid is not None:
+                payload.amount_paid = bundled_paid
+                payload.paid_in_full = False
         candidates = _customers_named(db, business_id=business_id, name=payload.customer_name)
         if len(candidates) == 1:
             payload.customer_id = candidates[0].id
@@ -1246,7 +1287,8 @@ _REMOVE_RE = re.compile(
     re.IGNORECASE,
 )
 _PAID_RE = re.compile(
-    r"\b(?:paye|payé|paie|verse|versement|remis|regle)\s+(?P<amount>\d[\d \u00a0.,]*)",
+    r"\b(?:paye|payé|paie|verse|versement|remis|regle|encaiss\w*)\s*:?\s*(?:de\s+)?"
+    r"(?P<amount>\d[\d \u00a0.,]*)",
     re.IGNORECASE,
 )
 _PLAIN_AMOUNT_RE = re.compile(r"^(?P<amount>\d[\d \u00a0.,]*)\s*(?:fcfa|f|francs?)?$", re.IGNORECASE)

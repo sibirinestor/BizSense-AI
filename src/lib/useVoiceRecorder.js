@@ -133,6 +133,16 @@ export function useVoiceRecorder({ onAudio } = {}) {
     }
   }, [])
 
+  // Onglet masqué pendant un enregistrement : arrêter et jeter le flux
+  // plutôt que de laisser le microphone captif en arrière-plan.
+  useEffect(() => {
+    const onVisibilityChange = () => {
+      if (document.hidden) abort()
+    }
+    document.addEventListener('visibilitychange', onVisibilityChange)
+    return () => document.removeEventListener('visibilitychange', onVisibilityChange)
+  }, [abort])
+
   const stop = useCallback(() => {
     const session = sessionRef.current
     if (!session || !session.recorder) return

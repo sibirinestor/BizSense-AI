@@ -47,6 +47,9 @@ export type BaileysHooks = {
   onLinkedChange?: (linked: boolean) => void;
   onStateChange?: (state: GatewayState) => void;
   onQrChange?: (qr: string | null) => void;
+  // Lets the HTTP layer send proactive texts on the live socket. Called with
+  // the new socket on each (re)connect and null when that socket closes.
+  onSocketReady?: (socket: WASocket | null) => void;
 };
 
 export async function startBaileys(config: GatewayConfig, hooks: BaileysHooks = {}): Promise<() => Promise<void>> {
@@ -168,6 +171,7 @@ export async function startBaileys(config: GatewayConfig, hooks: BaileysHooks = 
     try {
       socket = makeWASocket({ auth: state, logger, printQRInTerminal: false, markOnlineOnConnect: false });
       const active = socket;
+      hooks.onSocketReady?.(active);
       let closed = false;
       active.ev.on('creds.update', () => {
         void saveCreds()
@@ -217,6 +221,7 @@ export async function startBaileys(config: GatewayConfig, hooks: BaileysHooks = 
         }
         if (connection === 'close') {
           closed = true;
+          if (socket === active) hooks.onSocketReady?.(null);
           stopPairingRefresh();
           hooks.onQrChange?.(null);
           hooks.onLinkedChange?.(false);

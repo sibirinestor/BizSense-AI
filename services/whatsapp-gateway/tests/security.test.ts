@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { allowedPrivateTextMessage } from '../src/security.js';
+import { allowedPrivateAudioMessage, allowedPrivateTextMessage } from '../src/security.js';
 
 const allowlist = new Set(['22890000001']);
 const event = (remoteJid: string, fromMe = false) => ({
@@ -77,4 +77,21 @@ test('accepts interactive button and list replies as text', () => {
     sender: '22890000001', text: 'menu:1', id: 'BAE5-list-0001',
     replyJid: '22890000001@s.whatsapp.net',
   });
+});
+
+test('accepts allowlisted private voice notes with descriptor only', () => {
+  const voice = (remoteJid: string, fromMe = false) => ({
+    key: { remoteJid, fromMe, id: 'BAE5-voice-0001' },
+    message: { audioMessage: { mimetype: 'audio/ogg; codecs=opus', seconds: 4, fileLength: '12345', ptt: true } },
+  });
+  assert.deepEqual(allowedPrivateAudioMessage(voice('22890000001@s.whatsapp.net'), allowlist), {
+    sender: '22890000001', id: 'BAE5-voice-0001', replyJid: '22890000001@s.whatsapp.net',
+    mimeType: 'audio/ogg; codecs=opus', seconds: 4, fileLength: 12345,
+  });
+  // Non-allowlisted, group, and own messages stay rejected.
+  assert.equal(allowedPrivateAudioMessage(voice('22890000002@s.whatsapp.net'), allowlist), null);
+  assert.equal(allowedPrivateAudioMessage(voice('123@g.us'), allowlist), null);
+  assert.equal(allowedPrivateAudioMessage(voice('22890000001@s.whatsapp.net', true), allowlist), null);
+  // Text extraction ignores pure audio messages (no silent text path).
+  assert.equal(allowedPrivateTextMessage(voice('22890000001@s.whatsapp.net'), allowlist), null);
 });

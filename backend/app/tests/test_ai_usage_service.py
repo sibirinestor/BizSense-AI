@@ -528,6 +528,34 @@ def test_record_usage_persists_estimated_measurement_without_sensitive_content(d
         assert not hasattr(stored, field)
 
 
+def test_record_usage_persists_access_and_model_provider(db_session):
+    # La passerelle transmet access_provider/model_provider à chaque appel :
+    # la persistance doit les accepter et les stocker (régression
+    # usage_persist_failed : TypeError sur ces deux kwargs au HEAD commité).
+    record = record_usage(
+        db_session,
+        provider="rodium",
+        access_provider="rodium",
+        model="anthropic/claude-haiku-5-5",
+        model_provider="Anthropic",
+        feature="understand_message",
+        call_type="llm",
+        status="success",
+    )
+    db_session.expire_all()
+    stored = db_session.get(AIUsageRecord, record.id)
+    assert stored.access_provider == "rodium"
+    assert stored.model_provider == "Anthropic"
+
+    fallback = record_usage(
+        db_session, provider="groq", model="whisper-large-v3", status="success"
+    )
+    db_session.expire_all()
+    stored_fallback = db_session.get(AIUsageRecord, fallback.id)
+    assert stored_fallback.access_provider == "groq"
+    assert stored_fallback.model_provider is None
+
+
 def test_record_usage_distinguishes_actual_and_estimated_measurements(db_session):
     estimated = record_usage(
         db_session,

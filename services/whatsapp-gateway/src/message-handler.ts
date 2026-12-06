@@ -1,58 +1,146 @@
 import type { GatewayConfig } from './config.js';
-import type { GatewayReply } from './backend-client.js';
+import type { GatewayReply, TurnResult } from './backend-client.js';
+import { sendAudioTurn, sendTurn } from './backend-client.js';
 import type { WASocket, WAMessage } from '@whiskeysockets/baileys';
-import { sendTurn } from './backend-client.js';
-import { allowedPrivateTextMessage } from './security.js';
+import { downloadContentFromMessage } from '@whiskeysockets/baileys';
+import {
+  allowedPrivateAudioMessage,
+  allowedPrivateTextMessage,
+  resolvePrivateSender,
+} from './security.js';
 import { sendBaileysReply } from './interactive.js';
+
+const MAX_AUDIO_BYTES = 10 * 1024 * 1024;
+const UNSUPPORTED_MEDIA_KEYS = ['imageMessage', 'documentMessage', 'videoMessage', 'stickerMessage'] as const;
 
 function jidDomain(jid: string | null | undefined): string {
   return jid?.split('@').pop() || 'none';
 }
 
+async function replyToTurn(
+  socket: WASocket,
+  replyJid: string,
+  turn: TurnResult,
+  emptyBody: string,
+): Promise<void> {
+  // Doublon déjà traité côté backend : ne pas renvoyer de message ni d'erreur.
+  if (turn.duplicate) return;
+  if (turn.messages.length === 0) {
+    await sendBaileysReply(socket, replyJid, { body: emptyBody, kind: 'text' });
+    return;
+  }
+  for (const reply of turn.messages) await sendBaileysReply(socket, replyJid, reply);
+}
+
+async function downloadAudioBuffer(message: WAMessage): Promise<Buffer> {
+  const audioContent = message.message?.audioMessage;
+  if (!audioContent) throw new Error('missing_audio');
+  const stream = await downloadContentFromMessage(
+    audioContent as Parameters<typeof downloadContentFromMessage>[0],
+    'audio',
+  );
+  const chunks: Buffer[] = [];
+  let total = 0;
+  for await (const chunk of stream as AsyncIterable<Uint8Array>) {
+    const buffer = Buffer.from(chunk);
+    total += buffer.length;
+    if (total > MAX_AUDIO_BYTES) throw new Error('audio_too_large');
+    chunks.push(buffer);
+  }
+  if (total === 0) throw new Error('empty_audio');
+  return Buffer.concat(chunks);
+}
+
+function hasUnsupportedMedia(message: WAMessage): boolean {
+  const content = message.message ?? {};
+  return UNSUPPORTED_MEDIA_KEYS.some((key) => key in content && Boolean(content[key as keyof typeof content]));
+}
+
 export async function handleIncoming(socket: WASocket, config: GatewayConfig, message: WAMessage): Promise<void> {
   const inbound = allowedPrivateTextMessage(message, config.allowedNumbers, config.allowAllNumbers);
-  if (!inbound) {
-    if (process.env.WHATSAPP_GATEWAY_DEBUG === 'true') {
-      // Métadonnées seulement : jamais le JID complet, le numéro ni le contenu.
-      console.error(
-        'WhatsApp inbound ignored',
-        `remoteDomain=${jidDomain(message.key?.remoteJid)}`,
-        `altDomain=${jidDomain(message.key?.remoteJidAlt)}`,
-        `fromMe=${Boolean(message.key?.fromMe)}`,
-        `addressingMode=${message.key?.addressingMode ?? 'none'}`,
-        `hasText=${Boolean(message.message?.conversation ?? message.message?.extendedTextMessage?.text ?? message.message?.buttonsResponseMessage ?? message.message?.listResponseMessage)}`,
+  if (inbound) {
+    try {
+      const turn = await sendTurn(config, {
+        from_number: inbound.sender,
+        external_message_id: inbound.id,
+        text: inbound.text,
+      });
+      await replyToTurn(
+        socket,
+        inbound.replyJid,
+        turn,
+        "Je n'ai pas pu traiter ce message. Réessaie dans un instant.",
       );
+    } catch (error) {
+      // Never log content, sender identifiers, tokens, or session material.
+      console.error('WhatsApp inbound turn failed; inspect FastAPI and gateway health logs.', error instanceof Error ? error.name : 'unknown');
+      try {
+        await sendBaileysReply(socket, inbound.replyJid, {
+          body: "Une erreur technique est survenue. Réessaie dans un instant.",
+          kind: 'text',
+        });
+      } catch {
+        // Best-effort: don't crash the handler.
+      }
     }
     return;
   }
-  try {
-    const turn = await sendTurn(config, {
-      from_number: inbound.sender,
-      external_message_id: inbound.id,
-      text: inbound.text,
-    });
-    // Doublon déjà traité côté backend : ne pas renvoyer de message ni d'erreur.
-    if (turn.duplicate) return;
-    const replies = turn.messages;
-    if (replies.length === 0) {
-      await sendBaileysReply(socket, inbound.replyJid, {
-        body: "Je n'ai pas pu traiter ce message. Réessaie dans un instant.",
-        kind: 'text',
-      });
-      return;
-    }
-    for (const reply of replies) await sendBaileysReply(socket, inbound.replyJid, reply);
-  } catch (error) {
-    // Never log content, sender identifiers, tokens, or session material.
-    console.error('WhatsApp inbound turn failed; inspect FastAPI and gateway health logs.', error instanceof Error ? error.name : 'unknown');
+
+  const audioInbound = allowedPrivateAudioMessage(message, config.allowedNumbers, config.allowAllNumbers);
+  if (audioInbound) {
     try {
-      await sendBaileysReply(socket, inbound.replyJid, {
-        body: "Une erreur technique est survenue. Réessaie dans un instant.",
+      const audio = await downloadAudioBuffer(message);
+      const turn = await sendAudioTurn(config, {
+        from_number: audioInbound.sender,
+        external_message_id: audioInbound.id,
+        audio,
+        mimeType: audioInbound.mimeType,
+        durationSeconds: audioInbound.seconds,
+      });
+      await replyToTurn(
+        socket,
+        audioInbound.replyJid,
+        turn,
+        "Je n'ai pas pu comprendre ton message vocal. Réessaie ou écris en texte.",
+      );
+    } catch (error) {
+      // Never log content, sender identifiers, tokens, or session material.
+      console.error('WhatsApp audio turn failed; inspect FastAPI and gateway health logs.', error instanceof Error ? error.name : 'unknown');
+      try {
+        await sendBaileysReply(socket, audioInbound.replyJid, {
+          body: "Je n'ai pas pu lire ton message vocal. Réessaie avec un autre vocal ou écris en texte.",
+          kind: 'text',
+        });
+      } catch {
+        // Best-effort: don't crash the handler.
+      }
+    }
+    return;
+  }
+
+  const senderCtx = resolvePrivateSender(message, config.allowedNumbers, config.allowAllNumbers);
+  if (senderCtx && hasUnsupportedMedia(message)) {
+    try {
+      await sendBaileysReply(socket, senderCtx.replyJid, {
+        body: "Je ne sais pas encore lire ce type de message. Envoie un texte ou un message vocal.",
         kind: 'text',
       });
     } catch {
       // Best-effort: don't crash the handler.
     }
+    return;
+  }
+
+  if (process.env.WHATSAPP_GATEWAY_DEBUG === 'true') {
+    // Métadonnées seulement : jamais le JID complet, le numéro ni le contenu.
+    console.error(
+      'WhatsApp inbound ignored',
+      `remoteDomain=${jidDomain(message.key?.remoteJid)}`,
+      `altDomain=${jidDomain(message.key?.remoteJidAlt)}`,
+      `fromMe=${Boolean(message.key?.fromMe)}`,
+      `addressingMode=${message.key?.addressingMode ?? 'none'}`,
+      `hasText=${Boolean(message.message?.conversation ?? message.message?.extendedTextMessage?.text ?? message.message?.buttonsResponseMessage ?? message.message?.listResponseMessage)}`,
+    );
   }
 }
 
