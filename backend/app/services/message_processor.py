@@ -326,8 +326,8 @@ HELP_MESSAGE = (
 )
 
 GREETING_MESSAGE = (
-    "Bonjour 👋 Que veux-tu enregistrer aujourd'hui ?\n\n"
-    "Par exemple : « J'ai vendu 5 000 cash » ou « Combien ai-je vendu cette semaine ? ».\n"
+    "Bonjour ! 😊 Je vais bien, merci. Et toi ? Comment se porte ton commerce aujourd'hui ?\n\n"
+    "Je peux t'aider à enregistrer une vente, une dépense ou consulter tes chiffres.\n"
     "Écris « menu » pour voir les options, ou « aide » pour les exemples."
 )
 
@@ -410,7 +410,8 @@ _GREETING_ONLY_AGAIN_RE = re.compile(
 )
 
 _SOCIAL_ONLY_RE = re.compile(
-    r"^\s*(comment (?:tu|vous|ca|ça) va(?:s)?|comment vas[- ]tu|comment allez[- ]vous|"
+    r"^\s*(?:(?:bonjour|salut|bonsoir|hello|coucou|hey|yo)[\s,!.?]*\s*)?"
+    r"(comment (?:tu|vous|ca|ça) va(?:s)?|comment vas[- ]tu|comment allez[- ]vous|"
     r"ca va|ça va|how are you|how's it going|tu vas bien|vous allez bien)[\s!.,?]*$",
     re.IGNORECASE,
 )

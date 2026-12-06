@@ -94,7 +94,8 @@ _EXPENSE_ACTION_RE = re.compile(
 )
 _ANALYSIS_RE = re.compile(
     r"\b(analyse|performance|tendance|évolution|evolution|comment va|comment se porte|"
-    r"santé|sante|difficult\w*|difficulte\w*|risque|surveiller|produits?|vend\w*|se porte)\b",
+    r"santé|sante|difficult\w*|difficulte\w*|risque|surveiller|produits?|vend\w*|se porte|"
+    r"rentable|rentabilité|rentabilite)\b",
     re.IGNORECASE,
 )
 _PRODUCT_SALE_HINT_RE = re.compile(
@@ -103,7 +104,7 @@ _PRODUCT_SALE_HINT_RE = re.compile(
 )
 _ADVICE_RE = re.compile(
     r"\b(conseil\w*|recommand\w*|que devrais|que dois|comment améliorer|comment ameliorer|"
-    r"que faire|quoi faire|aide-moi)\b",
+    r"que faire|quoi faire|aide-moi|mieux gérer|gerer mon argent|gérer mon commerce)\b",
     re.IGNORECASE,
 )
 _EXPLANATION_RE = re.compile(r"\b(pourquoi|explique|expliquer|raison|cause)\b", re.IGNORECASE)
@@ -116,7 +117,7 @@ _QUERY_VERB_RE = re.compile(
     re.IGNORECASE,
 )
 _SUMMARY_RE = re.compile(
-    r"\b(voir|afficher|montrer|donne)\b.*\b(chiffres?|situation|resume|bilan)\b|\bmes chiffres\b",
+    r"\b(voir|afficher|montrer|donne|fais|fais-moi)\b.*\b(chiffres?|situation|resume|bilan)\b|\bbilan\b|\bmes chiffres\b",
     re.IGNORECASE,
 )
 
