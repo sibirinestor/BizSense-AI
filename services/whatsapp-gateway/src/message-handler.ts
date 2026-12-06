@@ -56,7 +56,29 @@ function hasUnsupportedMedia(message: WAMessage): boolean {
   return UNSUPPORTED_MEDIA_KEYS.some((key) => key in content && Boolean(content[key as keyof typeof content]));
 }
 
+/**
+ * Comptes récents en adressage LID : le JID entrant peut être un `@lid` sans
+ * numéro téléphonique visible (`remoteJidAlt` absent). Sans résolution, le
+ * message serait ignoré en silence. On demande au mapping Baileys le numéro
+ * associé et on le fournit comme JID alternatif aux contrôles d'accès.
+ */
+export async function withResolvedPhoneJid(socket: WASocket, message: WAMessage): Promise<WAMessage> {
+  const jid = message.key?.remoteJid;
+  const alt = message.key?.remoteJidAlt;
+  if (!jid?.endsWith('@lid') || alt?.endsWith('@s.whatsapp.net')) return message;
+  try {
+    const pn = await socket.signalRepository?.lidMapping?.getPNForLID(jid);
+    if (!pn) return message;
+    const pnJid = pn.includes('@') ? pn : `${pn.replace(/\D/g, '')}@s.whatsapp.net`;
+    if (!/^([1-9][0-9]{7,14})@s\.whatsapp\.net$/.test(pnJid)) return message;
+    return { ...message, key: { ...message.key, remoteJidAlt: pnJid } };
+  } catch {
+    return message;
+  }
+}
+
 export async function handleIncoming(socket: WASocket, config: GatewayConfig, message: WAMessage): Promise<void> {
+  message = await withResolvedPhoneJid(socket, message);
   const inbound = allowedPrivateTextMessage(message, config.allowedNumbers, config.allowAllNumbers);
   if (inbound) {
     try {
