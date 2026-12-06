@@ -1,0 +1,44 @@
+name: Keep-alive gateway WhatsApp
+
+# Ping HTTP gratuit pour éviter la mise en veille Render (15 min sans trafic).
+# Ce n'est pas un monitoring : GitHub peut retarder les crons, et le workflow
+# peut être désactivé après 60 jours sans activité du dépôt. UptimeRobot reste
+# une alternative gratuite. Le backend de test n'est volontairement pas pingé
+# pour préserver le quota Render Free (750 h/mois).
+
+on:
+  schedule:
+    - cron: "*/10 * * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: keep-wa-gateway
+  cancel-in-progress: false
+
+jobs:
+  ping:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Vérifier /health
+        run: |
+          set -euo pipefail
+          response=$(curl -fsS \
+            --retry 4 \
+            --retry-delay 10 \
+            --retry-all-errors \
+            --max-time 90 \
+            https://bizsense-wa-gateway.onrender.com/health)
+          echo "$response" | python3 -m json.tool
+          echo "$response" | python3 -c '
+          import json
+          import sys
+
+          data = json.load(sys.stdin)
+          if data.get("ok") is not True:
+              raise SystemExit("gateway health is not ok")
+          print("gateway_ok linked=%s state=%s" % (data.get("linked"), data.get("state")))
+          '

@@ -21,6 +21,7 @@ AMOUNT_TOKEN_RE = re.compile(
     r"(?<!\d)(\d{1,3}(?:[ \u00A0.,]\d{3})+|\d+)(?:\s*(fcfa|f\s*cfa|cfa|f|xof))?(?!\d)",
     re.IGNORECASE,
 )
+_NEGATIVE_AMOUNT_RE = re.compile(r"(?<![\w\d])[-−]\s*\d+(?:[ \u00A0.,]\d{3})*(?![\d-])")
 SPLIT_RE = re.compile(r"\s*(?:[\n;]+|\s+(?:et|puis|ensuite)\s+)\s*", re.IGNORECASE)
 
 _MONTHS = {
@@ -274,6 +275,8 @@ def _detect_customer_name(text: str, tx_type: TransactionType) -> str | None:
     ntext = _normalize_for_match(text)
     patterns = [
         r"\b([a-z][a-z\-']+(?:\s+[a-z][a-z\-']+){0,2})\s+me\s+doit\b",
+        # « Kossi m'a remboursé » : le pronom élidé ne doit pas cacher le nom.
+        r"\b([a-z][a-z\-']+)\s+m'?a\s+rembourse\b",
         r"\b([a-z][a-z\-']+(?:\s+[a-z][a-z\-']+){0,2})\s+a\s+rembourse\b",
         r"\bremboursement\s+(?:de|du|d')\s*([a-z][a-z\-']+(?:\s+[a-z][a-z\-']+){0,2})",
         r"\bcredit\s+(?:a|au|pour)\s+([a-z][a-z\-']+(?:\s+[a-z][a-z\-']+){0,2})",
@@ -283,16 +286,42 @@ def _detect_customer_name(text: str, tx_type: TransactionType) -> str | None:
         m = re.search(pattern, ntext, re.IGNORECASE)
         if m:
             name = m.group(1).strip(" .,!?:;")
-            if _normalize(name) not in {"client", "un", "une", "cash", "momo", "flooz", "tmoney"}:
-                cleaned = _leading_person_name(name)
-                if cleaned:
-                    return cleaned
+            # « un client m'a rembourse » ne contient aucun nom : le pronom et
+            # le verbe ne doivent jamais devenir un client.
+            if _normalize(name) in {
+                "client",
+                "un",
+                "une",
+                "cash",
+                "momo",
+                "flooz",
+                "tmoney",
+                "m'a rembourse",
+                "ma rembourse",
+                "m a rembourse",
+                "me doit",
+            }:
+                continue
+            cleaned = _leading_person_name(name)
+            if cleaned:
+                return cleaned
     if tx_type in {TransactionType.CREDIT_SALE, TransactionType.CUSTOMER_REPAYMENT}:
         return _extract_name_after_keywords(ntext, ["client", "de", "du"])
     return None
 
 
 _NAME_FILLER_WORDS = {
+    # Verbes de l'opération : « Kossi rembourse 5 000 » ne fait pas de
+    # « rembourse » un nom de famille.
+    "rembourse",
+    "remboursement",
+    "doit",
+    "doivent",
+    "devra",
+    "paye",
+    "paie",
+    "regle",
+    "verse",
     "en",
     "au",
     "aux",
@@ -493,6 +522,10 @@ def _detect_transaction_type(text: str, payment_method: PaymentMethod) -> Transa
     return None
 
 
+def has_negative_amount(text: str | None) -> bool:
+    return bool(_NEGATIVE_AMOUNT_RE.search(text or ""))
+
+
 def looks_like_new_transaction(text: str) -> bool:
     """Indique si un message décrit une nouvelle opération complète.
 
@@ -604,6 +637,44 @@ def _build_operation(
     )
 
 
+_SALE_REMAINING_RE = re.compile(
+    r"\b(?:vendu|vends|vente)\b[^.!?]*\b(?:doit|doivent|reste)\b", re.IGNORECASE
+)
+
+
+def _format_fcfa(value: int) -> str:
+    return f"{value:,}".replace(",", " ")
+
+
+def _explain_sale_with_remaining_amount(text: str) -> str | None:
+    """Reformule une vente dont une partie reste due, au lieu d'une demande vague.
+
+    « J'ai vendu 30 000, le client me doit encore 10 000 » contient deux montants
+    et un client implicite : le message ne peut pas être enregistré tel quel,
+    mais l'assistant doit montrer qu'il a compris l'opération et indiquer
+    exactement ce qui manque (le produit vendu) au lieu de tout faire répéter.
+    """
+
+    normalized = _normalize_for_match(text)
+    if not _SALE_REMAINING_RE.search(normalized):
+        return None
+    amounts = _extract_amounts(text)
+    if len(amounts) != 2:
+        return None
+    total = amounts[0].amount
+    due = amounts[1].amount
+    if not 0 < due < total:
+        return None
+    paid = total - due
+    return (
+        f"J'ai compris une vente de {_format_fcfa(total)} FCFA dont "
+        f"{_format_fcfa(due)} FCFA restent dus ({_format_fcfa(paid)} FCFA encaissés). "
+        f"Pour l'enregistrer, indique le produit vendu et le client, par exemple : "
+        f"« J'ai vendu 1 sac de riz à {_format_fcfa(total)}, le client Kossi doit "
+        f"{_format_fcfa(due)} »."
+    )
+
+
 class DeterministicTransactionExtractor:
     """Rule-based extractor for common merchant messages in French."""
 
@@ -684,7 +755,10 @@ class DeterministicTransactionExtractor:
         # demander une reformulation que créer une opération partielle ou
         # fusionner ensuite la réponse avec le mauvais fragment.
         if blocking_errors:
-            if "ambiguous_amounts" in blocking_errors or len(fragments) > 1:
+            guided = _explain_sale_with_remaining_amount(working)
+            if guided:
+                blocking_question = guided
+            elif "ambiguous_amounts" in blocking_errors or len(fragments) > 1:
                 blocking_question = (
                     "J'ai détecté plusieurs montants ou plusieurs opérations ambiguës. "
                     "Reformule chaque opération avec son type et son montant, par exemple : "

@@ -1,7 +1,7 @@
 import json
 
 from app.models.finance import PendingConfirmation, Transaction
-from app.services.message_processor import WELCOME_MESSAGE
+from app.services.message_processor import WELCOME_MESSAGE, welcome_message_for
 
 
 def send(client, number, text, **kwargs):
@@ -13,7 +13,7 @@ def send(client, number, text, **kwargs):
 
 def bootstrap(client, number="+22891000000"):
     data = send(client, number, "Bonjour")
-    assert data["outbound_messages"][0]["body_text"] == WELCOME_MESSAGE
+    assert data["outbound_messages"][0]["body_text"] == welcome_message_for("Merchant")
     return data
 
 

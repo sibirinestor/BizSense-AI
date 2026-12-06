@@ -1,0 +1,144 @@
+# BizSense AI — WhatsApp (Baileys) TEST deployment on Render Free.
+#
+# Apply via: Render Dashboard -> Blueprints -> New Blueprint -> select repo + branch
+#   fix/backup-script-versioning, file render.whatsapp-test.yaml
+#
+# Free-tier caveats:
+#   - Web services sleep after 15 min of inactivity (use UptimeRobot to ping /health).
+#   - Filesystem is ephemeral: WhatsApp session is lost on restart/redeploy -> re-pair.
+#   - Free Postgres expires after 90 days.
+
+# NOTE: Render free tier = 1 free Postgres per workspace (already used by
+# bizsense-postgres). Use an external free Postgres (e.g. Neon) for the test
+# backend and paste its connection string into DATABASE_URL below.
+services:
+  - type: web
+    name: bizsense-backend-wa-test
+    runtime: docker
+    plan: free
+    region: frankfurt
+    branch: fix/backup-script-versioning
+    dockerfilePath: ./backend/Dockerfile
+    dockerContext: ./backend
+    healthCheckPath: /health/ready
+    autoDeployTrigger: off
+    envVars:
+      - key: APP_ENV
+        value: development
+      - key: DEBUG
+        value: "false"
+      - key: ALLOW_SIMULATED_PROVIDERS
+        value: "true"
+      - key: DB_AUTO_MIGRATE
+        value: "true"
+      - key: MAX_REQUEST_BODY_BYTES
+        value: "10000000"
+      - key: DEFAULT_TIMEZONE
+        value: Africa/Lome
+      - key: DEFAULT_CURRENCY
+        value: XOF
+      - key: FORWARDED_ALLOW_IPS
+        value: "*"
+      - key: WHATSAPP_PROVIDER
+        value: simulated
+      - key: FINANCIAL_ANALYSIS_PROVIDER
+        value: rodium
+      - key: MESSAGE_UNDERSTANDING_PROVIDER
+        value: rodium
+      - key: SALE_EXTRACTION_PROVIDER
+        value: rodium
+      - key: AI_GATEWAY_ALLOWED_MODELS
+        # Allowlist explicite : sans elle, la passerelle refuse tout appel
+        # (échec fermé) et l'assistant répond « temporairement indisponible ».
+        value: rodium:anthropic/claude-haiku-5-5,rodium:google/gemini-3.5-transcribe,groq:whisper-large-v3
+      - key: RODIUM_API_URL
+        value: https://api.rodiumai.io/v1
+      - key: RODIUM_MODEL
+        value: anthropic/claude-haiku-5-5
+      - key: RODIUM_FAST_MODEL
+        value: anthropic/claude-haiku-5-5
+      - key: RODIUM_FALLBACK_MODELS
+        value: google/gemini-3.8-flash
+      - key: RODIUM_MAX_OUTPUT_TOKENS
+        value: "6000"
+      - key: RODIUM_TIMEOUT_SECONDS
+        value: "90"
+      - key: RODIUM_STT_MODEL
+        value: google/gemini-3.5-transcribe
+      - key: RODIUM_API_KEY
+        # Secret copié manuellement depuis le backend principal ; jamais commité.
+        sync: false
+      - key: TRANSCRIPTION_PROVIDER
+        value: none
+      - key: EMAIL_PROVIDER
+        value: console
+      - key: BAILEYS_INTERNAL_ENABLED
+        value: "true"
+      - key: BAILEYS_DEMO_MAPPINGS_JSON
+        # Mapping EXPLICITE par numéro autorisé (pas de wildcard "*").
+        # Les IDs correspondent au commerce créé par
+        # backend/scripts/seed_demo_business.py dans la base de test dédiée
+        # (bizsense_wa_test). Le wildcard "*" est volontairement absent : il
+        # accepterait n'importe quel expéditeur en env dev/test.
+        value: '{"22898664848":{"user_id":"97b7803a-89f6-433b-9dc6-ab53ed9bfc55","business_id":"f86eded1-a332-4723-996c-99b1b53c6d75"}}'
+      - key: DATABASE_URL
+        # Paste the external free Postgres connection string here (Neon/Supabase).
+        # Format: postgresql://user:pass@host/db?sslmode=require
+        sync: false
+      - key: AUTH_SECRET_KEY
+        generateValue: true
+      - key: AUTH_ALGORITHM
+        value: HS256
+      - key: OTP_HASH_SECRET
+        generateValue: true
+      - key: PROXY_SHARED_SECRET
+        generateValue: true
+      - key: BAILEYS_INTERNAL_TOKEN
+        generateValue: true
+      - key: CORS_ORIGINS
+        value: "*"
+      - key: FRONTEND_APP_URL
+        value: "https://example.com"
+      - key: PRIVACY_CONTACT_EMAIL
+        value: "test@example.com"
+      - key: WHATSAPP_BUSINESS_PHONE_NUMBER
+        value: "22873394050"
+
+  - type: web
+    name: bizsense-wa-gateway
+    runtime: docker
+    plan: free
+    region: frankfurt
+    branch: fix/backup-script-versioning
+    dockerfilePath: ./services/whatsapp-gateway/Dockerfile
+    dockerContext: ./services/whatsapp-gateway
+    healthCheckPath: /health
+    autoDeployTrigger: off
+    envVars:
+      - key: WHATSAPP_GATEWAY_ENABLED
+        value: "true"
+      - key: WHATSAPP_QR_DISPLAY_ENABLED
+        value: "false"
+      - key: WHATSAPP_DEBUG_FILES
+        value: "false"
+      - key: WHATSAPP_PAIRING_PHONE
+        value: "22873394050"
+      - key: WHATSAPP_ALLOW_ALL_NUMBERS
+        value: "true"
+      - key: WHATSAPP_ALLOWED_NUMBERS
+        value: "22898664848"
+      - key: WHATSAPP_SESSION_PATH
+        value: "/tmp/wa-session"
+      - key: WHATSAPP_SESSION_DATABASE_URL
+        # Same Postgres as the test backend; set manually, never committed.
+        sync: false
+      - key: WHATSAPP_SESSION_ID
+        value: "bizsense-wa-22873394050"
+      - key: FASTAPI_INTERNAL_URL
+        # Set manually after deploy: https://bizsense-backend-wa-test.onrender.com
+        sync: false
+      - key: FASTAPI_INTERNAL_TOKEN
+        fromService:
+          name: bizsense-backend-wa-test
+          type: web
+          envVarKey: BAILEYS_INTERNAL_TOKEN
