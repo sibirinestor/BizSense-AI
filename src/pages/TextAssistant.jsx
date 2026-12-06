@@ -24,6 +24,16 @@ export default function TextAssistant() {
       const draft = result.extraction || null
       if (result.pending_kind === 'transaction_preview' && draft?.target_form === 'transaction_modal') {
         openAddTransaction({ type: 'sale', draft, pendingId: result.pending_confirmation_id })
+      } else if (
+        result.pending_kind === 'sale_preview' &&
+        draft?.target_form === 'sale_review' &&
+        Array.isArray(draft.operations) &&
+        draft.operations.length === 1
+      ) {
+        // Une vente à une seule ligne se corrige dans le même formulaire :
+        // montant, description et moyen de paiement sont préremplis depuis
+        // l'aperçu, sans jamais écrire avant confirmation.
+        openAddTransaction({ type: 'sale', draft, pendingId: result.pending_confirmation_id })
       }
     } catch (err) {
       setError(err?.message || 'Extraction impossible.')

@@ -441,7 +441,10 @@ def _preview_sale(payload: SaleDraftPayload) -> Sale:
         subtotal=0,
         discount_total=payload.discount_total,
         total_amount=0,
-        amount_paid=payload.amount_paid,
+        # Un paiement intégral suit le total recalculé : transmettre l'ancien
+        # montant ferait échouer la validation si une ligne a été corrigée à la
+        # baisse (« amount paid cannot exceed total »).
+        amount_paid=0 if payload.paid_in_full else payload.amount_paid,
         amount_due=0,
         currency="XOF",
         payment_method=payload.payment_method,

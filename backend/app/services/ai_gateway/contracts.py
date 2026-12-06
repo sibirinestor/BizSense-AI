@@ -33,6 +33,8 @@ FEATURE_UNDERSTAND_MESSAGE = "understand_message"
 FEATURE_EXTRACT_SALE = "extract_sale"
 FEATURE_ANALYZE_FINANCIAL_SNAPSHOT = "analyze_financial_snapshot"
 FEATURE_TRANSCRIBE_AUDIO = "transcribe_audio"
+FEATURE_CONVERSATION_PLAN = "conversation_plan"
+FEATURE_CONVERSATION_COMPOSE = "conversation_compose"
 
 # Heuristique documentée : ~4 caractères par token. Elle ne sert qu'en dernier
 # recours, jamais pour remplacer un compteur déclaré par le fournisseur.

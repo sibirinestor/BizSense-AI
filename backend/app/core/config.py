@@ -118,6 +118,26 @@ class Settings(BaseSettings):
     # Reformulation IA des messages non compris par l'extracteur déterministe.
     message_understanding_provider: str = "none"  # none | rodium
 
+    # Planificateur conversationnel central (Claude Haiku 5.5 via RodiumAI).
+    # Désactivé par défaut : tant que ``none``, le pipeline déterministe reste
+    # strictement inchangé. Le modèle doit en outre figurer dans
+    # AI_GATEWAY_ALLOWED_MODELS, sinon la passerelle refuse l'appel (échec fermé).
+    conversation_planner_provider: str = "none"  # none | rodium
+    conversation_planner_model: str = "anthropic/claude-haiku-5-5"
+    conversation_planner_timeout_seconds: float = 20.0
+    conversation_planner_max_output_tokens: int = 1500
+    conversation_planner_max_tool_calls: int = 4
+    conversation_planner_min_confidence: float = 0.55
+    conversation_planner_max_input_chars: int = 6000
+    # Rédaction finale à partir des seuls résultats d'outils. Si désactivée,
+    # un template déterministe est utilisé (aucun second appel LLM).
+    conversation_composer_enabled: bool = True
+    conversation_composer_timeout_seconds: float = 15.0
+    conversation_composer_max_output_tokens: int = 1200
+    conversation_composer_max_chars: int = 2000
+    # Fenêtre d'historique conversationnel envoyée au planificateur.
+    conversation_history_max_messages: int = 8
+
     # Sale comprehension (Task 8). "simulated" is deterministic and free (default).
     sale_extraction_provider: str = "simulated"  # simulated | rodium | openai | none
     sale_extraction_api_key: str = ""
@@ -451,3 +471,13 @@ def get_settings() -> Settings:
         if not (settings.whatsapp_verify_token or "").strip():
             settings.whatsapp_verify_token = secrets.token_urlsafe(32)
     return settings
+
+
+def load_settings() -> Settings:
+    """Relit la configuration à chaque appel, sans passer par le cache.
+
+    Réservé aux réglages qui doivent pouvoir être activés sans redémarrer le
+    processus (connexion Google). Le reste de l'application utilise
+    ``get_settings()`` pour conserver une configuration stable et cohérente.
+    """
+    return Settings()

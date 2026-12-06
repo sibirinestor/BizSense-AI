@@ -292,9 +292,10 @@ export const assistantApi = {
       timeoutMs: 120000,
     }),
   pending: (id) => api.get(`/api/pending-confirmations/${id}`),
-  pendingList: (businessId, status = 'pending') => {
+  pendingList: (businessId, status = 'pending', conversationId = null) => {
     const params = new URLSearchParams({ status })
     if (businessId) params.set('business_id', businessId)
+    if (conversationId) params.set('conversation_id', conversationId)
     return api.get(`/api/pending-confirmations?${params.toString()}`)
   },
   confirmPending: (id) => api.post(`/api/pending-confirmations/${id}/confirm`, null),

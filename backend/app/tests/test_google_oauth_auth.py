@@ -5,7 +5,7 @@ import pytest
 from sqlalchemy import select
 
 from app.api.routes import auth as auth_routes
-from app.core.config import Settings
+from app.core.config import Settings, load_settings
 from app.models.merchant import Business, User
 
 REDIRECT_URI = "http://127.0.0.1:5173/auth/google/callback"
@@ -88,7 +88,7 @@ def google_settings(monkeypatch):
         google_oauth_token_url="https://oauth2.googleapis.com/token",
         google_oauth_userinfo_url="https://www.googleapis.com/oauth2/v3/userinfo",
     )
-    monkeypatch.setattr(auth_routes, "get_settings", lambda: settings)
+    monkeypatch.setattr(auth_routes, "load_settings", lambda: settings)
     return settings
 
 
@@ -107,7 +107,7 @@ def test_google_config_exposes_only_public_values(raw_client, google_settings):
 def test_google_config_is_disabled_without_credentials(raw_client, monkeypatch):
     monkeypatch.setattr(
         auth_routes,
-        "get_settings",
+        "load_settings",
         lambda: Settings(_env_file=None, app_env="test"),
     )
 
@@ -115,6 +115,20 @@ def test_google_config_is_disabled_without_credentials(raw_client, monkeypatch):
 
     assert response.status_code == 200
     assert response.json() == {"enabled": False, "client_id": "", "redirect_uri": ""}
+
+
+def test_google_settings_are_reloaded_without_process_restart(monkeypatch):
+    values = {
+        "GOOGLE_OAUTH_CLIENT_ID": CLIENT_ID,
+        "GOOGLE_OAUTH_CLIENT_SECRET": CLIENT_SECRET,
+        "GOOGLE_OAUTH_REDIRECT_URI": REDIRECT_URI,
+    }
+    for name, value in values.items():
+        monkeypatch.setenv(name, value)
+    assert load_settings().google_oauth_client_id == CLIENT_ID
+
+    monkeypatch.setenv("GOOGLE_OAUTH_CLIENT_ID", "rotated-client-id")
+    assert load_settings().google_oauth_client_id == "rotated-client-id"
 
 
 def test_google_signin_creates_a_verified_merchant(
@@ -286,7 +300,7 @@ def test_google_signin_rejects_an_unexpected_redirect_uri(
 def test_google_signin_is_unavailable_without_configuration(raw_client, monkeypatch):
     monkeypatch.setattr(
         auth_routes,
-        "get_settings",
+        "load_settings",
         lambda: Settings(_env_file=None, app_env="test"),
     )
 

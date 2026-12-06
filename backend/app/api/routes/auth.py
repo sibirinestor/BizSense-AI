@@ -18,7 +18,11 @@ from app.api.deps import (
     get_phone_verification_provider,
 )
 from app.core.client_ip import resolve_client_ip
-from app.core.config import get_settings, phone_code_exposure_allowed
+from app.core.config import (
+    get_settings,
+    load_settings,
+    phone_code_exposure_allowed,
+)
 from app.core.consent import CONSENT_VERSION
 from app.core.phone import canonicalize_phone_number
 from app.core.rate_limit import RateLimitUnavailable, SharedRateLimiter, consume_many
@@ -440,8 +444,12 @@ def login(
 
 @router.get("/google/config")
 def google_oauth_config():
-    """Configuration publique du bouton Google (jamais le client secret)."""
-    s = get_settings()
+    """Configuration publique du bouton Google (jamais le client secret).
+
+    Les réglages sont relus à chaque demande : ajouter les identifiants dans
+    ``.env`` suffit, sans redémarrer le backend.
+    """
+    s = load_settings()
     enabled = google_oauth_configured(s)
     return {
         "enabled": enabled,
@@ -467,7 +475,7 @@ def google_login(
     pré-enregistré avec l'adresse d'autrui pourrait être pris par le vrai
     propriétaire de l'adresse, tout en laissant le mot de passe à l'attaquant.
     """
-    s = get_settings()
+    s = load_settings()
     if not google_oauth_configured(s):
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,

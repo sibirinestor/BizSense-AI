@@ -15,6 +15,8 @@ import sys
 
 from sqlalchemy import create_engine, inspect, text
 
+from app.services.schema_compat import expected_revision
+
 BACKEND_DIR = Path(__file__).resolve().parents[2]
 REVISION_0028 = "0028_ai_usage_costs"
 
@@ -112,7 +114,7 @@ def test_0029_0030_roundtrip_preserves_existing_user_data(tmp_path):
 
     up = _alembic(db_url, "upgrade", "head")
     assert up.returncode == 0, up.stderr
-    assert _revision(db_path) == "0036_pending_confirmation_updated_at"
+    assert _revision(db_path) == expected_revision()
     assert {"pending_email", "pending_phone"} <= _columns(db_path, "users")
 
     engine = create_engine(db_url, future=True)
@@ -174,6 +176,6 @@ def test_0029_0030_roundtrip_preserves_existing_user_data(tmp_path):
     # Ré-upgrade : la chaîne reste jouable après un downgrade complet.
     up = _alembic(db_url, "upgrade", "head")
     assert up.returncode == 0, up.stderr
-    assert _revision(db_path) == "0036_pending_confirmation_updated_at"
+    assert _revision(db_path) == expected_revision()
     assert "verification_requests" in _tables(db_path)
     assert {"pending_email", "pending_phone"} <= _columns(db_path, "users")

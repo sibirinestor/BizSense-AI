@@ -6,17 +6,23 @@
  * conservé en arrière-plan : composant démonté ou onglet masqué = capture
  * annulée. L'audio brut ne quitte la mémoire que sous forme de Blob envoyé au
  * backend ; rien n'est stocké.
+ *
+ * `start({ auto: true })` arme une écoute de suivi après une question de
+ * l'assistant : elle se referme après `AUTO_LISTEN_NO_SPEECH_MS` si aucune
+ * parole n'est détectée et n'envoie alors aucun audio.
  */
 
 import { useCallback, useEffect, useRef, useState } from 'react'
 
 import {
+  AUTO_LISTEN_NO_SPEECH_MS,
   MAX_TURN_MS,
   createVadState,
   newTurnKey,
   pickRecorderMime,
   stepVad,
 } from './voiceSession.js'
+import { convertBlobToWav } from './wav.js'
 
 export const MIC_ERROR_MESSAGES = {
   denied:
@@ -69,11 +75,21 @@ export function useVoiceRecorder({ onAudio } = {}) {
   const mountedRef = useRef(true)
   onAudioRef.current = onAudio
 
-  const finish = useCallback((session) => {
+  const finish = useCallback(async (session) => {
     if (!session || session.closed) return
     const durationMs = Math.max(0, Date.now() - session.startedAtWall)
-    const blob = new Blob(session.chunks, { type: session.mimeType || 'audio/webm' })
-    const discard = session.discard
+    const rawBlob = new Blob(session.chunks, { type: session.mimeType || 'audio/webm' })
+    // Une écoute automatique qui n'a capté aucune parole ne produit pas de tour :
+    // le microphone se referme sans envoyer un audio silencieux au backend.
+    // En revanche, un arrêt volontaire est toujours envoyé, même si la voix est
+    // restée sous le seuil de détection.
+    const silentAutoListen =
+      session.auto &&
+      !session.userStopped &&
+      Boolean(session.analyser) &&
+      !session.vad?.spoke
+    const discard = session.discard || silentAutoListen
+    const hasAudio = rawBlob.size > 0
     release(session)
     if (sessionRef.current === session) sessionRef.current = null
     if (!mountedRef.current) return
@@ -81,15 +97,21 @@ export function useVoiceRecorder({ onAudio } = {}) {
     setElapsedMs(0)
     setLevel(0)
     if (discard) return
-    if (!blob.size) {
+    if (!hasAudio) {
       setError(MIC_ERROR_MESSAGES.failed)
       return
     }
+    // Un WAV PCM est décodé de façon fiable par tous les fournisseurs STT,
+    // contrairement à un WebM sans métadonnée de durée. Si le navigateur ne
+    // sait pas décoder, on envoie le blob d'origine.
+    const converted = await convertBlobToWav(rawBlob)
+    if (!mountedRef.current) return
+    const blob = converted?.blob || rawBlob
     onAudioRef.current?.({
       blob,
-      durationMs,
+      durationMs: converted?.durationMs || durationMs,
       key: session.key,
-      mimeType: session.mimeType || blob.type,
+      mimeType: blob.type || session.mimeType,
     })
   }, [])
 
@@ -114,6 +136,20 @@ export function useVoiceRecorder({ onAudio } = {}) {
   const stop = useCallback(() => {
     const session = sessionRef.current
     if (!session || !session.recorder) return
+    // Un arrêt déclenché par l'utilisateur (ou la durée maximale) doit toujours
+    // produire un tour : on ne confond pas cela avec une écoute automatique
+    // restée silencieuse.
+    session.userStopped = true
+    try {
+      // Force l'émission du dernier morceau audio avant l'arrêt : certains
+      // navigateurs ne le livrent qu'à ce moment, ce qui produisait un Blob
+      // vide ou tronqué.
+      if (typeof session.recorder.requestData === 'function' && session.recorder.state === 'recording') {
+        session.recorder.requestData()
+      }
+    } catch {
+      /* requestData non supporté : onstop livrera le reste */
+    }
     try {
       if (session.recorder.state !== 'inactive') session.recorder.stop()
     } catch {
@@ -121,8 +157,9 @@ export function useVoiceRecorder({ onAudio } = {}) {
     }
   }, [])
 
-  const start = useCallback(async () => {
+  const start = useCallback(async (options = {}) => {
     if (sessionRef.current) return false
+    const auto = Boolean(options?.auto)
     const scope = typeof window !== 'undefined' ? window : undefined
     if (!scope?.navigator?.mediaDevices?.getUserMedia || typeof scope.MediaRecorder !== 'function') {
       setError('L’enregistrement audio n’est pas disponible dans ce navigateur.')
@@ -157,7 +194,9 @@ export function useVoiceRecorder({ onAudio } = {}) {
     try {
       recorder = new scope.MediaRecorder(
         stream,
-        mimeType ? { mimeType, audioBitsPerSecond: 32000 } : { audioBitsPerSecond: 32000 },
+        // 64 kbit/s suffit pour la parole et améliore nettement la transcription
+        // par rapport à 32 kbit/s, sans approcher la limite d'envoi.
+        mimeType ? { mimeType, audioBitsPerSecond: 64000 } : { audioBitsPerSecond: 64000 },
       )
     } catch {
       try {
@@ -176,10 +215,12 @@ export function useVoiceRecorder({ onAudio } = {}) {
       stream,
       recorder,
       chunks: [],
+      auto,
       key: newTurnKey(),
       mimeType: recorder.mimeType || mimeType || '',
       startedAtWall: Date.now(),
       discard: false,
+      userStopped: false,
       closed: false,
       timer: null,
       maxTimer: null,
@@ -234,25 +275,32 @@ export function useVoiceRecorder({ onAudio } = {}) {
       }
     }
 
-    if (session.analyser) {
-      session.timer = setInterval(() => {
-        if (!session.analyser || session.closed) return
-        session.analyser.getFloatTimeDomainData(session.buffer)
-        let sum = 0
-        for (let i = 0; i < session.buffer.length; i += 1) {
-          sum += session.buffer[i] * session.buffer[i]
-        }
-        const level = Math.sqrt(sum / session.buffer.length)
-        const at = typeof performance !== 'undefined' ? performance.now() : Date.now()
-        const result = stepVad(session.vad, { level, at })
-        session.vad = result.state
-        if (mountedRef.current) {
-          setElapsedMs(Math.min(MAX_TURN_MS, at - result.state.startedAt))
-          setLevel(level)
-        }
-        if (result.stop) stop()
-      }, 100)
-    } else {
+    // Le chronomètre tourne même sans analyseur : sinon l'interface restait
+    // bloquée sur « 0:00 » alors que l'enregistrement était bien en cours.
+    session.timer = setInterval(() => {
+      if (session.closed) return
+      const at = typeof performance !== 'undefined' ? performance.now() : Date.now()
+      if (mountedRef.current) {
+        setElapsedMs(Math.min(MAX_TURN_MS, at - session.vad.startedAt))
+      }
+      if (!session.analyser) return
+      session.analyser.getFloatTimeDomainData(session.buffer)
+      let sum = 0
+      for (let i = 0; i < session.buffer.length; i += 1) {
+        sum += session.buffer[i] * session.buffer[i]
+      }
+      const level = Math.sqrt(sum / session.buffer.length)
+      const result = stepVad(
+        session.vad,
+        { level, at },
+        { noSpeechMs: session.auto ? AUTO_LISTEN_NO_SPEECH_MS : 0 },
+      )
+      session.vad = result.state
+      if (mountedRef.current) setLevel(level)
+      if (result.stop) stop()
+    }, 100)
+
+    if (!session.analyser) {
       // Sans analyseur, seule la durée maximale protège d'un enregistrement infini.
       session.maxTimer = setTimeout(() => stop(), MAX_TURN_MS)
     }
