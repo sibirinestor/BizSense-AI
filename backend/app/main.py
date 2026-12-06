@@ -519,6 +519,7 @@ async def _maintenance_gate(request, call_next):
         path in {"/health", "/health/ready", "/privacy"}
         or path.startswith("/api/admin")
         or path in WHATSAPP_WEBHOOK_PATHS
+        or path in BAILEYS_INTERNAL_PATHS
     ):
         return await call_next(request)
     return JSONResponse(
@@ -546,6 +547,17 @@ async def _limit_request_body(request, call_next):
     return await call_next(request)
 
 
+# Chemins du gateway Baileys interne : authentifiés par leur jeton dédié
+# (jamais le secret du proxy Cloudflare, dont la réutilisation est refusée
+# par la route elle-même). Exactement ces deux chemins, rien d'autre.
+BAILEYS_INTERNAL_PATHS = frozenset(
+    {
+        "/api/internal/whatsapp/turn",
+        "/api/internal/whatsapp/audio-turn",
+    }
+)
+
+
 def _is_proxy_exempt_path(path: str, method: str) -> bool:
     """Chemins publics qui ne passent pas par le secret du proxy.
 
@@ -557,6 +569,8 @@ def _is_proxy_exempt_path(path: str, method: str) -> bool:
     if method == "OPTIONS":
         return True
     if normalized in {"/health", "/health/ready", "/privacy"}:
+        return True
+    if normalized in BAILEYS_INTERNAL_PATHS:
         return True
     # Seuls les chemins réellement exposés par le routeur sont exemptés, via
     # une constante partagée avec les décorateurs de la route. L'ancien alias
