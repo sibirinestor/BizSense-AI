@@ -22,6 +22,7 @@ from app.ai.sale_extraction import (
     SaleExtractionInvalidResponse,
     SaleExtractionProvider,
     SaleExtractionUnavailable,
+    apply_payment_semantics,
     looks_like_sale_description,
 )
 from app.core.config import get_settings
@@ -1229,6 +1230,10 @@ async def _handle_new_sale_attempt(
 
     if not extraction.is_sale or not extraction.lines:
         return None
+
+    # La lecture du règlement est décidée côté backend, pas par le modèle :
+    # « vendu un sac à 30 000 en cash » est une vente soldée, pas un crédit.
+    extraction = apply_payment_semantics(text, extraction)
 
     result = start_sale_draft(
         db,
