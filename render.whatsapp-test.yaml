@@ -42,11 +42,28 @@ services:
       - key: WHATSAPP_PROVIDER
         value: simulated
       - key: FINANCIAL_ANALYSIS_PROVIDER
-        value: none
+        value: rodium
       - key: MESSAGE_UNDERSTANDING_PROVIDER
-        value: none
+        value: rodium
       - key: SALE_EXTRACTION_PROVIDER
-        value: simulated
+        value: rodium
+      - key: RODIUM_API_URL
+        value: https://api.rodiumai.io/v1
+      - key: RODIUM_MODEL
+        value: anthropic/claude-haiku-5-5
+      - key: RODIUM_FAST_MODEL
+        value: google/gemini-3.8-flash
+      - key: RODIUM_FALLBACK_MODELS
+        value: google/gemini-3.8-flash
+      - key: RODIUM_MAX_OUTPUT_TOKENS
+        value: "6000"
+      - key: RODIUM_TIMEOUT_SECONDS
+        value: "90"
+      - key: RODIUM_STT_MODEL
+        value: google/gemini-3.5-transcribe
+      - key: RODIUM_API_KEY
+        # Secret copié manuellement depuis le backend principal ; jamais commité.
+        sync: false
       - key: TRANSCRIPTION_PROVIDER
         value: none
       - key: EMAIL_PROVIDER
