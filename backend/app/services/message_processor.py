@@ -87,10 +87,12 @@ from app.services.assistant_insights import (
 from app.services.business_advisor import answer_business_intelligence
 from app.services.conversation_orchestrator import run_conversation_planner
 from app.services.transaction_extraction import (
+    AMOUNT_TOKEN_RE,
     get_transaction_extractor,
     has_negative_amount,
     looks_like_new_transaction,
 )
+from app.services.french_numbers import find_word_amounts
 from app.services.transaction_service import (
     TransactionServiceError,
     cancel_transaction,
@@ -744,8 +746,47 @@ _PAYMENT_OR_TYPE_WORDS_RE = re.compile(
 )
 
 
+def _strip_amounts(text: str) -> str:
+    """Retire les montants (chiffres et lettres) d'un texte, pour qu'une
+    correction explicite ne laisse pas deux valeurs contradictoires.\n
+    Sert uniquement lorsqu'un indice de correction est détecté : on conserve
+    le reste du contexte (type d'opération, produit, client) et on laisse le
+    nouveau montant apporté par la précision prendre la place de l'ancien.\n    """
+    result = AMOUNT_TOKEN_RE.sub(" ", text or "")
+    for word_amount in find_word_amounts(text):
+        if word_amount.text:
+            result = result.replace(word_amount.text, " ")
+    return re.sub(r"\s+", " ", result).strip()
+
+
+_CORRECTION_CUES = (
+    "non",
+    "voulais dire",
+    "je voulais",
+    "plutot",
+    "plutôt",
+    "en fait",
+    "corrige",
+    "rectifie",
+    "pas ",
+)
+
+
+def _has_amount(text: str) -> bool:
+    if AMOUNT_TOKEN_RE.search(text or ""):
+        return True
+    return bool(find_word_amounts(text))
+
+
 def _merge_clarification_answer(source_text: str, answer: str, payload: PendingConfirmationPayload) -> str:
-    """Merge a short answer into the original message without losing its context."""
+    """Merge a short answer into the original message without losing its context.
+
+    Une précision qui corrige explicitement un montant (« non, je voulais dire
+    trente-cinq mille ») remplace l'ancienne valeur au lieu de la conserver :
+    on retire les montants de la demande d'origine et on ajoute la précision.
+    Si la correction est incertaine (aucun indice explicite), on conserve le
+    comportement précédent, qui peut déclencher une demande de clarification
+    plutôt que de choisir arbitrairement.\n    """
     asks_customer = any(
         op.needs_clarification
         and op.clarification_question
@@ -761,6 +802,15 @@ def _merge_clarification_answer(source_text: str, answer: str, payload: PendingC
         and not _PAYMENT_OR_TYPE_WORDS_RE.search(clean.lower())
     ):
         return f"{source_text}. Précision: pour le client {clean}".strip()
+
+    lowered = clean.lower()
+    is_correction = any(cue in lowered for cue in _CORRECTION_CUES) and _has_amount(clean)
+    if is_correction:
+        stripped = _strip_amounts(source_text)
+        if stripped:
+            return f"{stripped}. Précision (remplace le montant): {clean}".strip()
+        return f"Précision (remplace le montant): {clean}".strip()
+
     return f"{source_text}. Précision: {clean}".strip()
 
 

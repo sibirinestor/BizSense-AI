@@ -307,7 +307,8 @@ export default function Landing() {
       </a>
 
       <div className="lp-topbar">
-        <div className="lp-wrap lp-topbar__inner">            <p className="lp-topbar__place">
+        <div className="lp-wrap lp-topbar__inner">
+          <p className="lp-topbar__place">
             <Icon name="store" size={13} />
             Lomé, Togo
           </p>
