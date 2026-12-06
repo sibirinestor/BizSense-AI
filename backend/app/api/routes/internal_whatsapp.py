@@ -327,7 +327,22 @@ async def receive_audio_turn(
     if mime_type == "video/webm":
         mime_type = "audio/webm"
     if not mime_type.startswith("audio/"):
-        raise HTTPException(status_code=415, detail="Audio file required")
+        # Repli par extension pour les clients qui envoient octet-stream.
+        filename = (audio.filename or "").lower()
+        ext_mime = next(
+            (mime for ext, mime in {
+                ".ogg": "audio/ogg",
+                ".opus": "audio/ogg",
+                ".webm": "audio/webm",
+                ".mp3": "audio/mpeg",
+                ".m4a": "audio/mp4",
+                ".wav": "audio/wav",
+            }.items() if filename.endswith(ext)),
+            None,
+        )
+        if ext_mime is None:
+            raise HTTPException(status_code=415, detail="Audio file required")
+        mime_type = ext_mime
 
     max_bytes = int(getattr(settings, "transcription_max_bytes", 10 * 1024 * 1024) or 10 * 1024 * 1024)
     chunks: list[bytes] = []

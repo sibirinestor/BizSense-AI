@@ -408,6 +408,20 @@ def test_internal_whatsapp_audio_turn_passes_audio_to_processor(
     assert webm_response.status_code == 200, webm_response.text
     assert calls["payload"].media_mime_type == "audio/webm"
 
+    # Un client en octet-stream est rattrapé par l'extension du fichier.
+    calls.clear()
+    octet_response = raw_client.post(
+        "/api/internal/whatsapp/audio-turn",
+        data={
+            "from_number": "22890000001",
+            "external_message_id": "BAE5-audio-octet-001",
+        },
+        files={"audio": ("note.ogg", b"fake-ogg-bytes", "application/octet-stream")},
+        headers=_audio_headers(),
+    )
+    assert octet_response.status_code == 200, octet_response.text
+    assert calls["payload"].media_mime_type == "audio/ogg"
+
 
 def test_internal_whatsapp_audio_turn_simulated_transcription_preview(
     client, auth_context, db_session, monkeypatch
