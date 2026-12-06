@@ -322,6 +322,10 @@ async def receive_audio_turn(
         raise HTTPException(status_code=422, detail="Invalid WhatsApp turn")
 
     mime_type = (audio.content_type or "audio/ogg").split(";", 1)[0].strip().lower()
+    # Les enregistreurs webm arrivent souvent en video/webm même sans piste
+    # vidéo ; le contenu reste du audio/opus pour le fournisseur STT.
+    if mime_type == "video/webm":
+        mime_type = "audio/webm"
     if not mime_type.startswith("audio/"):
         raise HTTPException(status_code=415, detail="Audio file required")
 

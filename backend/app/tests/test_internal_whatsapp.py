@@ -394,6 +394,20 @@ def test_internal_whatsapp_audio_turn_passes_audio_to_processor(
     assert payload.media_size_bytes == len(b"fake-ogg-bytes")
     assert payload.media_duration_seconds == 3.0
 
+    # Un webm d'enregistreur (video/webm) est normalisé en audio/webm.
+    calls.clear()
+    webm_response = raw_client.post(
+        "/api/internal/whatsapp/audio-turn",
+        data={
+            "from_number": "22890000001",
+            "external_message_id": "BAE5-audio-webm-001",
+        },
+        files={"audio": ("note.webm", b"fake-webm-bytes", "video/webm")},
+        headers=_audio_headers(),
+    )
+    assert webm_response.status_code == 200, webm_response.text
+    assert calls["payload"].media_mime_type == "audio/webm"
+
 
 def test_internal_whatsapp_audio_turn_simulated_transcription_preview(
     client, auth_context, db_session, monkeypatch
