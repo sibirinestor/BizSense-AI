@@ -111,6 +111,64 @@ function AssistantBubble({ text, meta = null, className = 'voice-turn__assistant
   )
 }
 
+/**
+ * Lecteur d'un tour vocal.
+ *
+ * Chrome ne renseigne pas la durée d'un WebM produit par `MediaRecorder` : le
+ * lecteur affiche « 0:00 » alors que l'audio contient bien la voix. On force le
+ * calcul de la durée en cherchant au-delà de la fin, puis on affiche la durée
+ * réellement mesurée à côté du lecteur.
+ */
+function VoiceAudio({ src, durationMs }) {
+  const audioRef = useRef(null)
+  const [measuredMs, setMeasuredMs] = useState(
+    Number.isFinite(durationMs) && durationMs > 0 ? durationMs : null,
+  )
+
+  const syncDuration = useCallback(() => {
+    const el = audioRef.current
+    if (!el) return
+    const seconds = el.duration
+    if (Number.isFinite(seconds) && seconds > 0) {
+      setMeasuredMs(seconds * 1000)
+      // Le saut utilisé pour forcer la durée laisse la tête de lecture à la fin.
+      if (el.currentTime > seconds) {
+        try {
+          el.currentTime = 0
+        } catch {
+          /* ignoré */
+        }
+      }
+      return
+    }
+    // Durée inconnue (WebM sans métadonnée) : ce saut force le navigateur à la
+    // calculer, puis `durationchange` rappelle cette fonction.
+    try {
+      el.currentTime = 1e101
+    } catch {
+      /* certains navigateurs refusent la valeur */
+    }
+  }, [])
+
+  return (
+    <div className="voice-turn__audio">
+      <audio
+        ref={audioRef}
+        controls
+        preload="metadata"
+        src={src}
+        onLoadedMetadata={syncDuration}
+        onDurationChange={syncDuration}
+        onTimeUpdate={syncDuration}
+        aria-label="Réécouter votre enregistrement"
+      />
+      {measuredMs ? (
+        <span className="voice-turn__duration">Durée · {formatClock(measuredMs)}</span>
+      ) : null}
+    </div>
+  )
+}
+
 function HistoryList({ items, onOpen }) {
   if (!items?.length) {
     return <p className="voice-history-card__empty">Aucune conversation enregistrée.</p>
@@ -409,6 +467,7 @@ export default function VoiceAssistant() {
             duplicate: Boolean(data.duplicate || data.idempotent_replay),
             at: new Date().toISOString(),
             audioUrl,
+            durationMs,
           }
           setTurns((prev) => [...prev, turnRecord])
           if (data.pending_confirmation_id) {
@@ -425,14 +484,19 @@ export default function VoiceAssistant() {
         setBusy(false)
         // La voix lit exactement le texte affiché. Une question de précision
         // rouvre l'écoute une fois la lecture terminée ; une confirmation non.
+        // Si la lecture est coupée, l'écoute doit s'ouvrir tout de suite.
+        let spoken = false
         if (spokenText) {
-          speak(spokenText, {
+          spoken = speak(spokenText, {
             onDone: () => {
               if (turnRecord && shouldResumeListening(turnRecord)) {
                 setAutoListenPending(true)
               }
             },
           })
+        }
+        if (!spoken && turnRecord && shouldResumeListening(turnRecord)) {
+          setAutoListenPending(true)
         }
         if (pendingIdToLoad) {
           await loadPending(pendingIdToLoad)
@@ -688,14 +752,7 @@ export default function VoiceAssistant() {
                         </p>
                       )}
                       {turn.audioUrl ? (
-                        <div className="voice-turn__audio">
-                          <audio
-                            controls
-                            preload="none"
-                            src={turn.audioUrl}
-                            aria-label="Réécouter votre enregistrement"
-                          />
-                        </div>
+                        <VoiceAudio src={turn.audioUrl} durationMs={turn.durationMs} />
                       ) : null}
                       {assistantMessages.length ? (
                         assistantMessages.map((message) => (

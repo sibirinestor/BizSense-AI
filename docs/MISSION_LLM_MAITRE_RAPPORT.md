@@ -322,3 +322,50 @@ variables existantes :
   `anthropic/claude-haiku-5-5` auprès de RodiumAI avant activation.
 - Surveiller les quotas `conversation_plan` et `conversation_compose` via
   l'administration IA existante.
+
+---
+
+## 13. Corrections issues des retours mentor (2026-12-06)
+
+Trois défauts signalés après le test du site déployé.
+
+### 13.1 Enregistrement vocal : « 0 minute » et capture vide
+
+- Le chronomètre d'enregistrement ne tournait que si un `AudioContext`
+  existait. Sur les navigateurs où il échoue, l'interface restait bloquée sur
+  `0:00` alors que la capture continuait. Le chronomètre est désormais
+  indépendant de l'analyseur.
+- Le lecteur `<audio>` affichait `0:00` parce qu'un WebM produit par
+  `MediaRecorder` ne porte pas de durée dans ses métadonnées. Un composant
+  `VoiceAudio` force le calcul de la durée et affiche la durée réellement
+  mesurée à côté du lecteur.
+- `recorder.requestData()` est appelé avant l'arrêt pour livrer le dernier
+  morceau audio : certains navigateurs ne le fournissaient qu'à ce moment.
+- Le seuil de détection de parole passe de `0,015` à `0,008` et la parole
+  minimale de `250 ms` à `180 ms` : une voix calme n'est plus prise pour du
+  silence. Un arrêt volontaire est toujours envoyé, même sous le seuil.
+
+### 13.2 Compréhension : la vente s'ouvre avec le bon montant et la bonne date
+
+- Un aperçu de vente expose des **lignes** (`quantity`, `unit_price`,
+  `line_total_hint`) et une date au niveau de l'aperçu (`sale_date`), pas une
+  opération avec `amount` et `occurred_at`. Le formulaire lisait la forme
+  « transaction » : le champ Montant restait vide et la date était remplacée
+  par celle du jour.
+- Les conversions sont centralisées dans `src/lib/draftMapping.js` et
+  couvertes par `draftMapping.test.js`.
+- Le formulaire de vente envoie une correction de **ligne** (`lines`) et non
+  une opération financière ; la date d'un aperçu de vente n'est plus modifiable
+  dans ce formulaire, pour ne pas laisser croire qu'elle sera appliquée.
+- `GET /api/assistant/text/turn` expose désormais `sale_date`,
+  `payment_method` et `customer_name` au niveau de l'extraction.
+
+### 13.3 Déploiement
+
+Le backend Render observé pointait encore sur `c6abbc1`, antérieur au
+planificateur conversationnel. Les corrections ci-dessus et le planificateur
+ne seront visibles qu'après redéploiement du backend et du frontend sur la
+tête de `dev`. La compréhension orale dépend en outre de
+`TRANSCRIPTION_PROVIDER` (`rodium` ou `openai`) et de sa clé : sans
+transcription configurée, le message reste « non compris » quel que soit le
+planificateur.

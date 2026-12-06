@@ -9,6 +9,15 @@ import {
   formatNumber,
 } from '../lib/format.js'
 import { MOBILE_MONEY_SHORT } from '../lib/mobileMoney.js'
+import {
+  draftAmount,
+  draftCustomer,
+  draftDate,
+  draftDescription,
+  draftPaymentMethod,
+  draftQuantity,
+  isSaleDraft,
+} from '../lib/draftMapping.js'
 
 const UIContext = createContext(null)
 
@@ -112,7 +121,7 @@ export function useUI() {
 /* ------------------------------------------------------------------ */
 
 function AddTransactionModal({ open, initialType, initialDraft, initialPendingId, onClose }) {
-  const { dispatch, notify, isLive, createTransaction, createCreditSale } = useStore()
+  const { dispatch, notify, isLive, createTransaction, createCreditSale, refresh } = useStore()
   const [type, setType] = useState(initialType)
   const [amount, setAmount] = useState('')
   const [description, setDescription] = useState('')
@@ -136,22 +145,29 @@ function AddTransactionModal({ open, initialType, initialDraft, initialPendingId
     setLastDraft(initialDraft)
     setDraftPendingId(initialPendingId || initialDraft.pending_confirmation_id || null)
     const op = Array.isArray(initialDraft.operations) ? initialDraft.operations[0] : null
-    if (op) {
+    if (isSaleDraft(initialDraft)) {
+      setType('sale')
+    } else if (op) {
       if (op.transaction_type === 'expense') setType('expense')
       else if (op.transaction_type === 'internal_transfer') setType('transfer')
       else if (op.transaction_type === 'personal_withdrawal') setType('withdrawal')
       else if (op.transaction_type === 'owner_contribution') setType('contribution')
       else if (op.transaction_type === 'credit_sale') setType('credit')
       else setType('sale')
-      if (op.amount) setAmount(String(op.amount))
-      if (op.description) setDescription(String(op.description).slice(0, 60))
-      if (op.category) setCategory(String(op.category))
-      if (op.customer_name) setCustomer(String(op.customer_name))
-      if (op.payment_method === 'cash' || op.payment_method === 'mobile_money') setMethod(op.payment_method === 'cash' ? 'cash' : 'momo')
-      if (op.occurred_at) setDate(String(op.occurred_at).slice(0, 10))
-      if (op.source_account && op.destination_account) {
-        setTransferDirection(op.source_account === 'cash' ? 'cash_to_momo' : 'momo_to_cash')
-      }
+    }
+    const nextAmount = draftAmount(initialDraft)
+    setAmount(nextAmount > 0 ? String(nextAmount) : '')
+    const nextDescription = draftDescription(initialDraft)
+    if (nextDescription) setDescription(nextDescription)
+    if (op?.category) setCategory(String(op.category))
+    const nextCustomer = draftCustomer(initialDraft)
+    if (nextCustomer) setCustomer(nextCustomer)
+    const nextMethod = draftPaymentMethod(initialDraft)
+    if (nextMethod) setMethod(nextMethod)
+    const nextDate = draftDate(initialDraft)
+    if (nextDate) setDate(nextDate)
+    if (op?.source_account && op?.destination_account) {
+      setTransferDirection(op.source_account === 'cash' ? 'cash_to_momo' : 'momo_to_cash')
     }
   }
   if (!open && lastDraft) {
@@ -161,15 +177,26 @@ function AddTransactionModal({ open, initialType, initialDraft, initialPendingId
 
   useEffect(() => {
     if (!open) return
+    setError('')
+    setSubmitting(false)
+    if (initialDraft) {
+      // Le brouillon vient de fournir montant, date et moyen de paiement :
+      // les réinitialiser ici écrasait la date et vidait le montant.
+      setDraftPendingId(
+        (prev) => prev || initialPendingId || initialDraft.pending_confirmation_id || null,
+      )
+      return
+    }
     setDate(isLive ? todayISO() : DEMO_DAY)
     setDueDate(isLive ? daysFromNow(5) : '2026-11-20')
     setMethod('cash')
-    setError('')
-    setSubmitting(false)
-    setDraftPendingId((prev) => prev || initialPendingId || null)
-  }, [open, isLive, initialPendingId])
+    setDraftPendingId(initialPendingId || null)
+  }, [open, isLive, initialPendingId, initialDraft])
 
   const value = Number(amount) || 0
+  // Un brouillon de vente se met à jour puis se confirme : le bouton ne doit pas
+  // promettre un enregistrement immédiat.
+  const saleDraftMode = Boolean(draftPendingId && isSaleDraft(initialDraft))
   const categories = type === 'expense' ? EXPENSE_CATEGORIES : SALE_CATEGORIES
   const methods = isLive
     ? METHOD_OPTIONS.filter((option) => option.value === 'cash' || option.value === 'momo')
@@ -214,6 +241,53 @@ function AddTransactionModal({ open, initialType, initialDraft, initialPendingId
       }
       if (type === 'credit' && !customer.trim()) {
         setError('Indiquez le nom du client pour suivre ce crédit.')
+        return
+      }
+      if (isSaleDraft(initialDraft)) {
+        // Un aperçu de vente se corrige par ses lignes, pas par une opération
+        // financière : le montant saisi est le total de la ligne.
+        const quantity = draftQuantity(initialDraft)
+        setSubmitting(true)
+        setError('')
+        try {
+          await assistantApi.patchPending(draftPendingId, {
+            operations: [
+              {
+                operation_index: 1,
+                payment_method: method === 'cash' ? 'cash' : 'mobile_money',
+                customer_name: customer.trim() || null,
+                lines: [
+                  {
+                    line_index: 1,
+                    description: description.trim(),
+                    quantity,
+                    line_total_hint: value,
+                  },
+                ],
+              },
+            ],
+          })
+          // Le formulaire est l'étape de vérification : la confirmation suit
+          // immédiatement, sans laisser la vente à moitié enregistrée.
+          const decision = await assistantApi.confirmPending(draftPendingId)
+          if (decision?.ok) {
+            await refresh?.()
+            notify(
+              'Vente enregistrée',
+              decision.message || `${formatFCFA(value)} ajoutés à votre solde.`,
+            )
+            reset()
+            onClose()
+          } else {
+            const message = decision?.message || 'La vente n’a pas pu être enregistrée.'
+            setError(message)
+            notify('Vente à vérifier', message)
+          }
+        } catch (err) {
+          setError(err?.message || 'L’aperçu de vente n’a pas pu être mis à jour.')
+        } finally {
+          setSubmitting(false)
+        }
         return
       }
       const transferDescription =
@@ -390,7 +464,9 @@ function AddTransactionModal({ open, initialType, initialDraft, initialPendingId
     onClose()
   }
 
-  const helper = isLive
+  const helper = saleDraftMode
+    ? `La vente sera enregistrée pour ${formatFCFA(value)}. Vérifiez le moyen de paiement avant de confirmer.`
+    : isLive
     ? type === 'transfer'
       ? `${formatFCFA(value)} seront retirés de ${sourceLabel} et ajoutés à ${destinationLabel}. Le total de votre trésorerie ne change pas.`
       : type === 'credit'
@@ -416,15 +492,17 @@ function AddTransactionModal({ open, initialType, initialDraft, initialPendingId
         onClose()
       }}
       title={
-        type === 'expense'
-          ? 'Une dépense, notée net.'
-          : type === 'credit'
-            ? 'Un crédit, suivi de près.'
-            : type === 'transfer'
-              ? 'Un transfert, sans perte.'
-              : type === 'withdrawal'
-                ? 'Un retrait personnel, distinct des dépenses.'
-                : 'Une vente, enregistrée.'
+        isSaleDraft(initialDraft)
+          ? 'Une vente, à confirmer.'
+          : type === 'expense'
+            ? 'Une dépense, notée net.'
+            : type === 'credit'
+              ? 'Un crédit, suivi de près.'
+              : type === 'transfer'
+                ? 'Un transfert, sans perte.'
+                : type === 'withdrawal'
+                  ? 'Un retrait personnel, distinct des dépenses.'
+                  : 'Une vente, enregistrée.'
       }
       subtitle="Quelques détails maintenant. Une vision plus claire ensuite."
       footer={
@@ -437,27 +515,33 @@ function AddTransactionModal({ open, initialType, initialDraft, initialPendingId
           >
             {submitting
               ? 'Enregistrement…'
-              : type === 'expense'
-                ? 'Enregistrer la dépense'
-                : type === 'credit'
-                  ? 'Enregistrer le crédit'
-                  : type === 'transfer'
-                    ? 'Enregistrer le transfert'
-                    : type === 'withdrawal'
-                      ? 'Enregistrer le retrait'
-                      : 'Enregistrer la vente'}
+              : saleDraftMode
+                ? 'Enregistrer la vente'
+                : type === 'expense'
+                  ? 'Enregistrer la dépense'
+                  : type === 'credit'
+                    ? 'Enregistrer le crédit'
+                    : type === 'transfer'
+                      ? 'Enregistrer le transfert'
+                      : type === 'withdrawal'
+                        ? 'Enregistrer le retrait'
+                        : 'Enregistrer la vente'}
             {!submitting && value > 0 ? ` · ${formatFCFA(value)}` : ''}
           </button>
           <p className="modal__hint">
-            {isLive
-              ? 'L’opération est enregistrée dans votre registre et reste modifiable.'
-              : 'L’opération apparaît immédiatement dans votre registre.'}
+            {saleDraftMode
+              ? 'La vente est enregistrée dans votre registre dès cette confirmation.'
+              : isLive
+                ? 'L’opération est enregistrée dans votre registre et reste modifiable.'
+                : 'L’opération apparaît immédiatement dans votre registre.'}
           </p>
         </>
       }
     >
       <form id="form-transaction" className="form-stack" onSubmit={submit}>
-        <Segmented options={TYPE_OPTIONS} value={type} onChange={changeType} ariaLabel="Type d’opération" />
+        {isSaleDraft(initialDraft) ? null : (
+          <Segmented options={TYPE_OPTIONS} value={type} onChange={changeType} ariaLabel="Type d’opération" />
+        )}
 
         <div className="amount-hero">
           <div style={{ flex: 1 }}>
@@ -563,16 +647,23 @@ function AddTransactionModal({ open, initialType, initialDraft, initialPendingId
           </div>
         )}
 
-        <div className="field">
-          <label htmlFor="tx-date">Date</label>
-          <input
-            id="tx-date"
-            className="input"
-            type="date"
-            value={date}
-            onChange={(e) => setDate(e.target.value)}
-          />
-        </div>
+        {saleDraftMode ? (
+          <p className="field-hint">
+            Date de la vente : {formatDateLong(`${date}T12:00:00`)}. La date d’un
+            aperçu de vente ne se modifie pas ici.
+          </p>
+        ) : (
+          <div className="field">
+            <label htmlFor="tx-date">Date</label>
+            <input
+              id="tx-date"
+              className="input"
+              type="date"
+              value={date}
+              onChange={(e) => setDate(e.target.value)}
+            />
+          </div>
+        )}
 
         {error && (
           <p role="alert" style={{ fontSize: 12, color: 'var(--danger-ink)', fontWeight: 600 }}>

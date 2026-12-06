@@ -262,12 +262,17 @@ export function shouldResumeListening(turn) {
 }
 
 export const VAD_DEFAULTS = {
-  /** Amplitude RMS minimale considérée comme de la parole. */
-  threshold: 0.015,
+  /** Amplitude RMS minimale considérée comme de la parole.
+   *
+   * Un seuil trop haut (0,015) laissait passer une voix calme ou un micro
+   * éloigné pour du silence : l'écoute automatique se refermait sans rien
+   * envoyer et l'utilisateur croyait que « rien n'avait été enregistré ».
+   * 0,008 reste au-dessus du bruit de fond d'une pièce calme. */
+  threshold: 0.008,
   /** Silence continu qui clôt le tour, une fois la parole détectée. */
   silenceMs: 1200,
   /** Parole cumulée nécessaire pour considérer que l'utilisateur a parlé. */
-  minSpeechMs: 250,
+  minSpeechMs: 180,
   maxMs: MAX_TURN_MS,
   /** Délai sans aucune parole avant de refermer une écoute automatique (0 = désactivé). */
   noSpeechMs: 0,

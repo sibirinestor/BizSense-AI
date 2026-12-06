@@ -45,10 +45,19 @@ def _build_extraction(
     except (TypeError, ValueError):
         payload = {}
     kind = pending.kind
+    sale_date = None
+    payment_method = None
+    customer_name = None
     if kind == "sale_preview":
         target_form = "sale_review"
         operations = payload.get("lines") or []
         intent = "record_sale"
+        # La date et le moyen de paiement vivent au niveau de l'aperçu de vente,
+        # pas dans chaque ligne. Les exposer évite que le formulaire les
+        # remplace par la date du jour ou par « espèces ».
+        sale_date = payload.get("sale_date")
+        payment_method = payload.get("payment_method")
+        customer_name = payload.get("customer_name")
     else:
         target_form = "transaction_modal"
         operations = payload.get("operations") or []
@@ -66,6 +75,9 @@ def _build_extraction(
         "intent": intent,
         "operations": operations,
         "target_form": target_form,
+        "sale_date": sale_date,
+        "payment_method": payment_method,
+        "customer_name": customer_name,
         "missing_fields": missing_fields,
         "ambiguities": [],
         "contradictions": [],
