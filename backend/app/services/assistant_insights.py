@@ -136,18 +136,29 @@ def _period_totals(
 def _answer_day_summary(db: Session, *, business_id: str, today: date) -> str:
     totals = _period_totals(db, business_id=business_id, start=today, end=today)
     top = _top_expense_categories(db, business_id=business_id, start=today, end=today)
+    inflow = totals["inflow"]
+    outflow = totals["outflow"]
+    net = inflow - outflow
     lines = [
         f"Bilan de la journée du {today.isoformat()} :",
-        f"• Ventes : {format_fcfa(totals['sales'])}",
-        f"• Encaissements réels : {format_fcfa(totals['collected'])}",
-        f"• Dépenses et achats : {format_fcfa(totals['expenses'] + totals['stock'])}",
-        f"• Mouvement net de trésorerie : {format_fcfa(totals['inflow'] - totals['outflow'])}",
+        f"• Chiffre d'affaires (ventes) : {format_fcfa(totals['sales'])}",
+        f"• Encaissements réels (ventes payées + remboursements) : {format_fcfa(totals['collected'])}",
+        f"• Dépenses et achats confirmés : {format_fcfa(totals['expenses'] + totals['stock'])}",
+        f"• Mouvement net de trésorerie : {format_fcfa(net)}",
     ]
     if totals["credit_sales"]:
         lines.append(
             f"• Ventes à crédit : {format_fcfa(totals['credit_sales'])} "
             "— non encore encaissées."
         )
+    if totals["withdrawals"]:
+        lines.append(f"• Retraits personnels : {format_fcfa(totals['withdrawals'])}")
+    # Explication de la formule pour éviter toute lecture contradictoire.
+    lines.append(
+        "Formule trésorerie : entrées confirmées "
+        f"({format_fcfa(inflow)}) - sorties confirmées ({format_fcfa(outflow)}) = {format_fcfa(net)}. "
+        "Les transferts internes ne comptent ni en entrée ni en sortie."
+    )
     if top:
         lines.append(
             "• Principaux postes de sortie : "

@@ -46,11 +46,19 @@ def _build_engine():
     )
     if is_sqlite:
         # SQLite ignores foreign keys unless explicitly enabled per connection.
+        # WAL + busy_timeout : les écrivains concurrents (threads du test OTP,
+        # clients locaux) attendent jusqu'à 30 s au lieu d'échouer en
+        # « database is locked » sous charge ; les lecteurs ne bloquent plus
+        # l'écrivain unique. PostgreSQL n'est pas concerné (branche sqlite).
         @event.listens_for(engine, "connect")
-        def _enable_sqlite_foreign_keys(dbapi_connection, _connection_record) -> None:
+        def _configure_sqlite_connection(dbapi_connection, _connection_record) -> None:
             cursor = dbapi_connection.cursor()
-            cursor.execute("PRAGMA foreign_keys=ON")
-            cursor.close()
+            try:
+                cursor.execute("PRAGMA foreign_keys=ON")
+                cursor.execute("PRAGMA journal_mode=WAL")
+                cursor.execute("PRAGMA busy_timeout=30000")
+            finally:
+                cursor.close()
 
     return engine
 
