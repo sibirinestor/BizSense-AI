@@ -34,76 +34,86 @@ export async function startBaileys(config: GatewayConfig, hooks: BaileysHooks = 
     try { await mkdir(dirname(statusFile), { recursive: true }); await writeFile(statusFile, line, { encoding: 'utf8', mode: 0o600, flag: 'a' }); } catch {}
   };
 
+  const scheduleReconnect = () => {
+    if (stopping) return;
+    if (reconnectTimer) clearTimeout(reconnectTimer);
+    reconnectTimer = setTimeout(() => void connect(), reconnectDelay);
+    reconnectDelay = Math.min(reconnectDelay * 2, 30_000);
+  };
+
   const connect = async () => {
     if (stopping) return;
-    socket = makeWASocket({ auth: state, logger, printQRInTerminal: false, markOnlineOnConnect: false });
-    const active = socket;
-    active.ev.on('creds.update', saveCreds);
-    active.ev.on('messages.upsert', ({ messages, type }) => {
-      if (type !== 'notify') return;
-      for (const message of messages) void handleIncoming(active, config, message);
-    });
-    active.ev.on('connection.update', async ({ connection, lastDisconnect, qr, isNewLogin }) => {
-      const closeStatus = (lastDisconnect?.error as { output?: { statusCode?: number } } | undefined)?.output?.statusCode ?? '-';
-      await writeStatus(`EVENT ${new Date().toISOString()} connection=${connection ?? '-'} qr=${qr ? 'yes' : 'no'} newLogin=${isNewLogin ?? '-'} closeStatus=${closeStatus}\n`);
-      if (qr) {
-        if (config.qrDisplayEnabled && process.stdout.isTTY) qrcode.generate(qr, { small: true });
-        else console.error('WhatsApp login requires QR, but QR display is disabled.');
-        if (debugFiles) {
-          try {
-            qrcode.generate(qr, { small: true }, async (output: string) => {
-              try { await writeFile('/tmp/opencode/bizsense-wa/qr.txt', output, { encoding: 'utf8', mode: 0o600 }); } catch {}
-              try { await writeFile('/tmp/opencode/bizsense-wa/qr-payload.txt', qr, { encoding: 'utf8', mode: 0o600 }); } catch {}
-            });
-          } catch {}
-          await writeStatus(`QR_READY ${new Date().toISOString()}\n`);
-        }
-      }
-      // Pairing code alternative (no QR scan needed): type an 8-digit code in WhatsApp.
-      if (qr && config.pairingPhone && !pairingRequested && socket) {
-        pairingRequested = true;
-        void (async () => {
-          try {
-            const code = await socket!.requestPairingCode(config.pairingPhone!);
-            console.info(`PAIRING_CODE ${code}`);
-            if (debugFiles) {
-              await writeFile('/tmp/opencode/bizsense-wa/pairing-code.txt', `${code}\n`, { encoding: 'utf8', mode: 0o600 });
-              await writeStatus(`PAIRING_CODE ${new Date().toISOString()} code=${code}\n`);
-            }
-          } catch (err) {
-            pairingRequested = false;
-            console.error(`PAIRING_ERROR ${String(err)}`);
-            if (debugFiles) await writeStatus(`PAIRING_ERROR ${new Date().toISOString()} ${String(err)}\n`);
+    try {
+      socket = makeWASocket({ auth: state, logger, printQRInTerminal: false, markOnlineOnConnect: false });
+      const active = socket;
+      active.ev.on('creds.update', saveCreds);
+      active.ev.on('messages.upsert', ({ messages, type }) => {
+        if (type !== 'notify') return;
+        for (const message of messages) void handleIncoming(active, config, message);
+      });
+      active.ev.on('connection.update', async ({ connection, lastDisconnect, qr, isNewLogin }) => {
+        const closeStatus = (lastDisconnect?.error as { output?: { statusCode?: number } } | undefined)?.output?.statusCode ?? '-';
+        await writeStatus(`EVENT ${new Date().toISOString()} connection=${connection ?? '-'} qr=${qr ? 'yes' : 'no'} newLogin=${isNewLogin ?? '-'} closeStatus=${closeStatus}\n`);
+        if (qr) {
+          if (config.qrDisplayEnabled && process.stdout.isTTY) qrcode.generate(qr, { small: true });
+          else if (!config.pairingPhone) console.error('WhatsApp login requires QR, but QR display is disabled.');
+          if (debugFiles) {
+            try {
+              qrcode.generate(qr, { small: true }, async (output: string) => {
+                try { await writeFile('/tmp/opencode/bizsense-wa/qr.txt', output, { encoding: 'utf8', mode: 0o600 }); } catch {}
+                try { await writeFile('/tmp/opencode/bizsense-wa/qr-payload.txt', qr, { encoding: 'utf8', mode: 0o600 }); } catch {}
+              });
+            } catch {}
+            await writeStatus(`QR_READY ${new Date().toISOString()}\n`);
           }
-        })();
-      }
-      if (connection === 'open') {
-        pairingRequested = false;
-        reconnectDelay = 1_000;
-        hooks.onLinkedChange?.(true);
-        console.info(`CONNECTED me=${socket?.user?.id ?? ''}`);
-        await writeStatus(`CONNECTED ${new Date().toISOString()} me=${socket?.user?.id ?? ''}\n`);
-      }
-      if (connection === 'close') {
-        hooks.onLinkedChange?.(false);
-      }
-      if (connection === 'close' && !stopping) {
-        const status = (lastDisconnect?.error as { output?: { statusCode?: number } } | undefined)?.output?.statusCode;
-        if (status === DisconnectReason.loggedOut) {
-          console.error('WhatsApp session logged out; reconnect manually after session review.');
-          return;
         }
-        if (reconnectTimer) clearTimeout(reconnectTimer);
-        reconnectTimer = setTimeout(() => void connect(), reconnectDelay);
-        reconnectDelay = Math.min(reconnectDelay * 2, 30_000);
-      }
-    });
+        // Pairing code alternative (no QR scan needed): type an 8-digit code in WhatsApp.
+        if (qr && config.pairingPhone && !pairingRequested) {
+          pairingRequested = true;
+          void (async () => {
+            try {
+              const code = await active.requestPairingCode(config.pairingPhone!);
+              console.info(`PAIRING_CODE ${code}`);
+              if (debugFiles) {
+                await writeFile('/tmp/opencode/bizsense-wa/pairing-code.txt', `${code}\n`, { encoding: 'utf8', mode: 0o600 });
+                await writeStatus(`PAIRING_CODE ${new Date().toISOString()} code=${code}\n`);
+              }
+            } catch (err) {
+              pairingRequested = false;
+              console.error(`PAIRING_ERROR ${String(err)}`);
+              if (debugFiles) await writeStatus(`PAIRING_ERROR ${new Date().toISOString()} ${String(err)}\n`);
+            }
+          })();
+        }
+        if (connection === 'open') {
+          pairingRequested = false;
+          reconnectDelay = 1_000;
+          hooks.onLinkedChange?.(true);
+          console.info(`CONNECTED me=${active.user?.id ?? ''}`);
+          await writeStatus(`CONNECTED ${new Date().toISOString()} me=${active.user?.id ?? ''}\n`);
+        }
+        if (connection === 'close') {
+          pairingRequested = false;
+          hooks.onLinkedChange?.(false);
+          if (stopping) return;
+          const status = (lastDisconnect?.error as { output?: { statusCode?: number } } | undefined)?.output?.statusCode;
+          if (status === DisconnectReason.loggedOut) {
+            console.error('WhatsApp session logged out; reconnect manually after session review.');
+            return;
+          }
+          scheduleReconnect();
+        }
+      });
+    } catch (err) {
+      console.error('WhatsApp connection attempt failed', err instanceof Error ? err.name : 'unknown');
+      scheduleReconnect();
+    }
   };
 
   await connect();
   return async () => {
     stopping = true;
     if (reconnectTimer) clearTimeout(reconnectTimer);
-    socket?.end(undefined);
+    try { socket?.end(undefined); } catch {}
   };
 }

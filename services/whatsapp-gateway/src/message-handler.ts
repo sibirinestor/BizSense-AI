@@ -26,16 +26,20 @@ export async function handleIncoming(socket: WASocket, config: GatewayConfig, me
     return;
   }
   try {
-    const replies = await sendTurn(config, {
+    const turn = await sendTurn(config, {
       from_number: inbound.sender,
       external_message_id: inbound.id,
       text: inbound.text,
     });
-    if (!replies || replies.length === 0) {
+    // Doublon déjà traité côté backend : ne pas renvoyer de message ni d'erreur.
+    if (turn.duplicate) return;
+    const replies = turn.messages;
+    if (replies.length === 0) {
       await sendBaileysReply(socket, `${inbound.sender}@s.whatsapp.net`, {
         body: "Je n'ai pas pu traiter ce message. Réessaie dans un instant.",
         kind: 'text',
       });
+      return;
     }
     for (const reply of replies) await sendBaileysReply(socket, `${inbound.sender}@s.whatsapp.net`, reply);
   } catch (error) {

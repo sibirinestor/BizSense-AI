@@ -24,3 +24,14 @@ test('refuses invalid token, allowlist, and remote plaintext API URL', () => {
   assert.throws(() => loadConfig({ ...valid, WHATSAPP_ALLOWED_NUMBERS: '' }));
   assert.throws(() => loadConfig({ ...valid, FASTAPI_INTERNAL_URL: 'http://api.example.test' }));
 });
+
+test('allow-all bypasses the allowlist and validates pairing phone', () => {
+  const config = loadConfig({ ...valid, WHATSAPP_ALLOWED_NUMBERS: '', WHATSAPP_ALLOW_ALL_NUMBERS: 'true' });
+  assert.equal(config.allowAllNumbers, true);
+  assert.equal(config.allowedNumbers.size, 0);
+  assert.throws(
+    () => loadConfig({ ...valid, WHATSAPP_PAIRING_PHONE: 'not-a-number' }),
+    /E\.164/,
+  );
+  assert.equal(loadConfig({ ...valid, WHATSAPP_PAIRING_PHONE: '22873394050' }).pairingPhone, '22873394050');
+});

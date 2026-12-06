@@ -27,6 +27,10 @@ export function loadConfig(env = process.env): GatewayConfig {
     throw new Error('FASTAPI_INTERNAL_URL must use HTTPS outside localhost');
   }
   const allowAllNumbers = parseBoolean(env.WHATSAPP_ALLOW_ALL_NUMBERS);
+  const pairingPhone = env.WHATSAPP_PAIRING_PHONE?.trim() || undefined;
+  if (pairingPhone && !/^\+?[1-9][0-9]{7,14}$/.test(pairingPhone)) {
+    throw new Error('WHATSAPP_PAIRING_PHONE must be a valid E.164 number');
+  }
   if (!allowAllNumbers && (!allowed.length || allowed.some((number) => !/^\+?[1-9][0-9]{7,14}$/.test(number)))) {
     throw new Error('WHATSAPP_ALLOWED_NUMBERS must contain valid E.164 test numbers (or set WHATSAPP_ALLOW_ALL_NUMBERS=true)');
   }
@@ -37,8 +41,8 @@ export function loadConfig(env = process.env): GatewayConfig {
     sessionPath: resolve(env.WHATSAPP_SESSION_PATH || `${homedir()}/.local/share/bizsense-whatsapp/session`),
     enabled: parseBoolean(env.WHATSAPP_GATEWAY_ENABLED),
     qrDisplayEnabled: parseBoolean(env.WHATSAPP_QR_DISPLAY_ENABLED),
-    pairingPhone: env.WHATSAPP_PAIRING_PHONE?.trim() || undefined,
-    allowAllNumbers: parseBoolean(env.WHATSAPP_ALLOW_ALL_NUMBERS),
+    pairingPhone,
+    allowAllNumbers,
   };
 }
 

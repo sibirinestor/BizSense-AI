@@ -274,3 +274,55 @@ def test_internal_whatsapp_multiple_unknown_senders_onboard(raw_client, monkeypa
         )
         assert response.status_code == 200, f"phone={phone} got {response.status_code}: {response.text[:200]}"
         assert response.json().get("messages"), f"no messages for {phone}"
+
+
+def test_internal_whatsapp_sale_flow_confirms_before_writing(
+    client, auth_context, db_session, monkeypatch
+):
+    """Scénario cible : « J'ai vendu 25 000 FCFA » -> récap + confirmation -> vente."""
+    from sqlalchemy import select
+
+    from app.api.routes import internal_whatsapp
+    from app.core.config import get_settings
+    from app.models.finance import Transaction
+    from app.models.sales import Sale
+
+    # Le test de débit est couvert séparément ; ici on isole le flux métier.
+    monkeypatch.setattr(internal_whatsapp._ip_limiter, "consume", lambda *a, **k: False)
+    monkeypatch.setattr(internal_whatsapp._rate_limiter, "consume", lambda *a, **k: False)
+    settings = _configure_gateway(monkeypatch)
+    user = db_session.get(User, auth_context["user"]["id"])
+    business = db_session.get(Business, auth_context["business_id"])
+    monkeypatch.setattr(
+        settings,
+        "baileys_demo_mappings_json",
+        json.dumps({"22890000001": {"user_id": user.id, "business_id": business.id}}),
+    )
+    headers = {"X-BizSense-Internal-Token": "test-internal-token-long-enough-32"}
+
+    def send(text: str, message_id: str):
+        return client.post(
+            "/api/internal/whatsapp/turn",
+            json={"from_number": "22890000001", "external_message_id": message_id, "text": text},
+            headers=headers,
+        )
+
+    first = send("J'ai vendu 25 000 FCFA", "BAE5-sale-25000-001")
+    assert first.status_code == 200, first.text
+    # Le bot demande d'abord le mode d'encaissement avant de présenter le récap.
+    clarify = send("cash", "BAE5-sale-25000-002")
+    assert clarify.status_code == 200, clarify.text
+    bodies = [m.get("body", "") for m in clarify.json()["messages"]]
+    joined = "\n".join(bodies)
+    assert "25 000" in joined or "25000" in joined, joined
+    assert "confirm" in joined.lower(), joined
+    # Aucune écriture avant la confirmation explicite.
+    assert db_session.execute(select(Sale)).scalars().all() == []
+    assert db_session.execute(select(Transaction)).scalars().all() == []
+
+    second = send("1", "BAE5-sale-25000-003")
+    assert second.status_code == 200, second.text
+    # Vente générique sans produit : enregistrée comme opération financière.
+    transactions = db_session.execute(select(Transaction)).scalars().all()
+    assert len(transactions) == 1, (second.text, second.json())
+    assert int(transactions[0].amount) == 25_000
