@@ -614,6 +614,8 @@ Règles:
 - « 2 sacs à 18000 » : 18000 n'est pas assez précis ; mets unit_price=18000 et price_ambiguous=true, sans calculer de total.
 - « 2 sacs à 18000 chacun » : unit_price=18000, price_ambiguous=false.
 - « 2 sacs pour 36000 » ou « 36000 au total » : line_total=36000, unit_price=null, price_ambiguous=false.
+- Raccourcis des commerçants : « vdu » = vendu (is_sale=true) ; « momo », « flooz », « t-money » = payment_method mobile_money ; « 5k » = 5000, « 2.5k » = 2500.
+- Pattern court « vdu 3 sacs de riz 1500 cash » (quantité + produit + montant, sans « à ») : quantity=3, product_text="sacs de riz", unit_price=1500, price_ambiguous=true. Ne totalise jamais toi-même : l'aperçu confirmera.
 - "amount_paid": montant encaissé, seulement s'il est annoncé comme payé/versé/donné (« il a payé 5000 »), sinon null.
 - "paid_in_full": true si le commerçant dit comptant, tout payé, ou simplement « payé » (« payé en espèces ») sans montant partiel ni crédit ; sinon false.
 - "customer_name": nom du client seulement s'il est explicitement mentionné, sinon null.
