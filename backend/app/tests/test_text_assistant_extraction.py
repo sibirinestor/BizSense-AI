@@ -463,3 +463,39 @@ def test_patch_sale_line_total_hint_then_confirm(client, auth_context, db_sessio
     sale = db_session.query(Sale).one()
     # 2 × 2500 pour le pagne + 1 × 1000 pour le savon conservé.
     assert sale.total_amount == 6000
+
+
+def test_meaningless_transcript_does_not_pollute_pending(client, auth_context, db_session):
+    """« ... » n'est pas une réponse : l'aperçu doit rester intact.
+
+    C'est le symptôme observé en vocal : chaque tour ajoutait
+    « Précision: ... » à la description et relançait la même question.
+    """
+
+    import json
+
+    from app.models.conversation import Conversation
+    from app.services.conversation_service import set_conversation_state
+
+    pending = _tx_pending(
+        db_session,
+        business_id=auth_context["business_id"],
+        user_id=auth_context["user"]["id"],
+        payment_method=PaymentMethod.UNKNOWN,
+    )
+    conversation = db_session.get(Conversation, pending.conversation_id)
+    set_conversation_state(db_session, conversation, ConversationState.AWAITING_CLARIFICATION)
+    db_session.commit()
+    before = json.loads(pending.payload)["operations"][0]["description"]
+
+    response = client.post("/api/assistant/text/turn", json={"text": "..."})
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert body["pending_confirmation_id"] == pending.id
+    assert "entendu" in body["reply"].lower()
+
+    db_session.expire_all()
+    stored = db_session.get(PendingConfirmation, pending.id)
+    payload = json.loads(stored.payload)
+    assert "Précision" not in payload["operations"][0]["description"]
+    assert payload["operations"][0]["description"] == before

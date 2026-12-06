@@ -369,3 +369,24 @@ tête de `dev`. La compréhension orale dépend en outre de
 `TRANSCRIPTION_PROVIDER` (`rodium` ou `openai`) et de sa clé : sans
 transcription configurée, le message reste « non compris » quel que soit le
 planificateur.
+
+### 13.4 Boucle de clarification et transcription (2026-12-06)
+
+Un test réel a montré des tours vocaux transcrits « ... » suivis de la même
+question répétée, et un aperçu pollué par `Précision: ... Précision: ...`.
+
+- Le texte transcrit est désormais refusé s'il ne contient ni lettre ni
+  chiffre : la réponse est « Je n'ai pas pu comprendre… », aucun tour n'est
+  créé.
+- Une réponse inexploitable pendant une clarification ne modifie plus
+  l'aperçu : le bot redemande l'information (cash / mobile money, client,
+  montant, comptes) et conserve l'aperçu intact.
+- Le blob `MediaRecorder` est converti en WAV PCM mono 16 kHz avant l'envoi
+  (`src/lib/wav.js`). Le WAV est décodé de façon fiable par tous les
+  fournisseurs STT, possède une durée connue et élimine les ellipses dues au
+  conteneur WebM. En cas d'échec de conversion, le blob d'origine est conservé.
+- La synthèse vocale attend le chargement des voix, appelle `resume()`, est
+  débloquée par un premier geste utilisateur (`prime()`) et signale
+  honnêtement « Voix indisponible » quand l'appareil n'a aucune voix.
+- L'écoute automatique attend 350 ms après la fin de la lecture pour éviter de
+  capter l'écho de la synthèse.

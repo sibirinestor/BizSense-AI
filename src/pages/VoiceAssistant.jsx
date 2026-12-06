@@ -242,12 +242,25 @@ export default function VoiceAssistant() {
   const [speaking, setSpeaking] = useState(false)
   const [support] = useState(() => detectVoiceSupport())
   const player = useMemo(() => createSpeechPlayer(), [])
+  const [voiceCount, setVoiceCount] = useState(() => player.voiceCount())
+  useEffect(() => {
+    const off = player.onVoicesChanged(() => setVoiceCount(player.voiceCount()))
+    // Chrome charge les voix de façon asynchrone : on revérifie une fois.
+    const timer = setTimeout(() => setVoiceCount(player.voiceCount()), 1200)
+    return () => {
+      off?.()
+      clearTimeout(timer)
+    }
+  }, [player])
+  const ttsUnavailable = player.supported && voiceCount === 0
   const recorder = useVoiceRecorder({ onAudio: (audio) => sendTurn(audio) })
   const { isRecording, isRequesting, elapsedMs, level } = recorder
 
   const toggleSpeak = useCallback(() => {
-    setSpeakEnabled((value) => !value)
-  }, [])
+    const next = !speakEnabledRef.current
+    if (next) player.prime()
+    setSpeakEnabled(next)
+  }, [player])
 
   const speak = useCallback(
     (text, { onDone } = {}) => {
@@ -516,6 +529,9 @@ export default function VoiceAssistant() {
   )
 
   const onMicrophone = useCallback(() => {
+    // Premier geste utilisateur : il débloque la synthèse vocale sur les
+    // navigateurs qui l'exigent.
+    player.prime()
     if (isRecording) {
       recorder.stop()
       return
@@ -529,7 +545,7 @@ export default function VoiceAssistant() {
     setRetry(null)
     setDecision(null)
     recorder.start()
-  }, [busy, isRequesting, recorder, isRecording, stopSpeaking])
+  }, [busy, isRequesting, player, recorder, isRecording, stopSpeaking])
 
   useEffect(() => {
     if (recorder.error) {
@@ -541,11 +557,15 @@ export default function VoiceAssistant() {
 
   // Reprise d'écoute : déclenchée uniquement après la fin de la lecture d'une
   // question de précision. Si personne ne parle, le microphone se referme.
+  // Un court délai évite de capter la fin de la synthèse (écho).
   useEffect(() => {
     if (!autoListenPending) return
     if (speaking || busy || isRecording || isRequesting) return
-    setAutoListenPending(false)
-    recorder.start({ auto: true })
+    const timer = setTimeout(() => {
+      setAutoListenPending(false)
+      recorder.start({ auto: true })
+    }, 350)
+    return () => clearTimeout(timer)
   }, [autoListenPending, speaking, busy, isRecording, isRequesting, recorder])
 
   useEffect(() => {
@@ -613,11 +633,21 @@ export default function VoiceAssistant() {
           className="btn btn--soft voice__exit voice__speak"
           onClick={toggleSpeak}
           aria-pressed={speakEnabled}
-          title={speakEnabled ? 'Couper la lecture vocale' : 'Réactiver la lecture vocale'}
+          title={
+            ttsUnavailable
+              ? 'Aucune voix n’est installée sur cet appareil : la réponse reste affichée.'
+              : speakEnabled
+                ? 'Couper la lecture vocale'
+                : 'Réactiver la lecture vocale'
+          }
         >
-          <Icon name={speakEnabled ? 'volume' : 'volumeOff'} size={15} />
+          <Icon name={speakEnabled && !ttsUnavailable ? 'volume' : 'volumeOff'} size={15} />
           <span className="voice__exit-label">
-            {speakEnabled ? 'Voix activée' : 'Voix coupée'}
+            {ttsUnavailable
+              ? 'Voix indisponible'
+              : speakEnabled
+                ? 'Voix activée'
+                : 'Voix coupée'}
           </span>
         </button>
 

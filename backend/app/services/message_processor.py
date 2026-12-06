@@ -1080,6 +1080,35 @@ def _last_inbound_text(
     return value or None
 
 
+def _clarification_retry_message(pending: PendingConfirmation | None) -> str:
+    """Question de relance quand la réponse reçue n'est pas exploitable.
+
+    Le texte peut être vide, « ... » ou uniquement de la ponctuation après une
+    transcription vocale. On ne le fusionne pas dans la description : on
+    redemande l'information en gardant l'aperçu intact.
+    """
+
+    if pending is not None:
+        try:
+            payload = load_payload(pending)
+            for op in payload.operations:
+                question = (op.clarification_question or "").lower()
+                if "cash" in question and "mobile" in question:
+                    return "Je n'ai pas bien entendu. Répondez « cash » ou « mobile money »."
+                if "client" in question:
+                    return "Je n'ai pas bien entendu. Quel est le nom du client ?"
+                if "montant" in question:
+                    return "Je n'ai pas bien entendu. Quel est le montant exact en FCFA ?"
+                if "compte" in question or "transfert" in question:
+                    return (
+                        "Je n'ai pas bien entendu. Précisez le transfert : "
+                        "de quel compte vers quel compte (cash ou mobile money) ?"
+                    )
+        except Exception:  # pragma: no cover - payload illisible : message générique
+            pass
+    return "Je n'ai pas bien entendu votre réponse. Pouvez-vous répéter ?"
+
+
 async def _handle_clarification(
     db: Session,
     provider: MessagingProvider,
@@ -1125,6 +1154,24 @@ async def _handle_clarification(
                 "Précise simplement l'information manquante (par exemple: cash, mobile money, nom du client).",
             )
             return [msg], ConversationState.AWAITING_CLARIFICATION
+
+    # Une transcription vide ou réduite à « ... » n'est pas une réponse : la
+    # fusionner polluait la description (« Précision: ... ») et relançait la
+    # même question à l'infini.
+    if not _MEANINGFUL_TEXT_RE.search(text or ""):
+        if pending is not None:
+            msg = await _reply(
+                db, provider, conversation, wa_id, _clarification_retry_message(pending)
+            )
+            return [msg], ConversationState.AWAITING_CLARIFICATION
+        msg = await _reply(
+            db,
+            provider,
+            conversation,
+            wa_id,
+            "Je n'ai pas bien entendu votre réponse. Pouvez-vous répéter ?",
+        )
+        return [msg], ConversationState.IDLE
 
     settings = get_settings()
     extractor = get_transaction_extractor(settings.default_timezone)
@@ -1329,6 +1376,11 @@ AUDIO_TRANSCRIPTION_EMPTY_MESSAGE = (
 AUDIO_TRANSCRIPTION_ERROR_MESSAGE = (
     "Je n'ai pas réussi à transcrire ton message vocal. Peux-tu réessayer ou m'envoyer ton opération par écrit ?"
 )
+
+# Un fournisseur STT peut renvoyer « ... » ou « … » pour un audio inaudible.
+# Ce n'est pas une réponse : la traiter comme du texte ferait boucler la
+# clarification en ajoutant « Précision: ... » à chaque tour.
+_MEANINGFUL_TEXT_RE = re.compile(r"[0-9A-Za-z\u00C0-\u024F]")
 
 
 def _allowed_audio_mime_types() -> set[str]:
@@ -1538,7 +1590,7 @@ async def _transcribe_audio_message(
         return None, AUDIO_TRANSCRIPTION_ERROR_MESSAGE
 
     text = (result.text or "").strip()
-    if not text:
+    if not text or not _MEANINGFUL_TEXT_RE.search(text):
         return None, AUDIO_TRANSCRIPTION_EMPTY_MESSAGE
     return text, None
 

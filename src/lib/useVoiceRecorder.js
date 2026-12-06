@@ -22,6 +22,7 @@ import {
   pickRecorderMime,
   stepVad,
 } from './voiceSession.js'
+import { convertBlobToWav } from './wav.js'
 
 export const MIC_ERROR_MESSAGES = {
   denied:
@@ -74,10 +75,10 @@ export function useVoiceRecorder({ onAudio } = {}) {
   const mountedRef = useRef(true)
   onAudioRef.current = onAudio
 
-  const finish = useCallback((session) => {
+  const finish = useCallback(async (session) => {
     if (!session || session.closed) return
     const durationMs = Math.max(0, Date.now() - session.startedAtWall)
-    const blob = new Blob(session.chunks, { type: session.mimeType || 'audio/webm' })
+    const rawBlob = new Blob(session.chunks, { type: session.mimeType || 'audio/webm' })
     // Une écoute automatique qui n'a capté aucune parole ne produit pas de tour :
     // le microphone se referme sans envoyer un audio silencieux au backend.
     // En revanche, un arrêt volontaire est toujours envoyé, même si la voix est
@@ -88,6 +89,7 @@ export function useVoiceRecorder({ onAudio } = {}) {
       Boolean(session.analyser) &&
       !session.vad?.spoke
     const discard = session.discard || silentAutoListen
+    const hasAudio = rawBlob.size > 0
     release(session)
     if (sessionRef.current === session) sessionRef.current = null
     if (!mountedRef.current) return
@@ -95,15 +97,21 @@ export function useVoiceRecorder({ onAudio } = {}) {
     setElapsedMs(0)
     setLevel(0)
     if (discard) return
-    if (!blob.size) {
+    if (!hasAudio) {
       setError(MIC_ERROR_MESSAGES.failed)
       return
     }
+    // Un WAV PCM est décodé de façon fiable par tous les fournisseurs STT,
+    // contrairement à un WebM sans métadonnée de durée. Si le navigateur ne
+    // sait pas décoder, on envoie le blob d'origine.
+    const converted = await convertBlobToWav(rawBlob)
+    if (!mountedRef.current) return
+    const blob = converted?.blob || rawBlob
     onAudioRef.current?.({
       blob,
-      durationMs,
+      durationMs: converted?.durationMs || durationMs,
       key: session.key,
-      mimeType: session.mimeType || blob.type,
+      mimeType: blob.type || session.mimeType,
     })
   }, [])
 
