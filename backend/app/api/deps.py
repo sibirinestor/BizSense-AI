@@ -101,9 +101,21 @@ def get_messaging_provider() -> MessagingProvider:
 def get_phone_verification_provider() -> MessagingProvider:
     """Canal d'envoi des codes de preuve de numéro.
 
-    Cloud API quand elle est configurée, simulateur sinon (aucun envoi réseau).
+    Gateway Baileys quand elle est configurée (le bot connecté envoie le code
+    en texte, sans template Meta) ; Cloud API sinon ; simulateur en local.
     """
     settings = get_settings()
+    gateway_url = (
+        getattr(settings, "baileys_gateway_url", "") or os.environ.get("BAILEYS_GATEWAY_URL", "")
+    ).strip()
+    if (
+        settings.baileys_internal_enabled
+        and gateway_url
+        and (settings.baileys_internal_token or "").strip()
+    ):
+        return BaileysGatewayProvider(
+            base_url=gateway_url, token=settings.baileys_internal_token
+        )
     if (settings.whatsapp_provider or "").strip().lower() in {"cloud", "meta"}:
         return _build_cloud_messaging_provider(settings)
     return _simulated_provider

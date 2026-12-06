@@ -83,6 +83,7 @@ class Settings(BaseSettings):
     # and only explicit per-number mappings there (no wildcard in production).
     baileys_internal_enabled: bool = False
     baileys_internal_token: str = ""
+    baileys_gateway_url: str = ""
     baileys_demo_mappings_json: str = "{}"
     baileys_rate_limit_per_minute: int = 30
 
