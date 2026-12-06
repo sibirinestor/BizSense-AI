@@ -332,6 +332,13 @@ def test_cancelled_sale_writes_nothing(client, db_session, auth_context, sale_pr
     assert db_session.execute(select(Transaction)).scalars().all() == []
 
 
+def test_sale_gate_accepts_attached_quantity():
+    """« 4sacs » (sans espace) doit ouvrir le parcours vente IA/déterministe."""
+    from app.ai.sale_extraction import looks_like_sale_description
+
+    assert looks_like_sale_description("J'ai vendu 4sacs de riz l'unité est à 4000F en espèces")
+
+
 def test_unit_price_semantics_fix_llm_total_mislabel():
     """Brouillon modèle incohérent (unit=total=4000, qté=4) : le total de ligne
     est retiré, le prix unitaire explicite fait foi."""
