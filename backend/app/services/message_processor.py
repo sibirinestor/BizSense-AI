@@ -23,6 +23,7 @@ from app.ai.sale_extraction import (
     SaleExtractionProvider,
     SaleExtractionUnavailable,
     apply_payment_semantics,
+    apply_unit_price_semantics,
     looks_like_sale_description,
 )
 from app.core.channels import VOICE_CHANNEL
@@ -1435,6 +1436,8 @@ async def _handle_new_sale_attempt(
 
     # La lecture du règlement est décidée côté backend, pas par le modèle :
     # « vendu un sac à 30 000 en cash » est une vente soldée, pas un crédit.
+    # Idem pour le prix unitaire explicite (« l'unité est à 4000 »).
+    extraction = apply_unit_price_semantics(text, extraction)
     extraction = apply_payment_semantics(text, extraction)
 
     result = start_sale_draft(

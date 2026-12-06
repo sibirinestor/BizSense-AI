@@ -535,6 +535,47 @@ def apply_payment_semantics(text: str, draft: SaleExtractionDraft) -> SaleExtrac
     return draft
 
 
+def apply_unit_price_semantics(text: str, draft: SaleExtractionDraft) -> SaleExtractionDraft:
+    """Le prix unitaire explicite ne doit jamais rester un « total » de ligne.
+
+    « 4 sacs, l'unité est à 4000 » : certains modèles renvoient
+    unit_price=4000 ET line_total=4000 (ou le montant en total seul), ce qui
+    rend le brouillon incohérent (total ≠ quantité × unitaire) et le fait
+    retomber sur un montant générique. Le backend tranche : avec un
+    qualificatif unitaire dans le texte (« l'unité », « chacun », « par … »),
+    le montant qualifié est un prix unitaire.
+    """
+    if not draft.is_sale or not draft.lines:
+        return draft
+    normalized = normalize_text(text)
+    if not _UNIT_PRICE_QUALIFIER_RE.search(normalized):
+        return draft
+    amounts = {
+        amount
+        for m in _AMOUNT_RE.finditer(normalized)
+        if (amount := _parse_amount(m.group(1))) is not None
+    }
+    for line in draft.lines:
+        if line.quantity is None or float(line.quantity) <= 1:
+            continue
+        if (
+            line.unit_price is not None
+            and line.line_total is not None
+            and line.unit_price == line.line_total
+        ):
+            line.line_total = None
+            line.price_ambiguous = False
+        elif (
+            line.unit_price is None
+            and line.line_total is not None
+            and line.line_total in amounts
+        ):
+            line.unit_price = line.line_total
+            line.line_total = None
+            line.price_ambiguous = False
+    return draft
+
+
 class SimulatedSaleExtractionProvider:
     """Deterministic French sale parser. No API call, no cost, fully testable."""
 
