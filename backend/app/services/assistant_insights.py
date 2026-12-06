@@ -83,11 +83,11 @@ _TOP_PRODUCTS = re.compile(
     r"|\b(?:meilleures? ventes?|top produits?)\b",
     re.IGNORECASE,
 )
+# Déclenchement explicite uniquement : une simple question de bilan ou de
+# solde reçoit la réponse chiffrée déterministe, sans pavé d'analyse IA.
 _AI_INTENT = re.compile(
-    r"\b(analyse|analyser|explique|expliquer|pourquoi|comment|que|quoi|situation|"
-    r"performance|conseil|recommande|recommander|aide|sant[ée]|tendance|"
-    r"évolution|évolue|prévision|prévoir|devrais|dois|risque|problème|alerte|"
-    r"améliorer|optimiser|bilan|résumé|synthèse|que faire|quoi faire)\b",
+    r"\b(analyse|analyser|explique|expliquer|pourquoi|problème|"
+    r"écart|clôture|cloture|concili)",
     re.IGNORECASE,
 )
 
@@ -376,68 +376,69 @@ def _combine_answer(base: str | None, addition: str) -> str:
 
 
 def _format_ai_analysis(payload, close) -> str:
-    lines = [
-        f"Analyse IA de la dernière clôture ({close.close_date.isoformat()}) :",
-        payload.summary,
-    ]
-    if payload.facts:
-        lines.append("")
-        lines.append("Faits vérifiés par le backend :")
-        for fact in payload.facts:
-            lines.append(
-                f"• {fact.statement} — {format_fcfa(fact.amount)} ({fact.reference})"
-            )
+    """Synthèse courte et déterministe de la dernière clôture.
 
+    Le résumé libre, les hypothèses et les clés de référence du modèle ne
+    sont jamais affichés au commerçant : ils ont produit un message long et
+    contradictoire (« deux soldes théoriques », montants 0 FCFA). Seuls les
+    montants validés par référence backend sont repris, en langage simple.
+    """
     facts_by_reference = {fact.reference: fact.amount for fact in payload.facts}
     difference = facts_by_reference.get("close.difference")
     mobile_sales = facts_by_reference.get("period.mobile_money_sales_total")
     receivables = facts_by_reference.get("receivables.total_outstanding")
-    backend_notes: list[str] = []
-    if (
-        difference is not None
-        and mobile_sales is not None
-        and difference > 0
-        and mobile_sales > 0
-    ):
-        residual = int(difference) - int(mobile_sales)
-        if residual > 0:
-            backend_notes.append(
-                "Si toutes les ventes mobile money étaient prises en compte, "
-                f"il resterait {format_fcfa(residual)} à expliquer."
-            )
-    if receivables is not None and receivables > 0:
-        backend_notes.append(
-            "Les créances ouvertes ne sont pas des encaissements : elles "
-            "n'expliquent pas directement un excédent de trésorerie."
-        )
-    if backend_notes:
-        lines.append("")
-        lines.append("Précisions backend :")
-        for note in backend_notes:
-            lines.append(f"• {note}")
 
-    if payload.hypotheses:
-        lines.append("")
-        lines.append("Hypothèses à vérifier (pas des faits) :")
-        for hypothesis in payload.hypotheses:
-            lines.append(
-                f"• {hypothesis.statement} — {hypothesis.reason} "
-                f"(confiance {hypothesis.confidence})"
-            )
-    if payload.missing_data:
-        lines.append("")
-        lines.append("Données manquantes :")
-        lines.append("• " + " · ".join(item.label for item in payload.missing_data))
-    if payload.recommendations:
-        lines.append("")
-        lines.append("À vérifier :")
-        for recommendation in payload.recommendations:
-            lines.append(f"• {recommendation.action}")
-    lines.append("")
-    lines.append(
-        f"Confiance : {payload.confidence.level} ({payload.confidence.score}/100). "
-        "Les montants sont calculés par le backend ; l'IA ne les modifie pas."
-    )
+    account_type = (getattr(close, "account_type", "") or "").strip().lower()
+    if account_type == "mobile_money":
+        account_label = "Mobile Money"
+    elif account_type == "cash":
+        account_label = "caisse"
+    else:
+        account_label = (getattr(close, "account_name", "") or "").strip() or "compte clôturé"
+
+    close_date = close.close_date.isoformat()
+    lines = [f"Dernière clôture du {close_date} ({account_label}) :"]
+    if difference is None:
+        lines.append("• Je n'ai pas d'écart chiffré pour cette clôture.")
+    elif int(difference) == 0:
+        lines.append("• Aucun écart : le solde déclaré correspond au solde théorique.")
+    elif int(difference) > 0:
+        lines.append(
+            f"• Écart : ton solde déclaré dépasse le théorique de {format_fcfa(int(difference))}."
+        )
+    else:
+        lines.append(
+            f"• Écart : ton solde déclaré est inférieur au théorique de "
+            f"{format_fcfa(abs(int(difference)))}."
+        )
+
+    if mobile_sales is not None and int(mobile_sales) > 0:
+        lines.append(
+            f"• Ventes Mobile Money sur la période : {format_fcfa(int(mobile_sales))}."
+        )
+        if difference is not None and int(difference) > 0:
+            residual = int(difference) - int(mobile_sales)
+            if residual > 0:
+                lines.append(
+                    f"• Après ces ventes, il resterait {format_fcfa(residual)} à expliquer."
+                )
+            else:
+                lines.append("• Ces ventes couvrent l'écart constaté.")
+    if receivables is not None and int(receivables) > 0:
+        lines.append(
+            f"• Créances ouvertes : {format_fcfa(int(receivables))} "
+            "(argent pas encore reçu, sans lien avec cet écart)."
+        )
+    if difference:
+        solde_ref = (
+            "ton solde réel"
+            if account_label == "compte clôturé"
+            else f"ton solde {account_label} réel"
+        )
+        lines.append(
+            f"À vérifier : compare {solde_ref} avec les opérations du "
+            f"{close_date} dans « Rapprochement »."
+        )
     return "\n".join(lines)
 
 
