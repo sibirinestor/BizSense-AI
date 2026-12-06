@@ -45,7 +45,7 @@ expire. À n'utiliser que si nécessaire.
 ## 3. Build / Start
 
 - **Build Command** : (géré par le Dockerfile) `npm ci`
-- **Start Command** : (géré par le Dockerfile) `npx tsx src/index.ts`
+- **Start Command** : (géré par le Dockerfile) `node --import tsx src/index.ts`
 - Le conteneur expose le port indiqué par `PORT` (Render l'injecte). Le code
   lit `process.env.PORT || 3000` et écoute sur `0.0.0.0` par défaut (`server.listen(port)`).
 
@@ -57,9 +57,10 @@ expire. À n'utiliser que si nécessaire.
 |---|---|---|---|---|
 | `PORT` | Port d'écoute (injecté par Render) | oui (auto) | non | fourni par Render |
 | `WHATSAPP_GATEWAY_ENABLED` | Active le Gateway | oui | non | `true` |
-| `WHATSAPP_QR_DISPLAY_ENABLED` | Affiche le QR dans les logs (TTY requis) | oui | non | `false` sur Render (pas de TTY ; on utilise le pairing code) |
+| `WHATSAPP_QR_DISPLAY_ENABLED` | Affiche le QR dans les logs (TTY requis) | oui | non | `false` sur Render (pas de TTY ; utiliser la page QR ou le pairing code) |
 | `WHATSAPP_DEBUG_FILES` | Écrit QR/pairing dans `/tmp` | non | non | `false` |
 | `WHATSAPP_PAIRING_PHONE` | Numéro qui recevra le code de pairing (sans `+`) | oui | non | numéro de test, ex. `22873394050` |
+| `WHATSAPP_PAIRING_QR_TOKEN` | Jeton temporaire de la page `/pairing-qr?token=...` | non | oui | valeur aléatoire ≥ 32 caractères ; retirer après pairing |
 | `WHATSAPP_ALLOW_ALL_NUMBERS` | Autorise tous les numéros (onboarding des nouveaux comptes) | oui | non | `true` pour tester l'onboarding, sinon `false` + liste explicite |
 | `WHATSAPP_ALLOWED_NUMBERS` | Liste explicite des numéros de test (sans `+`, séparés par virgule) | oui si allow-all désactivé | non | ex. `22898664848` |
 | `WHATSAPP_SESSION_PATH` | Dossier de session Baileys (éphémère) | oui | non | `/tmp/wa-session` |
@@ -88,26 +89,40 @@ expire. À n'utiliser que si nécessaire.
   Ne révèle aucun secret (pas de token, pas de session).
 - Backend : `GET /health/ready` (vérifie la base).
 
-## 6. Procédure de pairing (QR / code)
+## 6. Procédure de pairing (QR via page web ou code)
 
 Render n'offre pas de TTY : `WHATSAPP_QR_DISPLAY_ENABLED=false` est donc
-obligatoire, et `qrcode.generate` ne s'exécutera pas dans les logs. On utilise
-le **code de pairing** :
+obligatoire. Deux méthodes sont disponibles.
 
-1. S'assurer que `WHATSAPP_PAIRING_PHONE` est renseigné (numéro WhatsApp de
-   test, sans `+`).
+### 6a. QR scannable (recommandé)
+
+1. Générer un jeton temporaire, par exemple `openssl rand -hex 24`, et le
+   définir dans `WHATSAPP_PAIRING_QR_TOKEN`.
+2. Déployer / redémarrer le service.
+3. Ouvrir dans un navigateur :
+   `https://<gateway>.onrender.com/pairing-qr?token=<jeton>`.
+   La page affiche le QR courant et se rafraîchit toutes les 10 s.
+4. Sur le téléphone WhatsApp du bot : Appareils connectés → Connecter un
+   appareil → scanner le QR.
+5. Attendre `CONNECTED me=...` dans les logs. `linked` passe à `true` sur
+   `/health`, puis la page QR renvoie 404.
+6. Retirer `WHATSAPP_PAIRING_QR_TOKEN` (ou le faire tourner) après le pairing.
+
+### 6b. Code de pairing (repli)
+
+1. S'assurer que `WHATSAPP_PAIRING_PHONE` est renseigné (numéro WhatsApp du bot,
+   sans `+`).
 2. Déployer / redémarrer le service.
 3. Ouvrir Render → Service → **Logs**.
-4. Chercher la ligne `PAIRING_CODE XXXXXXXX` (8 caractères). Si le code expire,
-   un nouveau `PAIRING_CODE` est émis automatiquement à la rotation suivante du
-   QR (~60 s) : toujours utiliser le dernier code affiché.
-5. Sur le téléphone de test : WhatsApp → Appareils connectés → Connecter un
+4. Chercher la ligne `PAIRING_CODE XXXXXXXX` (8 caractères). Un nouveau code est
+   émis automatiquement toutes les ~55 s : toujours utiliser le dernier.
+5. Sur le téléphone du bot : WhatsApp → Appareils connectés → Connecter un
    appareil → **Connecter avec un numéro de téléphone** → saisir le code.
-6. Attendre `CONNECTED me=...` dans les logs. `linked` passe à `true` sur
-   `/health`.
+6. Attendre `CONNECTED me=...` dans les logs.
 
-> Les logs Render sont privés au compte. Ne jamais partager un pairing code ou
-> une session publiquement. Ne jamais commiter de données de session.
+> Les logs Render sont privés au compte. Ne jamais partager un pairing code, un
+> jeton QR ou une session publiquement. Ne jamais commiter de données de
+> session.
 
 ## 7. Vérification post-déploiement
 

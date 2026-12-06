@@ -32,6 +32,7 @@ export function clearStalePairingIdentity(creds: PairingCredentials): boolean {
 export type BaileysHooks = {
   onLinkedChange?: (linked: boolean) => void;
   onStateChange?: (state: GatewayState) => void;
+  onQrChange?: (qr: string | null) => void;
 };
 
 export async function startBaileys(config: GatewayConfig, hooks: BaileysHooks = {}): Promise<() => Promise<void>> {
@@ -142,6 +143,7 @@ export async function startBaileys(config: GatewayConfig, hooks: BaileysHooks = 
         const closeStatus = (lastDisconnect?.error as { output?: { statusCode?: number } } | undefined)?.output?.statusCode ?? '-';
         await writeStatus(`EVENT ${new Date().toISOString()} connection=${connection ?? '-'} qr=${qr ? 'yes' : 'no'} newLogin=${isNewLogin ?? '-'} closeStatus=${closeStatus}\n`);
         if (qr) {
+          hooks.onQrChange?.(qr);
           if (config.qrDisplayEnabled && process.stdout.isTTY) qrcode.generate(qr, { small: true });
           else if (!config.pairingPhone) console.error('WhatsApp login requires QR, but QR display is disabled.');
           if (debugFiles) {
@@ -162,6 +164,7 @@ export async function startBaileys(config: GatewayConfig, hooks: BaileysHooks = 
         if (connection === 'open') {
           stopPairingRefresh();
           reconnectDelay = 1_000;
+          hooks.onQrChange?.(null);
           hooks.onLinkedChange?.(true);
           hooks.onStateChange?.('connected');
           console.info(`CONNECTED me=${active.user?.id ?? ''}`);
@@ -170,6 +173,7 @@ export async function startBaileys(config: GatewayConfig, hooks: BaileysHooks = 
         if (connection === 'close') {
           closed = true;
           stopPairingRefresh();
+          hooks.onQrChange?.(null);
           hooks.onLinkedChange?.(false);
           hooks.onStateChange?.('disconnected');
           if (stopping) return;
