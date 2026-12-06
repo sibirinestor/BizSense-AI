@@ -109,9 +109,9 @@ def get_phone_verification_provider() -> MessagingProvider:
         getattr(settings, "baileys_gateway_url", "") or os.environ.get("BAILEYS_GATEWAY_URL", "")
     ).strip()
     if (
-        settings.baileys_internal_enabled
+        getattr(settings, "baileys_internal_enabled", False)
         and gateway_url
-        and (settings.baileys_internal_token or "").strip()
+        and (getattr(settings, "baileys_internal_token", "") or "").strip()
     ):
         return BaileysGatewayProvider(
             base_url=gateway_url, token=settings.baileys_internal_token
