@@ -55,10 +55,11 @@ services:
         value: "true"
       - key: BAILEYS_DEMO_MAPPINGS_JSON
         # Mapping EXPLICITE par numéro autorisé (pas de wildcard "*").
-        # Remplacer les clés par les numéros test réels (sans +) et les IDs
-        # par les IDs du commerce de test. Le wildcard "*" est volontairement
-        # absent : il accepterait n'importe quel expéditeur en env dev/test.
-        value: '{"22898664848":{"user_id":"10000000-0000-4000-8000-000000000001","business_id":"20000000-0000-4000-8000-000000000001"}}'
+        # Les IDs correspondent au commerce créé par
+        # backend/scripts/seed_demo_business.py dans la base de test dédiée
+        # (bizsense_wa_test). Le wildcard "*" est volontairement absent : il
+        # accepterait n'importe quel expéditeur en env dev/test.
+        value: '{"22898664848":{"user_id":"97b7803a-89f6-433b-9dc6-ab53ed9bfc55","business_id":"f86eded1-a332-4723-996c-99b1b53c6d75"}}'
       - key: DATABASE_URL
         # Paste the external free Postgres connection string here (Neon/Supabase).
         # Format: postgresql://user:pass@host/db?sslmode=require
