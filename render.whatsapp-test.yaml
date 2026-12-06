@@ -83,6 +83,8 @@ services:
         value: console
       - key: BAILEYS_INTERNAL_ENABLED
         value: "true"
+      - key: BAILEYS_GATEWAY_URL
+        value: https://bizsense-wa-gateway.onrender.com
       - key: BAILEYS_DEMO_MAPPINGS_JSON
         # Mapping EXPLICITE par numéro autorisé (pas de wildcard "*").
         # Les IDs correspondent au commerce créé par
