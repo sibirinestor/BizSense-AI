@@ -150,14 +150,14 @@ def _bound_ai_call(
 
 
 WELCOME_MESSAGE = (
-    "Bonjour 👋 Bienvenue chez BizSense AI.\n\n"
-    "Je suis là pour t'aider à suivre ton argent, tes ventes, tes dépenses et les crédits de tes clients.\n\n"
-    "Tu peux m'écrire normalement, par exemple :\n\n"
-    "• J'ai vendu 25 000 aujourd'hui.\n"
-    "• J'ai payé 3 000 pour le transport.\n"
-    "• Kossi me doit 10 000.\n"
-    "• Combien ai-je dépensé cette semaine ?\n\n"
-    "Qu'est-ce qu'on enregistre aujourd'hui ? Écris « menu » pour voir les options."
+    "Bonjour 👋 Bienvenue sur BizSense AI.\n\n"
+    "Je t'aide à suivre ton argent, tes ventes, tes dépenses et les crédits clients.\n\n"
+    "Tu peux m'écrire simplement, par exemple :\n"
+    "• « J'ai vendu 25 000 aujourd'hui »\n"
+    "• « J'ai payé 3 000 pour le transport »\n"
+    "• « Kossi me doit 10 000 »\n"
+    "• « Combien ai-je dépensé cette semaine ? »\n\n"
+    "Écris « menu » pour voir les options."
 )
 
 
@@ -171,24 +171,24 @@ def welcome_message_for(display_name: str | None = None) -> str:
     if not name:
         return WELCOME_MESSAGE
     return (
-        f"Bonjour {name} 👋 Bienvenue chez BizSense AI.\n\n"
-        "Je suis là pour t'aider à suivre ton argent, tes ventes, tes dépenses et les crédits de tes clients.\n\n"
-        "Tu peux m'écrire normalement, par exemple :\n\n"
-        "• J'ai vendu 25 000 aujourd'hui.\n"
-        "• J'ai payé 3 000 pour le transport.\n"
-        "• Kossi me doit 10 000.\n"
-        "• Combien ai-je dépensé cette semaine ?\n\n"
-        "Qu'est-ce qu'on enregistre aujourd'hui ? Écris « menu » pour voir les options."
+        f"Bonjour {name} 👋 Bienvenue sur BizSense AI.\n\n"
+        "Je t'aide à suivre ton argent, tes ventes, tes dépenses et les crédits clients.\n\n"
+        "Tu peux m'écrire simplement, par exemple :\n"
+        "• « J'ai vendu 25 000 aujourd'hui »\n"
+        "• « J'ai payé 3 000 pour le transport »\n"
+        "• « Kossi me doit 10 000 »\n"
+        "• « Combien ai-je dépensé cette semaine ? »\n\n"
+        "Écris « menu » pour voir les options."
     )
 
 CONFIRMATION_NO_PENDING = (
-    "Je n'ai aucune opération en attente de confirmation pour le moment. "
-    "Tu peux m'envoyer une vente, une dépense ou une question sur ton commerce."
+    "Aucune opération en attente. "
+    "Tu peux m'envoyer une vente, une dépense ou une question."
 )
 
 UNSUPPORTED_AUDIO_MESSAGE = (
-    "J'ai bien reçu ton message vocal, mais la transcription vocale n'est pas encore configurée. "
-    "Pour l'instant, écris-moi ton message en texte et je t'aiderai."
+    "J'ai bien reçu ton message vocal, mais la transcription n'est pas encore disponible. "
+    "Écris-moi ton message en texte et je t'aiderai."
 )
 
 SALE_PENDING_EXPIRED_MESSAGE = (
@@ -209,18 +209,15 @@ INVALID_AMOUNT_MESSAGE = (
 )
 
 FALLBACK_MESSAGE = (
-    "Je n'ai pas bien saisi ta demande, mais je peux t'aider.\n\n"
-    "Tu peux m'écrire normalement, sans commande. Par exemple :\n"
-    "• « J'ai vendu 14 sacs de riz à 4 800 l'unité, payé en cash. »\n"
-    "• « J'ai payé 1 500 pour le transport. »\n"
-    "• « Combien j'ai encaissé aujourd'hui ? »\n"
-    "• « Fais-moi le point sur mon commerce. »\n\n"
-    "Dis-moi ce que tu veux enregistrer ou savoir. Je n'enregistre rien avant confirmation. "
-    "Écris « menu » pour les options, « aide » pour des exemples, « annuler » pour annuler."
+    "Je n'ai pas bien compris. Tu peux m'écrire simplement, par exemple :\n"
+    "• « J'ai vendu 14 sacs de riz à 4 800 »\n"
+    "• « J'ai payé 1 500 pour le transport »\n\n"
+    "Dis-moi ce que tu veux enregistrer ou savoir. Rien n'est enregistré avant confirmation.\n"
+    "Écris « menu » pour les options ou « aide » pour plus d'exemples."
 )
 
 MENU_MESSAGE = (
-    "Que veux-tu faire ? Réponds avec un numéro 👇\n\n"
+    "Que veux-tu faire ?\n\n"
     "1. Enregistrer une vente\n"
     "2. Enregistrer une dépense\n"
     "3. Noter un crédit client\n"
@@ -228,11 +225,13 @@ MENU_MESSAGE = (
     "5. Consulter mes chiffres\n"
     "6. Annuler la dernière opération\n"
     "7. Aide et exemples\n"
-    "8. Conseils et alertes"
+    "8. Conseils et alertes\n\n"
+    "Réponds avec un numéro."
 )
 
 MENU_QUERIES_MESSAGE = (
-    "Quel chiffre veux-tu voir ? Écris ta question, par exemple :\n\n"
+    "Quel chiffre veux-tu voir ?\n\n"
+    "Exemples :\n"
     "• « Quel est mon solde ? »\n"
     "• « Combien ai-je vendu aujourd'hui ? »\n"
     "• « Combien ai-je dépensé cette semaine ? »\n"
@@ -240,13 +239,15 @@ MENU_QUERIES_MESSAGE = (
 )
 
 MENU_ADVICE_MESSAGE = (
-    "📊 Conseils et alertes BizSense AI\n\n"
-    "Écris « conseils », « alertes » ou « fais-moi le point sur mon commerce ».\n"
-    "Je me base uniquement sur tes données enregistrées.\n\n"
-    "Notifications proactives : « notifications on » pour activer, « notifications off » pour désactiver."
+    "📊 Conseils et alertes\n\n"
+    "Demande par exemple :\n"
+    "• « Fais-moi le point sur mon commerce »\n"
+    "• « Conseils »\n"
+    "• « Alertes »\n\n"
+    "Notifications : « notifications on » ou « notifications off »."
 )
 
-MENU_INTRO = "Que veux-tu faire ? Choisis une option 👇"
+MENU_INTRO = "Que veux-tu faire ? 👇"
 MENU_LIST_BUTTON = "Voir les options"
 # Identifiants volontairement namespacés : une ancienne ligne de menu ne doit
 # jamais pouvoir confirmer l'aperçu courant. Les chiffres tapés au clavier
@@ -281,12 +282,12 @@ def build_cancellation_buttons(pending_id: str) -> list[dict]:
 
 
 OBSOLETE_MENU_MESSAGE = (
-    "Ce menu n'est plus actif pour l'opération en attente. "
-    "Réponds 1 pour confirmer, 2 pour modifier ou 3 pour annuler l'aperçu en cours."
+    "Ce menu n'est plus actif.\n"
+    "Pour l'aperçu en cours, réponds : 1. Confirmer · 2. Modifier · 3. Annuler."
 )
 OBSOLETE_MENU_CANCEL_MESSAGE = (
-    "Ce menu n'est plus actif pour l'opération en attente. "
-    "Réponds 1 pour confirmer l'annulation ou 3 pour laisser l'opération en place."
+    "Ce menu n'est plus actif.\n"
+    "Pour l'annulation en cours, réponds : 1. Confirmer · 3. Laisser en place."
 )
 
 MENU_CHOICE_GUIDES = {
@@ -313,27 +314,28 @@ MENU_CHOICE_GUIDES = {
 }
 
 HELP_MESSAGE = (
-    "Voici ce que je sais faire 👇\n\n"
-    "• Enregistrer une vente : « J'ai vendu 5 000 cash »\n"
-    "• Enregistrer une dépense : « J'ai payé 1 500 pour le transport »\n"
-    "• Noter un crédit client : « Kossi me doit 10 000 »\n"
-    "• Enregistrer un remboursement : « Kossi m'a remboursé 5 000 »\n"
-    "• Consulter tes chiffres : « Combien ai-je vendu aujourd'hui ? », "
-    "« Quel est mon solde ? », « Combien ai-je dépensé cette semaine ? »\n\n"
-    "Après une opération, je t'envoie un aperçu : réponds 1 pour confirmer, "
-    "2 pour modifier ou 3 pour annuler.\n\n"
-    "Écris « menu » pour les options numérotées, ou « aide » à tout moment."
+    "Voici ce que je peux faire 👇\n\n"
+    "🧾 Enregistrer\n"
+    "• Vente : « J'ai vendu 5 000 cash »\n"
+    "• Dépense : « J'ai payé 1 500 pour le transport »\n"
+    "• Crédit client : « Kossi me doit 10 000 »\n"
+    "• Remboursement : « Kossi m'a remboursé 5 000 »\n\n"
+    "📊 Consulter\n"
+    "• « Quel est mon solde ? »\n"
+    "• « Combien ai-je vendu aujourd'hui ? »\n"
+    "• « Combien ai-je dépensé cette semaine ? »\n\n"
+    "Avant tout enregistrement, je te montre un aperçu à confirmer.\n"
+    "Écris « menu » pour voir les options."
 )
 
 GREETING_MESSAGE = (
-    "Bonjour ! 😊 Je vais bien, merci. Et toi ? Comment se porte ton commerce aujourd'hui ?\n\n"
-    "Je peux t'aider à enregistrer une vente, une dépense ou consulter tes chiffres.\n"
-    "Écris « menu » pour voir les options, ou « aide » pour les exemples."
+    "Bonjour ! 😊 Je vais bien, merci. Et ton commerce ?\n\n"
+    "Tu peux enregistrer une vente, une dépense ou me poser une question.\n"
+    "Écris « menu » pour les options."
 )
 
 THANKS_MESSAGE = (
-    "Avec plaisir 🙌 Si tu veux enregistrer autre chose, écris-le simplement. "
-    "« menu » affiche les options, « aide » la liste complète."
+    "Avec plaisir 🙌 Si tu veux, envoie une autre opération ou écris « menu » pour les options."
 )
 
 HELP_MESSAGE_EN = (
