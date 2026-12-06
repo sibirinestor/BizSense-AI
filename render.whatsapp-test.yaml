@@ -20,7 +20,7 @@ services:
     runtime: docker
     plan: free
     region: frankfurt
-    branch: integration/whatsapp-baileys-into-dev
+    branch: fix/backup-script-versioning
     dockerfilePath: ./backend/Dockerfile
     dockerContext: ./backend
     healthCheckPath: /health/ready
@@ -90,7 +90,7 @@ services:
     runtime: docker
     plan: free
     region: frankfurt
-    branch: integration/whatsapp-baileys-into-dev
+    branch: fix/backup-script-versioning
     dockerfilePath: ./services/whatsapp-gateway/Dockerfile
     dockerContext: ./services/whatsapp-gateway
     healthCheckPath: /health
@@ -105,7 +105,7 @@ services:
       - key: WHATSAPP_PAIRING_PHONE
         value: "22873394050"
       - key: WHATSAPP_ALLOW_ALL_NUMBERS
-        value: "false"
+        value: "true"
       - key: WHATSAPP_ALLOWED_NUMBERS
         value: "22898664848"
       - key: WHATSAPP_SESSION_PATH

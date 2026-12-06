@@ -20,8 +20,11 @@ const server = http.createServer((req, res) => {
 server.listen(port, () => console.info(`Health server listening on ${port}`));
 
 try {
-  stop = await startBaileys(config);
-  linked = true;
+  stop = await startBaileys(config, {
+    onLinkedChange: (value) => {
+      linked = value;
+    },
+  });
   console.info('WhatsApp gateway started.');
 } catch (error) {
   console.error(error instanceof Error ? error.message : 'WhatsApp gateway failed to start.');

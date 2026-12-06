@@ -9,7 +9,11 @@ import { prepareSessionDirectory } from './session-manager.js';
 
 const logger = pino({ level: 'silent' });
 
-export async function startBaileys(config: GatewayConfig): Promise<() => Promise<void>> {
+export type BaileysHooks = {
+  onLinkedChange?: (linked: boolean) => void;
+};
+
+export async function startBaileys(config: GatewayConfig, hooks: BaileysHooks = {}): Promise<() => Promise<void>> {
   requireEnabled(config);
   process.umask(0o077);
   await prepareSessionDirectory(config.sessionPath);
@@ -75,10 +79,14 @@ export async function startBaileys(config: GatewayConfig): Promise<() => Promise
       }
       if (connection === 'open') {
         pairingRequested = false;
+        reconnectDelay = 1_000;
+        hooks.onLinkedChange?.(true);
         console.info(`CONNECTED me=${socket?.user?.id ?? ''}`);
         await writeStatus(`CONNECTED ${new Date().toISOString()} me=${socket?.user?.id ?? ''}\n`);
       }
-      if (connection === 'open') reconnectDelay = 1_000;
+      if (connection === 'close') {
+        hooks.onLinkedChange?.(false);
+      }
       if (connection === 'close' && !stopping) {
         const status = (lastDisconnect?.error as { output?: { statusCode?: number } } | undefined)?.output?.statusCode;
         if (status === DisconnectReason.loggedOut) {
