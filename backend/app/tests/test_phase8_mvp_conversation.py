@@ -320,3 +320,26 @@ def test_ai_analysis_flags_residual_and_receivables_not_cash():
     assert "Créances ouvertes" in text
     assert "pas encore reçu" in text
     assert "close.difference" not in text
+
+
+def test_merchant_language_point_and_balance_requests(client, db_session, auth_context):
+    """Formulations orales : « fais le point » et « balance moi le business »
+    doivent donner le bilan du jour, pas une demande de précision."""
+    number = "+22874000008"
+    _sim(client, number, "Bonjour")
+    response = _sim(client, number, "fais le point stp")
+    assert response.status_code == 200, response.text
+    body = response.json()["outbound_messages"][0]["body_text"]
+    assert "Bilan de la journée" in body
+
+    response = _sim(client, number, "balance moi le business")
+    assert response.status_code == 200, response.text
+    body = response.json()["outbound_messages"][0]["body_text"]
+    assert "Bilan de la journée" in body
+
+
+def test_sale_extraction_prompt_covers_merchant_shorthand():
+    from app.ai.sale_extraction import _SYSTEM_PROMPT
+
+    assert "vdu" in _SYSTEM_PROMPT
+    assert "5k" in _SYSTEM_PROMPT

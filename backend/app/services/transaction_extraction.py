@@ -514,6 +514,7 @@ def _looks_like_sale(text: str) -> bool:
             "vendu",
             "vendre",
             "vente",
+            "vdu",
             "j'ai vendu",
             "j ai vendu",
             "encaisse",
