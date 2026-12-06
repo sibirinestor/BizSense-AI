@@ -165,7 +165,9 @@ function VoiceAudio({ src, durationMs }) {
       />
       {measuredMs ? (
         <span className="voice-turn__duration">Durée · {formatClock(measuredMs)}</span>
-      ) : null}
+      ) : (
+        <span className="voice-turn__duration">Durée · inconnue</span>
+      )}
     </div>
   )
 }

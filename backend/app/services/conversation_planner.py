@@ -297,7 +297,9 @@ def build_conversation_planner(
 ) -> RodiumConversationPlanner | None:
     cfg = settings or get_settings()
     provider = (cfg.conversation_planner_provider or "none").strip().lower()
-    if provider != "rodium":
+    # ``auto`` : le planificateur s'active de lui-même dès qu'une clé et un
+    # modèle sont configurés, sans jamais tenter d'appel sans clé.
+    if provider not in {"rodium", "auto"}:
         return None
     api_key = (cfg.rodium_api_key or "").strip()
     if not api_key:

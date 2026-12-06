@@ -28,6 +28,12 @@ class AssistantIntent(str, Enum):
     ASK_ADVICE = "ask_advice"
     ASK_EXPLANATION = "ask_explanation"
     GREETING = "greeting"
+    REQUEST_SITE_LINK = "request_site_link"
+    # Common aliases kept for compatibility with callers/tests.
+    REQUEST_LINK = REQUEST_SITE_LINK
+    ASK_LINK = REQUEST_SITE_LINK
+    SITE_LINK = REQUEST_SITE_LINK
+    LINK_REQUEST = REQUEST_SITE_LINK
     AMBIGUOUS = "ambiguous"
 
 
@@ -53,6 +59,11 @@ _GREETING_RE = re.compile(
     r"comment (?:ça|ca) va)[\s!.,?]*$",
     re.IGNORECASE,
 )
+_SITE_LINK_RE = re.compile(
+    r"\blien\b.*\bsite\b|\bsite\b.*\blien\b|\blien\b.*\bbizsense\b",
+    re.IGNORECASE,
+)
+
 _COMPARE_RE = re.compile(r"\bcompar\w*\b|\bversus\b|\bvs\b", re.IGNORECASE)
 _REPAYMENT_RE = re.compile(
     r"\b(rembours\w*|a paye sa dette|a payé sa dette|a regle sa dette|a réglé sa dette)\b",
@@ -69,14 +80,14 @@ _STOCK_RE = re.compile(
 _MOBILE_RE = re.compile(r"\b(mobile money|momo|tmoney|t-money|flooz|wave|orange money)\b", re.IGNORECASE)
 _BALANCE_RE = re.compile(r"\b(solde|caisse|trésorerie|tresorerie|balance)\b", re.IGNORECASE)
 _SALES_RE = re.compile(
-    r"\b(vente|ventes|vendu|vends|chiffre d'affaires|chiffre d’affaires|chiffre|encaiss\w*|encaissement|encaissements|revenue|sales)\b",
+    r"\b(vente|ventes|vendu|vends|vendre|chiffre d'affaires|chiffre d’affaires|chiffre|encaiss\w*|encaissement|encaissements|revenue|sales)\b",
     re.IGNORECASE,
 )
 _EXPENSES_RE = re.compile(
     r"\b(dépens\w*|depens\w*|décaissement\w*|decaissement\w*|payé|paye|payer|acheté|achete|achats?|facture|argent|expenses?)\b",
     re.IGNORECASE,
 )
-_SALE_ACTION_RE = re.compile(r"\b(vendu|vends|vente|note|ajoute|encaisse|encaissé|chiffre)\b", re.IGNORECASE)
+_SALE_ACTION_RE = re.compile(r"\b(vendu|vends|vendre|vente|note|ajoute|encaisse|encaissé|chiffre)\b", re.IGNORECASE)
 _EXPENSE_ACTION_RE = re.compile(
     r"\b(payé|paye|payer|acheté|achete|achat|achats|dépense|depense|frais|facture)\b",
     re.IGNORECASE,
@@ -165,6 +176,9 @@ def classify_intent(text: str | None) -> IntentResult:
         r"^(bonjour|salut|bonsoir|hello|coucou|merci)\b", normalized
     ):
         return IntentResult(AssistantIntent.GREETING, 0.9, "greeting_short")
+
+    if _SITE_LINK_RE.search(normalized):
+        return IntentResult(AssistantIntent.REQUEST_SITE_LINK, 0.95, "site_link_request")
 
     if _COMPARE_RE.search(normalized):
         return IntentResult(AssistantIntent.COMPARE_PERIODS, 0.95, "comparison")

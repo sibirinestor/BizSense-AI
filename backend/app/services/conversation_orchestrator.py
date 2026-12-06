@@ -165,11 +165,29 @@ async def run_conversation_planner(
                     correlation_id=correlation_id,
                     source_message_id=source_message_id,
                 )
+                if answer_is_grounded(answer, results):
+                    return answer
+                # Une seule reprise, avec une consigne renforcée : le contrôle
+                # d'ancrage reste le juge final, aucune donnée n'est acceptée
+                # parce que le modèle l'affirme deux fois.
+                logger.warning("answer_composer_rejected_ungrounded")
+                retry = await composer.compose(
+                    db=db,
+                    text=text,
+                    tool_results=results,
+                    locale=locale,
+                    merchant_id=business_id,
+                    user_id=user.id if user else None,
+                    channel=conversation.channel,
+                    correlation_id=correlation_id,
+                    source_message_id=source_message_id,
+                    strict=True,
+                )
             except AnswerComposerError as exc:
                 logger.info("answer_composer_fallback (%s)", type(exc).__name__)
             else:
-                if answer_is_grounded(answer, results):
-                    return answer
-                logger.warning("answer_composer_rejected_ungrounded")
+                if answer_is_grounded(retry, results):
+                    return retry
+                logger.warning("answer_composer_rejected_ungrounded_after_retry")
 
     return render_fallback(results)

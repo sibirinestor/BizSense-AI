@@ -18,16 +18,29 @@ possibilité de désactiver. Le consentement n'est jamais implicite.
 
 from __future__ import annotations
 
+import json
+import logging
 from dataclasses import dataclass, field
 from datetime import date, datetime, timezone
 from typing import Any
 
 from sqlalchemy.orm import Session
 
+from app.core.config import Settings, get_settings
 from app.models.intelligence import BusinessNotificationPreference
 from app.models.merchant import Business
-from app.services.business_intelligence_service import build_daily_report
-from app.services.financial_calendar import business_now, business_today
+from app.services.business_intelligence_service import (
+    build_daily_report,
+    build_period_report,
+)
+from app.services.financial_calendar import (
+    business_now,
+    business_timezone,
+    business_today,
+    week_bounds,
+)
+
+logger = logging.getLogger(__name__)
 
 # Seuil d'alerte « dépense inhabituelle » identique à
 # business_intelligence_service.generate_alerts : pas de nouveau seuil inventé.
@@ -68,10 +81,15 @@ def _prefs_or_create(db: Session, business_id: str) -> BusinessNotificationPrefe
         .first()
     )
     if prefs is None:
+        # Mêmes valeurs par défaut que le service de notifications : sinon un
+        # commerce créé ici n'aurait aucune catégorie active et ne recevrait
+        # jamais les relances « report ».
+        from app.services.notification_service import DEFAULT_CATEGORIES, DEFAULT_CHANNELS
+
         prefs = BusinessNotificationPreference(
             business_id=business_id,
-            enabled_categories_json="[]",
-            channels_json='["in_app","voice"]',
+            enabled_categories_json=json.dumps(list(DEFAULT_CATEGORIES)),
+            channels_json=json.dumps(list(DEFAULT_CHANNELS)),
             whatsapp_consent=False,
         )
         db.add(prefs)
@@ -93,8 +111,6 @@ def set_whatsapp_proactive_consent(
     if enabled:
         # Ajouter le canal WhatsApp sans écraser les préférences existantes.
         try:
-            import json
-
             channels = json.loads(prefs.channels_json or '["in_app","voice"]')
             if not isinstance(channels, list):
                 channels = ["in_app", "voice"]
@@ -390,4 +406,272 @@ def notify_whatsapp_proactive(
         )
         if notification is not None:
             created.append(notification.id)
+    return created
+
+
+# --------------------------------------------------------------------------- #
+# Relances planifiées : bilan du jour et bilan de la semaine
+# --------------------------------------------------------------------------- #
+
+
+def _fr_date(value: date) -> str:
+    return value.strftime("%d/%m/%Y")
+
+
+def _daily_has_activity(report) -> bool:
+    """Vrai dès qu'une écriture du jour existe : aucune relance à vide."""
+    return bool(
+        getattr(report.sales, "count", 0)
+        or getattr(report.expenses, "count", 0)
+        or getattr(report.collections, "repayments", 0)
+        or getattr(report.receivables, "new_credit", 0)
+        or getattr(report.receivables, "repayments_received", 0)
+    )
+
+
+def build_daily_recap(
+    db: Session,
+    *,
+    business_id: str,
+    report_date: date | None = None,
+    now: datetime | None = None,
+) -> tuple[str, bool]:
+    """Texte de relance du soir + ``True`` si la journée contient des faits.
+
+    Le corps reprend mot pour mot le bilan calculé par le backend : aucun
+    montant n'est recalculé ni inventé ici.
+    """
+    report = build_daily_report(
+        db, business_id=business_id, report_date=report_date, now=now
+    )
+    header = f"🔔 *Bilan du jour — {_fr_date(report.report_date)}*"
+    if not _daily_has_activity(report):
+        return (
+            f"{header}\n\n"
+            "Aucune vente, dépense ni remboursement enregistré aujourd'hui. "
+            "Rien n'est inventé : si tu as fait des opérations, écris-les moi "
+            "et je les prépare pour confirmation.\n\n"
+            "Tu peux aussi demander « quel est mon solde ? »."
+        ), False
+    lines = [header, "", report.text]
+    solde = report.financial.theoretical_cash_total
+    if solde is not None:
+        lines.append(
+            f"• Solde théorique des comptes : {_money(solde, report.currency)} "
+            "(calcul backend, pas un comptage physique)."
+        )
+    lines.append("")
+    lines.append(
+        "Réponds « détail du jour », « qui me doit ? » ou « conseils » pour aller plus loin."
+    )
+    return "\n".join(lines), True
+
+
+def build_weekly_recap(
+    db: Session,
+    *,
+    business_id: str,
+    week_start: date | None = None,
+    now: datetime | None = None,
+) -> tuple[str, bool]:
+    """Texte de relance hebdomadaire + ``True`` si la semaine contient des faits."""
+    period = build_period_report(
+        db, business_id, "weekly", period_start=week_start, now=now
+    )
+    facts = period.facts or {}
+    # Le bilan hebdomadaire est agrégé sur les transactions confirmées : les
+    # clés utiles sont ``activity`` (ventes/transactions) et ``expenses_total``.
+    activity_facts = facts.get("activity") or {}
+    revenue = int(
+        activity_facts.get("sales_total")
+        or facts.get("collected_sales_total")
+        or 0
+    )
+    expenses = int(facts.get("expenses_total") or 0)
+    transaction_count = int(activity_facts.get("transaction_count") or 0)
+    activity = bool(revenue or expenses or transaction_count)
+    header = (
+        f"📅 *Bilan de la semaine — du {_fr_date(period.period_start)} "
+        f"au {_fr_date(period.period_end)}*"
+    )
+    if not activity:
+        return (
+            f"{header}\n\n"
+            "Aucune opération enregistrée sur cette semaine dans le backend. "
+            "Je ne fabrique pas de tendance sans faits.\n\n"
+            "Enregistre tes ventes et dépenses, je préparerai le bilan suivant."
+        ), False
+    lines = [header, "", period.text]
+    solde_semaine = facts.get("expected_cash_total")
+    if solde_semaine is not None:
+        lines.append(
+            f"• Solde théorique des comptes : "
+            f"{_money(solde_semaine, period.currency)} (calcul backend)."
+        )
+    lines.append("")
+    lines.append(
+        "Demande-moi « compare avec la semaine dernière » ou "
+        "« quels produits marchent le mieux ? » pour approfondir."
+    )
+    return "\n".join(lines), True
+
+
+def _recap_exists(db: Session, business_id: str, dedup_key: str) -> bool:
+    """Vérification bon marché avant de recalculer un bilan complet."""
+    from app.models.intelligence import BusinessNotification
+
+    return (
+        db.query(BusinessNotification)
+        .filter(
+            BusinessNotification.business_id == business_id,
+            BusinessNotification.dedup_key == dedup_key,
+        )
+        .first()
+        is not None
+    )
+
+
+# Un balayage par heure et par processus : les relances sont idempotentes en
+# base, mais recalculer un bilan complet à chaque tour du worker serait inutile.
+_LAST_SWEEP: dict[str, datetime] = {}
+
+
+def _sweep_due(cfg: Settings) -> bool:
+    interval = max(60, int(getattr(cfg, "whatsapp_recap_sweep_seconds", 3600)))
+    last = _LAST_SWEEP.get("at")
+    current = datetime.now(timezone.utc)
+    if last is not None and (current - last).total_seconds() < interval:
+        return False
+    _LAST_SWEEP["at"] = current
+    return True
+
+
+def reset_recap_sweep_state() -> None:
+    """Réinitialise le garde-fou mémoire (tests, redémarrage explicite)."""
+    _LAST_SWEEP.clear()
+
+
+def _business_local_now(
+    business: Business, now: datetime | None
+) -> datetime:
+    if now is None:
+        return business_now(business)
+    if now.tzinfo is None:
+        return now.replace(tzinfo=timezone.utc).astimezone(business_timezone(business))
+    return now.astimezone(business_timezone(business))
+
+
+def generate_scheduled_recaps(
+    db: Session,
+    *,
+    now: datetime | None = None,
+    settings: Settings | None = None,
+    business_ids: list[str] | None = None,
+    force: bool = False,
+) -> list[str]:
+    """Crée au plus une relance « bilan du jour » et une « bilan de semaine ».
+
+    Règles :
+    - consentement WhatsApp explicite obligatoire, sinon rien n'est créé ;
+    - une seule notification par jour et par semaine et par commerce, garantie
+      par ``dedup_key`` ;
+    - aucune relance si la période ne contient aucune opération ;
+    - aucune écriture financière : uniquement une notification à partir des
+      rapports backend.
+    """
+    cfg = settings or get_settings()
+    if not cfg.whatsapp_recap_enabled:
+        return []
+    if not force and not _sweep_due(cfg):
+        return []
+
+    from app.services.notification_service import create_notification
+
+    query = db.query(BusinessNotificationPreference).filter(
+        BusinessNotificationPreference.whatsapp_consent.is_(True)
+    )
+    if business_ids is not None:
+        if not business_ids:
+            return []
+        query = query.filter(
+            BusinessNotificationPreference.business_id.in_(business_ids)
+        )
+    limit = max(1, int(cfg.whatsapp_recap_max_businesses))
+    prefs_rows = query.limit(limit).all()
+
+    created: list[str] = []
+    for prefs in prefs_rows:
+        business = db.get(Business, prefs.business_id)
+        if business is None:
+            continue
+        local_now = _business_local_now(business, now)
+        if local_now.hour < int(cfg.whatsapp_recap_hour):
+            continue
+
+        day = local_now.date()
+        daily_dedup_key = f"recap:daily:{business.id}:{day.isoformat()}"
+        daily_text: str | None = None
+        daily_activity = False
+        if not _recap_exists(db, business.id, daily_dedup_key):
+            try:
+                daily_text, daily_activity = build_daily_recap(
+                    db, business_id=business.id, report_date=day, now=local_now
+                )
+            except Exception:  # noqa: BLE001 - une relance ne casse jamais le worker
+                logger.exception("recap_daily_failed business_id=%s", business.id)
+        if daily_text is not None:
+            if daily_activity:
+                notification = create_notification(
+                    db,
+                    business.id,
+                    category="report",
+                    priority="normal",
+                    title=f"Bilan du jour — {_fr_date(day)}",
+                    body=daily_text,
+                    data={"kind": "daily_recap", "basis": "fact", "date": day.isoformat()},
+                    dedup_key=daily_dedup_key,
+                    channels=["in_app", "whatsapp"],
+                    now=local_now,
+                )
+                if notification is not None:
+                    created.append(notification.id)
+
+        if (
+            cfg.whatsapp_recap_weekly_enabled
+            and local_now.weekday() == int(cfg.whatsapp_recap_weekly_weekday)
+        ):
+            week_start, week_end = week_bounds(day, business)
+            weekly_dedup_key = f"recap:weekly:{business.id}:{week_start.isoformat()}"
+            weekly_text: str | None = None
+            weekly_activity = False
+            if not _recap_exists(db, business.id, weekly_dedup_key):
+                try:
+                    weekly_text, weekly_activity = build_weekly_recap(
+                        db, business_id=business.id, week_start=week_start, now=local_now
+                    )
+                except Exception:  # noqa: BLE001
+                    logger.exception("recap_weekly_failed business_id=%s", business.id)
+            if weekly_text is not None:
+                if weekly_activity:
+                    notification = create_notification(
+                        db,
+                        business.id,
+                        category="report",
+                        priority="normal",
+                        title=(
+                            f"Bilan de la semaine — {_fr_date(week_start)} "
+                            f"au {_fr_date(week_end)}"
+                        ),
+                        body=weekly_text,
+                        data={
+                            "kind": "weekly_recap",
+                            "basis": "fact",
+                            "week_start": week_start.isoformat(),
+                        },
+                        dedup_key=weekly_dedup_key,
+                        channels=["in_app", "whatsapp"],
+                        now=local_now,
+                    )
+                    if notification is not None:
+                        created.append(notification.id)
     return created

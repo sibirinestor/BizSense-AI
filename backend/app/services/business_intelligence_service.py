@@ -131,7 +131,9 @@ def _gross_margin(sales: list[Sale]) -> tuple[int | None, int]:
             else:
                 cogs += int(Decimal(str(line.cost_price_snapshot)) * Decimal(str(line.quantity or 0)))
     if line_count == 0:
-        return 0, 0
+        # Aucune ligne vendue : le coût d'achat est inconnu. Afficher 0
+        # affirmerait une marge nulle à partir d'une donnée absente.
+        return None, 0
     if missing > 0:
         return None, missing
     return revenue - cogs, 0
@@ -308,7 +310,7 @@ def build_daily_report(
         theoretical = None
     declared, _, all_declared = _daily_close_declared(db, business_id, report_date)
     cash_gap = (declared - theoretical) if (all_declared and declared is not None and theoretical is not None) else None
-    if all_declared:
+    if all_declared and declared is not None and theoretical is not None:
         cash_gap_note = "Écart = soldes réels déclarés − argent attendu."
     elif declared is not None:
         cash_gap_note = "Déclaration partielle : écart non calculable de façon fiable."

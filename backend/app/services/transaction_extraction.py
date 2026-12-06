@@ -263,10 +263,12 @@ def _extract_name_after_keywords(text: str, keywords: list[str]) -> str | None:
         if m:
             candidate = m.group(1).strip(" .,!?:;")
             lowered = _normalize(candidate)
-            stopwords = {"me", "m", "nous", "a", "au", "aux", "pour", "de", "du", "le", "la", "les", "un", "une", "cash", "momo"}
+            stopwords = {"me", "m", "nous", "a", "au", "aux", "pour", "de", "du", "le", "la", "les", "un", "une", "cash", "momo", "me doit"}
             if lowered in stopwords:
                 continue
-            return " ".join(w.capitalize() for w in candidate.split())
+            cleaned = _clean_person_name(candidate)
+            if cleaned:
+                return cleaned
     return None
 
 
@@ -337,6 +339,10 @@ _NAME_FILLER_WORDS = {
     "mes",
     "un",
     "une",
+    # « Un client me doit… » ne contient aucun nom : « client » seul ne doit
+    # jamais devenir le nom du client dans l'aperçu.
+    "client",
+    "cliente",
     "cash",
     "espece",
     "especes",
@@ -349,8 +355,16 @@ _NAME_FILLER_WORDS = {
 }
 
 
+# Pronoms en tête de candidat : « le client m'a payé… » ne doit pas produire
+# un client nommé « M'a ». Ils sont ignorés tant qu'aucun nom n'a commencé.
+_LEADING_PRONOUN_TOKENS = {"me", "m'a", "ma", "m", "il", "elle", "lui"}
+
+
 def _clean_person_name(raw: str) -> str | None:
-    words = [w for w in raw.split() if _normalize(w) not in _NAME_FILLER_WORDS]
+    tokens = raw.split()
+    while tokens and _normalize(tokens[0]) in _LEADING_PRONOUN_TOKENS:
+        tokens.pop(0)
+    words = [w for w in tokens if _normalize(w) not in _NAME_FILLER_WORDS]
     if not words:
         return None
     return " ".join(w.capitalize() for w in words)
@@ -360,7 +374,10 @@ def _leading_person_name(raw: str) -> str | None:
     """« kossi en mobile » → « Kossi » : s'arrête au premier mot non nominal."""
     words: list[str] = []
     for word in raw.split():
-        if _normalize(word) in _NAME_FILLER_WORDS:
+        normalized_word = _normalize(word)
+        if normalized_word in _NAME_FILLER_WORDS or (
+            not words and normalized_word in _LEADING_PRONOUN_TOKENS
+        ):
             if words:
                 break
             continue
@@ -407,9 +424,20 @@ def _detect_transfer_accounts(text: str) -> tuple[str | None, str | None]:
 
 
 def _looks_like_transfer(text: str) -> bool:
-    return _contains_any(text, ["transfert", "transferer", "transfere", "deplace"]) and _contains_any(
+    if _contains_any(text, ["transfert", "transferer", "transfere", "deplace"]) and _contains_any(
         text,
         ["cash", "espece", "especes", "caisse", "momo", "flooz", "tmoney", "mobile money", "compte"],
+    ):
+        return True
+    # « J'ai retiré 5 000 de Flooz pour mettre dans la caisse » : les deux
+    # comptes sont nommés avec un verbe de déplacement — c'est un transfert
+    # interne, pas un retrait personnel (qui ne cite qu'un seul compte).
+    has_cash = _contains_any(text, _CASH_ACCOUNT_TOKENS)
+    has_momo = _contains_any(text, _MOBILE_MONEY_ACCOUNT_TOKENS)
+    return (
+        has_cash
+        and has_momo
+        and _contains_any(text, ["retire", "retirer", "mis", "mettre", "verse", "depose"])
     )
 
 
@@ -418,7 +446,13 @@ def _looks_like_credit_sale(text: str) -> bool:
 
 
 def _looks_like_repayment(text: str) -> bool:
-    return _contains_any(text, ["rembourse", "remboursement", "a paye sa dette", "regle sa dette"])
+    if _contains_any(text, ["rembourse", "remboursement", "a paye sa dette", "regle sa dette"]):
+        return True
+    # « Le client m'a payé les 10 000 qu'il me devait » : verbe de paiement
+    # + référence à la dette = remboursement, même sans le mot « rembourser ».
+    return _contains_any(text, ["paye", "paie", "regle"]) and _contains_any(
+        text, ["devait", "dette", "me doit"]
+    )
 
 
 def _looks_like_supplier_payment(text: str) -> bool:
@@ -478,6 +512,7 @@ def _looks_like_sale(text: str) -> bool:
         text,
         [
             "vendu",
+            "vendre",
             "vente",
             "j'ai vendu",
             "j ai vendu",

@@ -43,6 +43,22 @@ export function clearStalePairingIdentity(creds: PairingCredentials): boolean {
   return true;
 }
 
+// Baileys livre les messages reçus pendant une déconnexion via les events
+// `append` (synchronisation d'historique), pas `notify`. Seuls les messages
+// très récents sont rejoués ; le backend déduplique par external_message_id,
+// donc un rejeu ne peut jamais créer de double opération.
+export function isRecentAppendMessage(
+  message: { messageTimestamp?: unknown },
+  nowMs: number = Date.now(),
+  windowMs: number = 5 * 60_000,
+): boolean {
+  const raw = message.messageTimestamp;
+  const tsSeconds = typeof raw === 'number' ? raw : Number(String(raw ?? 0));
+  if (!Number.isFinite(tsSeconds) || tsSeconds <= 0) return false;
+  const ageMs = nowMs - tsSeconds * 1000;
+  return ageMs >= -60_000 && ageMs <= windowMs;
+}
+
 export type BaileysHooks = {
   onLinkedChange?: (linked: boolean) => void;
   onStateChange?: (state: GatewayState) => void;
@@ -184,8 +200,13 @@ export async function startBaileys(config: GatewayConfig, hooks: BaileysHooks = 
           });
       });
       active.ev.on('messages.upsert', ({ messages, type }) => {
-        if (type !== 'notify') return;
-        for (const message of messages) void handleIncoming(active, config, message);
+        for (const message of messages) {
+          if (type === 'notify') {
+            void handleIncoming(active, config, message);
+          } else if (type === 'append' && isRecentAppendMessage(message)) {
+            void handleIncoming(active, config, message);
+          }
+        }
       });
       active.ev.on('connection.update', async ({ connection, lastDisconnect, qr, isNewLogin }) => {
         const closeStatus = (lastDisconnect?.error as { output?: { statusCode?: number } } | undefined)?.output?.statusCode ?? '-';

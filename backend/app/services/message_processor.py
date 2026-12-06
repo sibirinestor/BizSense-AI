@@ -87,10 +87,12 @@ from app.services.assistant_insights import (
 from app.services.business_advisor import answer_business_intelligence
 from app.services.conversation_orchestrator import run_conversation_planner
 from app.services.transaction_extraction import (
+    AMOUNT_TOKEN_RE,
     get_transaction_extractor,
     has_negative_amount,
     looks_like_new_transaction,
 )
+from app.services.french_numbers import find_word_amounts
 from app.services.transaction_service import (
     TransactionServiceError,
     cancel_transaction,
@@ -408,8 +410,8 @@ _GREETING_ONLY_AGAIN_RE = re.compile(
 )
 
 _SOCIAL_ONLY_RE = re.compile(
-    r"^\s*(comment (?:tu|vous|ca|ça) va(?:s)?|ca va|ça va|how are you|how's it going|"
-    r"tu vas bien|vous allez bien)[\s!.,?]*$",
+    r"^\s*(comment (?:tu|vous|ca|ça) va(?:s)?|comment vas[- ]tu|comment allez[- ]vous|"
+    r"ca va|ça va|how are you|how's it going|tu vas bien|vous allez bien)[\s!.,?]*$",
     re.IGNORECASE,
 )
 
@@ -440,6 +442,7 @@ _PROACTIVE_CONSENT_OFF_RE = re.compile(
 _CANCEL_ALONE_RE = re.compile(r"^\s*(annuler|annule|cancel)[\s!.,?]*$", re.IGNORECASE)
 
 _MENU_ONLY_RE = re.compile(r"^\s*(menu principal|menu|options?|retour|back)[\s!.,?]*$", re.IGNORECASE)
+_LINK_REQUEST_RE = re.compile(r"\blien\b.*\bsite\b|\bsite\b.*\blien\b", re.IGNORECASE)
 
 _MENU_CHOICE_RE = re.compile(r"^\s*(?:menu:)?([1-8])[\s!.,?]*$", re.IGNORECASE)
 
@@ -744,8 +747,47 @@ _PAYMENT_OR_TYPE_WORDS_RE = re.compile(
 )
 
 
+def _strip_amounts(text: str) -> str:
+    """Retire les montants (chiffres et lettres) d'un texte, pour qu'une
+    correction explicite ne laisse pas deux valeurs contradictoires.\n
+    Sert uniquement lorsqu'un indice de correction est détecté : on conserve
+    le reste du contexte (type d'opération, produit, client) et on laisse le
+    nouveau montant apporté par la précision prendre la place de l'ancien.\n    """
+    result = AMOUNT_TOKEN_RE.sub(" ", text or "")
+    for word_amount in find_word_amounts(text):
+        if word_amount.text:
+            result = result.replace(word_amount.text, " ")
+    return re.sub(r"\s+", " ", result).strip()
+
+
+_CORRECTION_CUES = (
+    "non",
+    "voulais dire",
+    "je voulais",
+    "plutot",
+    "plutôt",
+    "en fait",
+    "corrige",
+    "rectifie",
+    "pas ",
+)
+
+
+def _has_amount(text: str) -> bool:
+    if AMOUNT_TOKEN_RE.search(text or ""):
+        return True
+    return bool(find_word_amounts(text))
+
+
 def _merge_clarification_answer(source_text: str, answer: str, payload: PendingConfirmationPayload) -> str:
-    """Merge a short answer into the original message without losing its context."""
+    """Merge a short answer into the original message without losing its context.
+
+    Une précision qui corrige explicitement un montant (« non, je voulais dire
+    trente-cinq mille ») remplace l'ancienne valeur au lieu de la conserver :
+    on retire les montants de la demande d'origine et on ajoute la précision.
+    Si la correction est incertaine (aucun indice explicite), on conserve le
+    comportement précédent, qui peut déclencher une demande de clarification
+    plutôt que de choisir arbitrairement.\n    """
     asks_customer = any(
         op.needs_clarification
         and op.clarification_question
@@ -761,6 +803,15 @@ def _merge_clarification_answer(source_text: str, answer: str, payload: PendingC
         and not _PAYMENT_OR_TYPE_WORDS_RE.search(clean.lower())
     ):
         return f"{source_text}. Précision: pour le client {clean}".strip()
+
+    lowered = clean.lower()
+    is_correction = any(cue in lowered for cue in _CORRECTION_CUES) and _has_amount(clean)
+    if is_correction:
+        stripped = _strip_amounts(source_text)
+        if stripped:
+            return f"{stripped}. Précision (remplace le montant): {clean}".strip()
+        return f"Précision (remplace le montant): {clean}".strip()
+
     return f"{source_text}. Précision: {clean}".strip()
 
 
@@ -1301,7 +1352,6 @@ async def _handle_clarification(
             business_id=conversation.business_id,
             text=text,
             locale=locale,
-            conversation_id=conversation.id,
         )
         body = answer or (
             "J'ai annulé l'opération en attente. Reprécise-la si tu veux "
@@ -1793,7 +1843,7 @@ async def _handle_turn(
         "whatsapp",
         "whatsapp_simulated",
         "web_text",
-    } and _looks_like_consultation(text):
+    } and _looks_like_consultation(text) and _small_talk_reply(text, locale=response_locale) is None:
         previous_text = _last_inbound_text(
             db, conversation=conversation, current=inbound
         )
@@ -2015,6 +2065,14 @@ async def _handle_turn(
         return [msg], ConversationState.IDLE
     if _PROACTIVE_RE.fullmatch(text or ""):
         return await _handle_proactive(db, provider, conversation, wa_id)
+
+    # Demande de lien du site : réponse déterministe, sans consultation ni IA.
+    if _LINK_REQUEST_RE.search(text or ""):
+        msg = await _reply(
+            db, provider, conversation, wa_id,
+            "Voici le lien de BizSense AI : https://bizsense-ai.pages.dev",
+        )
+        return [msg], ConversationState.IDLE
 
     # Planificateur conversationnel central (Claude Haiku 5.5 via RodiumAI).
     # Désactivé par défaut. Les brouillons d'opération complets restent au flux
