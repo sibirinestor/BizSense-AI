@@ -923,4 +923,7 @@ def looks_like_sale_description(text: str | None) -> bool:
     for match in _NUM_THEN_WORD_RE.finditer(normalized):
         if match.group(1) not in _NON_PRODUCT_WORDS:
             return True
+    # Quantité accolée au produit (« 4sacs de riz »), fréquente en saisie rapide.
+    if re.search(r"(?<!\d)\d{1,3}[a-zà-ÿ]{2,}", normalized):
+        return True
     return False
