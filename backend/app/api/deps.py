@@ -1,3 +1,4 @@
+import os
 from collections.abc import Generator
 
 from fastapi import Depends, HTTPException, Request, status
@@ -25,6 +26,7 @@ from app.core.session_cookies import (
 )
 from app.db.session import SessionLocal
 from app.integrations.whatsapp_cloud import WhatsAppCloudProvider
+from app.messaging.baileys import BaileysGatewayProvider
 from app.messaging.base import MessagingProvider
 from app.messaging.simulated import SimulatedWhatsAppProvider
 from app.models.enums import UserRole
@@ -81,10 +83,18 @@ def _build_cloud_messaging_provider(settings) -> MessagingProvider:
 
 
 def get_messaging_provider() -> MessagingProvider:
-    """Canal conversationnel : Cloud API dès que la configuration est active."""
+    """Canal d'envoi : Cloud API, ou gateway Baileys proactif si configuré."""
     settings = get_settings()
-    if (settings.whatsapp_provider or "").strip().lower() in {"cloud", "meta"}:
+    provider_name = (settings.whatsapp_provider or "").strip().lower()
+    if provider_name in {"cloud", "meta"}:
         return _build_cloud_messaging_provider(settings)
+    if provider_name == "baileys":
+        gateway_url = os.environ.get("BAILEYS_GATEWAY_URL", "").strip()
+        gateway_token = (settings.baileys_internal_token or "").strip()
+        if gateway_url and gateway_token:
+            return BaileysGatewayProvider(base_url=gateway_url, token=gateway_token)
+        # Sans gateway joignable configuré, jamais d'envoi inventé : simulé.
+        return _simulated_provider
     return _simulated_provider
 
 

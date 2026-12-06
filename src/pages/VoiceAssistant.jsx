@@ -16,6 +16,7 @@ import {
   readSpeakPreference,
   shouldResumeListening,
   writeSpeakPreference,
+  newTurnKey,
 } from '../lib/voiceSession.js'
 import { detectVoiceSupport, voiceUnsupportedLabel } from '../lib/voiceSupport.js'
 
@@ -164,7 +165,9 @@ function VoiceAudio({ src, durationMs }) {
       />
       {measuredMs ? (
         <span className="voice-turn__duration">Durée · {formatClock(measuredMs)}</span>
-      ) : null}
+      ) : (
+        <span className="voice-turn__duration">Durée · inconnue</span>
+      )}
     </div>
   )
 }
@@ -202,11 +205,10 @@ function HistoryList({ items, onOpen }) {
  * réutilisent le service de confirmation du backend.
  */
 export default function VoiceAssistant() {
-  const { user, business, refresh } = useStore()
+  const { user, business, businessId, refresh } = useStore()
   const { navigate } = useRouter()
   const firstName = firstNameOf(user?.name) || firstNameOf(business?.name)
   const displayName = user?.name || business?.name || 'Ama'
-  const businessId = business?.id
 
   const [turns, setTurns] = useState([])
   const flowRef = useRef(null)
@@ -520,7 +522,10 @@ export default function VoiceAssistant() {
         const info = describeVoiceError(sendError)
         setError(info)
         speak(info.message)
-        if (info.keyReusable) setRetry({ blob, durationMs, key })
+        // L'audio n'est jamais perdu : un nouvel envoi est proposé même après
+        // un échec de transcription, avec une clé d'idempotence fraîche si
+        // l'ancienne ne doit pas être réutilisée.
+        setRetry({ blob, durationMs, key: info.keyReusable ? key : newTurnKey() })
         busyRef.current = false
         setBusy(false)
       }
@@ -830,11 +835,12 @@ export default function VoiceAssistant() {
                       {pendingOperations.map((operation) => (
                         <li key={operation.id || operation.client_id}>
                           <span className="voice-pending__type">
-                            {operation.type === 'income'
-                              ? 'Encaissement'
-                              : operation.type === 'expense'
-                                ? 'Dépense'
-                                : operation.type}
+                            {OPERATION_LABELS[operation.type] ||
+                              (operation.type === 'income'
+                                ? 'Encaissement'
+                                : operation.type === 'expense'
+                                  ? 'Dépense'
+                                  : operation.type)}
                           </span>
                           <strong className="voice-pending__amount">
                             {formatFCFA(operation.amount)}

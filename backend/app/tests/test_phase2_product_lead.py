@@ -264,7 +264,9 @@ def test_whatsapp_cancel_last_operation_requires_explicit_confirmation(db_sessio
     db_session.commit()
 
     prompt = send("annuler la dernière opération")
-    assert "Voulez-vous annuler" in prompt.outbound_messages[0].body_text
+    # Formulation actuelle du prompt de confirmation (tutoiement).
+    assert "annuler une dépense" in prompt.outbound_messages[0].body_text
+    assert "3 pour annuler" in prompt.outbound_messages[0].body_text
     db_session.refresh(tx)
     assert tx.status == TransactionStatus.CONFIRMED
 

@@ -25,6 +25,12 @@ type InboundMessage = {
     listResponseMessage?: { singleSelectReply?: { selectedRowId?: string | null } | null; title?: string | null; description?: string | null } | null;
     interactiveResponseMessage?: { nativeFlowResponseMessage?: { name?: string | null; paramsJson?: string | null } | null } | null;
     nativeFlowResponseMessage?: { name?: string | null; paramsJson?: string | null } | null;
+    audioMessage?: {
+      mimetype?: string | null;
+      seconds?: number | null;
+      fileLength?: number | string | { toString(): string } | null;
+      ptt?: boolean | null;
+    } | null;
   } | null;
 };
 
@@ -71,7 +77,17 @@ export type InboundPrivateText = {
   replyJid: string;
 };
 
-export function allowedPrivateTextMessage(message: InboundMessage, allowedNumbers: Set<string>, allowAll: boolean = false): InboundPrivateText | null {
+export type PrivateSenderContext = {
+  sender: string;
+  id: string;
+  replyJid: string;
+};
+
+export function resolvePrivateSender(
+  message: InboundMessage,
+  allowedNumbers: Set<string>,
+  allowAll: boolean = false,
+): PrivateSenderContext | null {
   const key = message.key;
   const jid = key?.remoteJid;
   const alt = key?.remoteJidAlt;
@@ -88,12 +104,46 @@ export function allowedPrivateTextMessage(message: InboundMessage, allowedNumber
     (phone): phone is string => Boolean(phone && (allowAll || allowedNumbers.has(phone))),
   );
   if (!sender) return null;
-  const text = inboundText(message);
-  if (!text) return null;
   // Prefer the chat the message came from (including LID), fall back to the
   // canonical phone JID only when the source chat is not a private chat.
   const replyJid = candidates.find(
     (candidate): candidate is string => Boolean(candidate && PRIVATE_CHAT_JID.test(candidate)),
   ) ?? `${sender}@s.whatsapp.net`;
-  return { sender, text, id, replyJid };
+  return { sender, id, replyJid };
+}
+
+export function allowedPrivateTextMessage(message: InboundMessage, allowedNumbers: Set<string>, allowAll: boolean = false): InboundPrivateText | null {
+  const senderCtx = resolvePrivateSender(message, allowedNumbers, allowAll);
+  if (!senderCtx) return null;
+  const text = inboundText(message);
+  if (!text) return null;
+  return { ...senderCtx, text };
+}
+
+export type InboundPrivateAudio = PrivateSenderContext & {
+  mimeType: string;
+  seconds?: number;
+  fileLength?: number;
+};
+
+export function allowedPrivateAudioMessage(
+  message: InboundMessage,
+  allowedNumbers: Set<string>,
+  allowAll: boolean = false,
+): InboundPrivateAudio | null {
+  const audio = message.message?.audioMessage;
+  if (!audio) return null;
+  const senderCtx = resolvePrivateSender(message, allowedNumbers, allowAll);
+  if (!senderCtx) return null;
+  const seconds = typeof audio.seconds === 'number' && audio.seconds >= 0 ? audio.seconds : undefined;
+  const rawLength = audio.fileLength;
+  const fileLength = typeof rawLength === 'number' && rawLength >= 0
+    ? rawLength
+    : (rawLength != null && /^\d+$/.test(String(rawLength)) ? Number(String(rawLength)) : undefined);
+  return {
+    ...senderCtx,
+    mimeType: audio.mimetype || 'audio/ogg; codecs=opus',
+    seconds,
+    fileLength,
+  };
 }

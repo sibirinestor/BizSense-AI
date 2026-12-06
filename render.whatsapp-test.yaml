@@ -68,12 +68,28 @@ services:
       - key: RODIUM_API_KEY
         # Secret copié manuellement depuis le backend principal ; jamais commité.
         sync: false
-      - key: TRANSCRIPTION_PROVIDER
+      - key: CONVERSATION_PLANNER_PROVIDER
+        # Explicite : le défaut commité est none, le WIP concurrent propose
+        # auto. Épinglé à none tant que l'activation du planner n'est pas
+        # validée sur cet environnement (évite toute activation implicite).
         value: none
+      - key: TRANSCRIPTION_PROVIDER
+        value: rodium
+      - key: TRANSCRIPTION_FALLBACK_PROVIDERS
+        value: groq
+      - key: GROQ_API_URL
+        value: https://api.groq.com/openai/v1
+      - key: GROQ_STT_MODEL
+        value: whisper-large-v3
+      - key: GROQ_API_KEY
+        # Secret copié manuellement depuis le backend principal ; jamais commité.
+        sync: false
       - key: EMAIL_PROVIDER
         value: console
       - key: BAILEYS_INTERNAL_ENABLED
         value: "true"
+      - key: BAILEYS_GATEWAY_URL
+        value: https://bizsense-wa-gateway.onrender.com
       - key: BAILEYS_DEMO_MAPPINGS_JSON
         # Mapping EXPLICITE par numéro autorisé (pas de wildcard "*").
         # Les IDs correspondent au commerce créé par

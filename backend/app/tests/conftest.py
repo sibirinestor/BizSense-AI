@@ -1,4 +1,5 @@
 import os
+import tempfile
 from pathlib import Path
 
 import pytest
@@ -6,9 +7,14 @@ from fastapi.testclient import TestClient
 from sqlalchemy import text
 
 # Configure isolated SQLite DB before importing app modules that build engines.
-# BIZ_TEST_DB_PATH permet des exécutions concurrentes sans verrou partagé.
+# Chaque processus pytest reçoit son propre fichier (BIZ_TEST_DB_PATH reste
+# prioritaire) : deux suites lancées en parallèle ne se suppriment plus la
+# base l'une de l'autre à l'import (erreur « disk I/O » observée en Mission 13).
 TEST_DB_PATH = Path(
-    os.environ.get("BIZ_TEST_DB_PATH", str(Path(__file__).resolve().parent / "test_bizsense.db"))
+    os.environ.get(
+        "BIZ_TEST_DB_PATH",
+        str(Path(tempfile.gettempdir()) / f"bizsense-test-{os.getpid()}.db"),
+    )
 )
 # Par défaut, la suite utilise SQLite pour rester rapide et isolée. Le job CI
 # PostgreSQL active explicitement ``BIZ_TEST_USE_POSTGRES=1`` pour faire tourner
