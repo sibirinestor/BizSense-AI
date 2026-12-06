@@ -70,6 +70,9 @@ def test_natural_mid_sentence_balance_questions_are_consultations():
     # Une écriture ordinaire ne doit pas basculer en consultation.
     assert _looks_like_consultation("J'ai vendu 3 sacs de riz à 2000 chacun") is False
     assert _looks_like_consultation("J'ai payé 5000 de transport en cash") is False
+    # Brouillon sans montant : le classifieur renvoie QUERY_EXPENSES, mais le
+    # tour doit rester sur l'extraction pour demander le montant manquant.
+    assert _looks_like_consultation("J'ai payé le transport.") is False
 
 
 def test_paid_variants_still_match():

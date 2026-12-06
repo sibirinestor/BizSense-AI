@@ -792,17 +792,15 @@ def _looks_like_consultation(text: str) -> bool:
         return True
     # Une demande de conseil ou d'analyse peut être formulée sans point
     # d'interrogation (« conseille-moi pour cette semaine »).
+    # Volontairement pas les intents QUERY_* : le classifieur renvoie
+    # QUERY_EXPENSES pour un brouillon sans montant (« J'ai payé le
+    # transport. »), qui doit rester sur le parcours d'extraction pour
+    # déclencher la clarification du montant, pas une consultation.
     return classify_intent(cleaned).intent in {
         AssistantIntent.ASK_ADVICE,
         AssistantIntent.ANALYZE_PERFORMANCE,
         AssistantIntent.ASK_EXPLANATION,
         AssistantIntent.COMPARE_PERIODS,
-        AssistantIntent.QUERY_BALANCE,
-        AssistantIntent.QUERY_SALES,
-        AssistantIntent.QUERY_EXPENSES,
-        AssistantIntent.QUERY_MOBILE_MONEY,
-        AssistantIntent.QUERY_STOCK,
-        AssistantIntent.MANAGE_CREDITS,
     }
 
 
