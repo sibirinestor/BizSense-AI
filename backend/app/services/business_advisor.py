@@ -685,13 +685,13 @@ def _answer_data_quality(db: Session, business: Business, today: date) -> str:
 
 
 _TOPIC_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
-    ("health", re.compile(r"\bcomment (?:va|se porte)\b|\bsant[ée] de mon commerce\b", re.I)),
+    ("health", re.compile(r"\bcomment (?:va|se porte)\b|\bsant[ée] de mon commerce\b|\bsituation de mon commerce\b|\bpoint sur mon commerce\b|\bça va\b|\bca va\b", re.I)),
     ("top_products", re.compile(r"\bmeilleurs? produits?\b|\btop produits?\b|\bproduits? .*mieux\b|\bproduits? .*marchent\b|\bproduit .*se vend\b|\barticle .*se vend\b", re.I)),
     ("top_expenses", re.compile(r"\bprincipales? d[ée]penses?\b|\bpostes? de d[ée]pense\b|\bd[ée]penses? .*p[èe]sent\b|\bd[ée]penses? .*plus\b|\bo[ùu] part mon argent\b", re.I)),
     ("sales_trend", re.compile(r"\bventes? .*(?:augment|progress|grimp|[ée]volu)|\b[ée]volution des ventes\b", re.I)),
     ("expenses_trend", re.compile(r"\bd[ée]penses? .*(?:augment|progress|grimp|[ée]volu)|\b[ée]volution des d[ée]penses\b", re.I)),
-    ("receivables", re.compile(r"\bclients? .*doivent|\bclients? .*dettes?\b|\bqui me doit\b|\bcr[ée]ances?\b", re.I)),
-    ("stock", re.compile(r"\bproduits? .*surveiller|\bproduits? .*attention\b|\bstock faible\b|\brupture\b", re.I)),
+    ("receivables", re.compile(r"\bclients? .*doivent|\bclients? .*dettes?\b|\bqui me doit\b|\bcr[ée]ances?\b|\bdettes? clients?\b|\bimpay[ée]s?\b", re.I)),
+    ("stock", re.compile(r"\bproduits? .*surveiller|\bproduits? .*attention\b|\bstock faible\b|\brupture\b|\bmanque de stock\b|\bplus de stock\b", re.I)),
     ("weekly_changes", re.compile(r"\bchangements? importants?\b|\bmouvements? importants?\b|\bqu'est-ce qui a chang[ée]\b", re.I)),
     ("cash_drop", re.compile(r"\bsolde de caisse\b.*diminu|\bcaisse\b.*baiss", re.I)),
     ("data_quality", re.compile(r"\binformations? .*(?:mieux enregistrer|manqu|compl[ée]ter)|\bdonn[ée]es? .*(?:manqu|compl[ée]ter)", re.I)),
