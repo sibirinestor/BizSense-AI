@@ -122,7 +122,14 @@ _AMOUNT_RE = re.compile(
 )
 _PREFIX_RE = re.compile(
     r"^(?:j[\'’]?ai\s+vendu|jai\s+vendu|j\s+ai\s+vendu|j[\'’]?ai\s+fait\s+une\s+vente\s+de|"
-    r"une\s+vente\s+de|vente\s+de|vendu|vends|je\s+viens\s+de\s+vendre|vendre)\s+",
+    r"une\s+vente\s+de|vente\s+de|vendu|vends|vdu|je\s+viens\s+de\s+vendre|vendre)\s+",
+    re.IGNORECASE,
+)
+# Pattern court des commerçants : « 3 sacs de riz 1500 cash » — montant nu en
+# fin de ligne, lu comme prix unitaire (ambigu : à confirmer dans l'aperçu).
+_SHORTHAND_PRICE_SUFFIX_RE = re.compile(
+    r"\s+(?P<amount>\d[\d \u00a0.,]*)(?:\s*(?:fcfa|f\s*cfa|cfa|francs?|xof|f))?"
+    r"(?:\s+(?:cash|momo|flooz|t-?money|especes?|mobile\s+money))?\s*$",
     re.IGNORECASE,
 )
 _PARTITIVE_RE = re.compile(r"^(?:du|de\s+la|de\s+l[\'’]?|des|le|la|les)\s+(.+)$", re.IGNORECASE)
@@ -157,7 +164,7 @@ _CLIENT_PURCHASE_PREFIX_RE = re.compile(
     re.IGNORECASE,
 )
 _SALE_HINT_RE = re.compile(
-    r"\b(?:vendu|vends|vente|vendre|encaisse|encaissement)\b", re.IGNORECASE
+    r"\b(?:vendu|vends|vdu|vente|vendre|encaisse|encaissement)\b", re.IGNORECASE
 )
 _CLIENT_PURCHASE_HINT_RE = re.compile(
     r"\bclient\b.*\b(?:prend|prendre|pris|achete|paye)\b|\ba\s+credit\b",
@@ -361,6 +368,11 @@ def parse_product_phrase(raw_clause: str) -> ExtractedSaleLine | None:
         if m_price:
             documented_price = _parse_amount(m_price.group(1))
             remainder = remainder[: m_price.start()].strip()
+        elif quantity is not None and (
+            m_short := _SHORTHAND_PRICE_SUFFIX_RE.search(remainder)
+        ):
+            documented_price = _parse_amount(m_short.group("amount"))
+            remainder = remainder[: m_short.start()].strip()
         else:
             # « trois sacs de riz à cinq mille chacun » : le prix peut être dicté
             # en lettres. On ne consomme la queue que si elle contient un montant.

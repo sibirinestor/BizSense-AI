@@ -343,3 +343,14 @@ def test_sale_extraction_prompt_covers_merchant_shorthand():
 
     assert "vdu" in _SYSTEM_PROMPT
     assert "5k" in _SYSTEM_PROMPT
+
+
+def test_merchant_shorthand_sale_phrase_parsed():
+    """« vdu 3 sacs de riz 1500 cash » : quantité + prix unitaire ambigu."""
+    from app.ai.sale_extraction import parse_product_phrase
+
+    line = parse_product_phrase("vdu 3 sacs de riz 1500 cash")
+    assert line is not None
+    assert float(line.quantity) == 3
+    assert line.unit_price == 1500
+    assert "riz" in line.product_text.lower()
