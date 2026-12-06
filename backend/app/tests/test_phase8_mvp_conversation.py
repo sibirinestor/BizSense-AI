@@ -224,7 +224,7 @@ def test_ai_intent_is_explicit_when_provider_is_disabled(client, db_session, aut
     _seed_close(db_session, auth_context["business_id"])
     number = "+22874000006"
     _sim(client, number, "Bonjour")
-    response = _sim(client, number, "Comment se porte mon commerce ?")
+    response = _sim(client, number, "Analyse ma dernière clôture")
     assert response.status_code == 200
     body = response.json()["outbound_messages"][0]["body_text"].lower()
     assert "analyse ia" in body
@@ -251,13 +251,15 @@ def test_ai_intent_uses_validated_snapshot_with_injected_provider(
 
     number = "+22874000007"
     _sim(client, number, "Bonjour")
-    response = _sim(client, number, "Comment se porte mon commerce ?")
+    response = _sim(client, number, "Analyse ma dernière clôture")
     assert response.status_code == 200, response.text
     body = response.json()["outbound_messages"][0]["body_text"]
-    assert "Analyse IA" in body
-    assert "Faits vérifiés" in body
-    assert "Hypothèses à vérifier" in body
-    assert "Les montants sont calculés par le backend" in body
+    # Réaction courte et déterministe : aucun pavé IA, aucune clé technique.
+    assert "Dernière clôture" in body
+    assert "Hypothèses" not in body
+    assert "Faits vérifiés" not in body
+    assert "close.difference" not in body
+    assert "Confiance" not in body
     assert provider.calls == 1
     assert len(client.get("/api/transactions").json()) == 1
 
@@ -314,6 +316,30 @@ def test_ai_analysis_flags_residual_and_receivables_not_cash():
     text = _format_ai_analysis(
         payload, SimpleNamespace(close_date=date(2026, 12, 1))
     )
-    assert "Précisions backend" in text
-    assert "5 000 FCFA" in text
-    assert "ne sont pas des encaissements" in text
+    assert "il resterait 5 000 FCFA" in text
+    assert "Créances ouvertes" in text
+    assert "pas encore reçu" in text
+    assert "close.difference" not in text
+
+
+def test_merchant_language_point_and_balance_requests(client, db_session, auth_context):
+    """Formulations orales : « fais le point » et « balance moi le business »
+    doivent donner le bilan du jour, pas une demande de précision."""
+    number = "+22874000008"
+    _sim(client, number, "Bonjour")
+    response = _sim(client, number, "fais le point stp")
+    assert response.status_code == 200, response.text
+    body = response.json()["outbound_messages"][0]["body_text"]
+    assert "Bilan de la journée" in body
+
+    response = _sim(client, number, "balance moi le business")
+    assert response.status_code == 200, response.text
+    body = response.json()["outbound_messages"][0]["body_text"]
+    assert "Bilan de la journée" in body
+
+
+def test_sale_extraction_prompt_covers_merchant_shorthand():
+    from app.ai.sale_extraction import _SYSTEM_PROMPT
+
+    assert "vdu" in _SYSTEM_PROMPT
+    assert "5k" in _SYSTEM_PROMPT

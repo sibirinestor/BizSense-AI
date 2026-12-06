@@ -386,10 +386,25 @@ async def deliver_whatsapp_otp(
     et l'exposition explicite du code dans les tests. Aucun fallback silencieux.
     """
     cfg = settings or get_settings()
+    from app.messaging.baileys import BaileysGatewayError, BaileysGatewayProvider
+    from app.services.phone_verification_service import build_verification_message
+
+    if isinstance(provider, BaileysGatewayProvider):
+        # Bot Baileys connecté : le code part en texte simple via la gateway,
+        # sans template Meta. C'est le canal des comptes WhatsApp-first.
+        try:
+            await provider.send_text(
+                destination,
+                build_verification_message(issued.code, max(1, issued.expires_in // 60)),
+            )
+        except BaileysGatewayError as exc:
+            logger.warning("Baileys OTP delivery failed.")
+            raise OtpProviderUnavailable("Verification message could not be sent.") from exc
+        return DeliveryResult(provider="baileys_gateway", channel=CHANNEL_WHATSAPP)
+
     provider_name = (cfg.whatsapp_provider or "").strip().lower()
     if provider_name in {"cloud", "meta"}:
         return await deliver_otp(issued, destination=destination, settings=cfg)
-    from app.services.phone_verification_service import build_verification_message
 
     await provider.send_text(
         destination,

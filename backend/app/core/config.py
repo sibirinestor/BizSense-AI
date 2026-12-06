@@ -78,10 +78,12 @@ class Settings(BaseSettings):
     # Limite locale de protection du webhook (par IP, par minute).
     whatsapp_webhook_rate_limit_per_minute: int = 600
 
-    # Baileys internal gateway (local/staging only). The route is refused in
-    # production regardless of these values.
+    # Baileys internal gateway. Disabled by default; enabling it requires the
+    # kill-switch above plus a dedicated token (48+ characters in production)
+    # and only explicit per-number mappings there (no wildcard in production).
     baileys_internal_enabled: bool = False
     baileys_internal_token: str = ""
+    baileys_gateway_url: str = ""
     baileys_demo_mappings_json: str = "{}"
     baileys_rate_limit_per_minute: int = 30
 

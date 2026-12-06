@@ -186,10 +186,14 @@ def _authorize_internal_request(request: Request, internal_token: str | None):
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
             detail="Service unavailable",
         )
-    if (
-        not settings.baileys_internal_enabled
-        or (settings.app_env or "").strip().lower() in {"prod", "production"}
-    ):
+    if not settings.baileys_internal_enabled:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Not found")
+    env = (settings.app_env or "").strip().lower()
+    if env in {"prod", "production"} and len(expected) < 48:
+        # Production : le gateway Baileys n'est accepté qu'avec un jeton dédié
+        # long (48+ caractères), en plus du kill-switch ci-dessus et du mapping
+        # explicite par numéro (aucun wildcard en production, voir
+        # _sender_mapping). Repli fermé : 404, comme si la route n'existait pas.
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Not found")
     return settings
 

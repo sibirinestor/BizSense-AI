@@ -319,6 +319,57 @@ def test_send_otp_whatsapp_cloud_uses_template_mock_transport():
     assert "123456" in captured["json"]
 
 
+def test_deliver_whatsapp_otp_uses_baileys_gateway_before_cloud_template():
+    """Bot Baileys connecté : le code part en texte via POST /send de la
+    gateway, même quand le provider général est « cloud »."""
+    import asyncio
+    import json as _json
+
+    from app.messaging.baileys import BaileysGatewayProvider
+    from app.services.otp_service import IssuedOtp
+    from app.services.verification_delivery import deliver_whatsapp_otp
+
+    captured = {}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        captured["path"] = request.url.path
+        captured["json"] = _json.loads(request.content.decode())
+        captured["auth"] = request.headers.get("x-bizsense-internal-token")
+        return httpx.Response(200, json={"sent": True})
+
+    provider = BaileysGatewayProvider(
+        base_url="https://gateway.example.com",
+        token="internal-token-xxxxxxxxxxxx",
+        transport=httpx.MockTransport(handler),
+    )
+    settings = Settings(
+        app_env="production",
+        auth_secret_key="s",
+        whatsapp_provider="cloud",
+        whatsapp_access_token="tok",
+        whatsapp_phone_number_id="pid",
+        whatsapp_otp_template_name="otp_verification",
+    )
+    issued = IssuedOtp(
+        verification_id="v1",
+        code="654321",
+        channel=CHANNEL_WHATSAPP,
+        purpose="login",
+        expires_at=datetime.now(timezone.utc) + timedelta(minutes=5),
+        resend_available_at=datetime.now(timezone.utc),
+        expires_in=300,
+        resend_after=30,
+    )
+    result = asyncio.run(
+        deliver_whatsapp_otp(issued, destination="+22890000000", provider=provider, settings=settings)
+    )
+    assert result.provider == "baileys_gateway"
+    assert captured["path"] == "/send"
+    assert captured["json"]["to_number"] == "+22890000000"
+    assert "654321" in captured["json"]["text"]
+    assert captured["auth"] == "internal-token-xxxxxxxxxxxx"
+
+
 def test_concurrent_confirm_only_one_success(db_session):
     import threading
     from app.db.session import SessionLocal

@@ -69,6 +69,27 @@ def _normalize(text: str) -> str:
     text = "".join(ch for ch in text if not unicodedata.combining(ch))
     text = re.sub(r"[’']", "'", text)
     text = re.sub(r"\s+", " ", text)
+    conservative_fixes = (
+        (r"\bjai\b", "j'ai"),
+        (r"\bje veut\b", "je veux"),
+        (r"\bvandu\b", "vendu"),
+        (r"\bcaise\b", "caisse"),
+        (r"\brecettes?\b", "ventes"),
+        (r"\brevenus?\b", "ventes"),
+        (r"\bgains?\b", "ventes"),
+        (r"\bsorties?\b", "depenses"),
+        (r"\bthune\b", "argent"),
+        (r"\bfric\b", "argent"),
+    )
+    for pattern, replacement in conservative_fixes:
+        text = re.sub(pattern, replacement, text, flags=re.IGNORECASE)
+    text = re.sub(
+        r"\b(s'il te plait|s'il vous plait|stp|svp|please|merci(?: beaucoup| bien)?)\b",
+        " ",
+        text,
+        flags=re.IGNORECASE,
+    )
+    text = re.sub(r"\s+", " ", text).strip()
     return text
 
 
@@ -514,6 +535,7 @@ def _looks_like_sale(text: str) -> bool:
             "vendu",
             "vendre",
             "vente",
+            "vdu",
             "j'ai vendu",
             "j ai vendu",
             "encaisse",

@@ -70,21 +70,25 @@ _REPAYMENT_RE = re.compile(
     re.IGNORECASE,
 )
 _CREDIT_RE = re.compile(
-    r"\b(crédits?|credits?|dette|dettes|doit|doivent|impayés?|impayes?|crédences?|creances?|créances?)\b",
+    r"\b(crédits?|credits?|dette|dettes|doit|doivent|impayés?|impayes?|crédences?|creances?|créances?|"
+    r"créance|creance|impaye|impayes)\b",
     re.IGNORECASE,
 )
 _STOCK_RE = re.compile(
-    r"\b(stock|stocks|rupture|réapprovisionnement|reapprovisionnement|réapprovisionner|reapprovisionner)\b",
+    r"\b(stock|stocks|rupture|réapprovisionnement|reapprovisionnement|réapprovisionner|reapprovisionner|"
+    r"reste|restant|restants|inventaire|quantite|quantité)\b",
     re.IGNORECASE,
 )
 _MOBILE_RE = re.compile(r"\b(mobile money|momo|tmoney|t-money|flooz|wave|orange money)\b", re.IGNORECASE)
-_BALANCE_RE = re.compile(r"\b(solde|caisse|trésorerie|tresorerie|balance)\b", re.IGNORECASE)
+_BALANCE_RE = re.compile(r"\b(solde|caisse|trésorerie|tresorerie|balance|argent|cash|liquidités|liquidites|fonds|disponible)\b", re.IGNORECASE)
 _SALES_RE = re.compile(
-    r"\b(vente|ventes|vendu|vends|vendre|chiffre d'affaires|chiffre d’affaires|chiffre|encaiss\w*|encaissement|encaissements|revenue|sales)\b",
+    r"\b(vente|ventes|vendu|vends|vendre|chiffre d'affaires|chiffre d’affaires|chiffre|encaiss\w*|encaissement|encaissements|"
+    r"revenue|sales|recette|recettes|revenu|revenus|entree|entrees|entrée|entrées|gain|gains)\b",
     re.IGNORECASE,
 )
 _EXPENSES_RE = re.compile(
-    r"\b(dépens\w*|depens\w*|décaissement\w*|decaissement\w*|payé|paye|payer|acheté|achete|achats?|facture|argent|expenses?)\b",
+    r"\b(dépens\w*|depens\w*|décaissement\w*|decaissement\w*|payé|paye|payer|acheté|achete|achats?|facture|argent|expenses?|"
+    r"sortie|sorties|cout|coût|frais)\b",
     re.IGNORECASE,
 )
 _SALE_ACTION_RE = re.compile(r"\b(vendu|vends|vendre|vente|note|ajoute|encaisse|encaissé|chiffre)\b", re.IGNORECASE)
@@ -94,7 +98,8 @@ _EXPENSE_ACTION_RE = re.compile(
 )
 _ANALYSIS_RE = re.compile(
     r"\b(analyse|performance|tendance|évolution|evolution|comment va|comment se porte|"
-    r"santé|sante|difficult\w*|difficulte\w*|risque|surveiller|produits?|vend\w*|se porte)\b",
+    r"santé|sante|difficult\w*|difficulte\w*|risque|surveiller|produits?|vend\w*|se porte|"
+    r"rentable|rentabilité|rentabilite|pourquoi|baisse|hausse|diminu\w*|augment\w*|évolution|evolution|tendance|marge|bénéfice|benefice|profit)\b",
     re.IGNORECASE,
 )
 _PRODUCT_SALE_HINT_RE = re.compile(
@@ -103,10 +108,11 @@ _PRODUCT_SALE_HINT_RE = re.compile(
 )
 _ADVICE_RE = re.compile(
     r"\b(conseil\w*|recommand\w*|que devrais|que dois|comment améliorer|comment ameliorer|"
-    r"que faire|quoi faire|aide-moi)\b",
+    r"que faire|quoi faire|aide-moi|aide|améliorer|ameliorer|optimiser|stratégie|strategie|"
+    r"mieux gérer|gerer mon argent|gérer mon commerce)\b",
     re.IGNORECASE,
 )
-_EXPLANATION_RE = re.compile(r"\b(pourquoi|explique|expliquer|raison|cause)\b", re.IGNORECASE)
+_EXPLANATION_RE = re.compile(r"\b(pourquoi|explique|expliquer|raison|cause|d'ou|d’ou|dou)\b", re.IGNORECASE)
 _CA_RE = re.compile(
     r"^(?:mon |le |la )?ca\s*\??$|\b(?:mon|le|la) ca\b", re.IGNORECASE
 )
@@ -116,7 +122,8 @@ _QUERY_VERB_RE = re.compile(
     re.IGNORECASE,
 )
 _SUMMARY_RE = re.compile(
-    r"\b(voir|afficher|montrer|donne)\b.*\b(chiffres?|situation|resume|bilan)\b|\bmes chiffres\b",
+    r"\b(voir|afficher|montrer|donne|fais|fais-moi|resume|résume)\b.*\b(chiffres?|situation|resume|bilan|point|rapport|aperçu|apercu|synthèse|synthese)\b|"
+    r"\b(bilan|résumé|resume|situation|point|rapport|synthèse|synthese)\b|\bmes chiffres\b",
     re.IGNORECASE,
 )
 
@@ -138,11 +145,26 @@ def _normalize_for_intent(text: str) -> str:
         (r"\bvandu\b", "vendu"),
         (r"\bconnetre\b", "connaitre"),
         (r"\bfric\b", "argent"),
+        (r"\bthune\b", "argent"),
         (r"\bbusiness\b", "commerce"),
         (r"\brecettes?\b", "ventes"),
+        (r"\brevenus?\b", "ventes"),
+        (r"\bgains?\b", "ventes"),
+        (r"\bentrees?\b", "ventes"),
+        (r"\bsorties?\b", "depenses"),
+        (r"\bcaise\b", "caisse"),
+        (r"\bbenef(?:ice)?\b", "benefice"),
+        (r"\bprofit\b", "benefice"),
     )
     for pattern, replacement in conservative_fixes:
         value = re.sub(pattern, replacement, value, flags=re.IGNORECASE)
+    # Supprime les formules de politesse qui n'apportent pas de sens.
+    value = re.sub(
+        r"\b(s'il te plait|s'il vous plait|stp|svp|please|merci(?: beaucoup| bien)?|tu peux|peux[- ]tu|peux tu|dis[- ]moi|dis moi|montre[- ]moi|montre moi|donne[- ]moi|donne moi)\b",
+        " ",
+        value,
+        flags=re.IGNORECASE,
+    )
     return re.sub(r"\s+", " ", value).strip()
 
 
