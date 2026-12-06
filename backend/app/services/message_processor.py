@@ -418,7 +418,8 @@ _SOCIAL_ONLY_RE = re.compile(
 _PROACTIVE_RE = re.compile(
     r"^\s*(?:conseils?|suggestions?|alertes?|recommandations?|"
     r"fais-moi le point(?: sur mon commerce)?|fais moi le point(?: sur mon commerce)?|le point sur mon commerce|"
-    r"point sur mon commerce|qu'est-ce qui ne va pas|quoi faire|que dois-je faire|"
+    r"point sur mon commerce|qu'est-ce qui ne va pas|quoi faire(?:\s+aujourd['’]hui)?|"
+    r"que dois-je faire(?:\s+aujourd['’]hui)?|qu'est-ce que je dois faire(?:\s+aujourd['’]hui)?|"
     r"que devrais-je faire|situation de mon commerce|santé de mon commerce|"
     r"sante de mon commerce|proactif|notifications?)[\s!.,?]*$",
     re.IGNORECASE,
@@ -951,7 +952,7 @@ async def _start_cancellation_confirmation(
 
     now = datetime.now(timezone.utc)
     prompt = (
-        f"Voulez-vous annuler {_transaction_label(tx)} de {int(tx.amount):,} FCFA".replace(",", " ")
+        f"Veux-tu annuler {_transaction_label(tx)} de {int(tx.amount):,} FCFA".replace(",", " ")
         + (f" ({tx.description})" if tx.description else "")
         + " ?\n\nRépondez 1 pour confirmer ou 3 pour annuler. "
         "L'opération restera dans l'historique avec le statut « annulée »."
@@ -1204,7 +1205,7 @@ def _clarification_retry_message(pending: PendingConfirmation | None) -> str:
                     )
         except Exception:  # pragma: no cover - payload illisible : message générique
             pass
-    return "Je n'ai pas bien entendu votre réponse. Pouvez-vous répéter ?"
+    return "Je n'ai pas bien entendu ta réponse. Peux-tu répéter ?"
 
 
 async def _handle_clarification(
@@ -1267,7 +1268,7 @@ async def _handle_clarification(
             provider,
             conversation,
             wa_id,
-            "Je n'ai pas bien entendu votre réponse. Pouvez-vous répéter ?",
+            "Je n'ai pas bien entendu ta réponse. Peux-tu répéter ?",
         )
         return [msg], ConversationState.IDLE
 
@@ -1775,6 +1776,7 @@ async def _handle_turn(
         "baileys_demo",
         "whatsapp",
         "whatsapp_simulated",
+        "web_text",
     } and _looks_like_consultation(text):
         previous_text = _last_inbound_text(
             db, conversation=conversation, current=inbound
@@ -1797,7 +1799,7 @@ async def _handle_turn(
     # Vaut pour le canal vocal comme pour WhatsApp texte.
     if (
         conversation.channel
-        in {VOICE_CHANNEL, "baileys_demo", "whatsapp", "whatsapp_simulated"}
+        in {VOICE_CHANNEL, "baileys_demo", "whatsapp", "whatsapp_simulated", "web_text"}
         and active_pending is None
         and previous_state == ConversationState.AWAITING_CLARIFICATION
     ):

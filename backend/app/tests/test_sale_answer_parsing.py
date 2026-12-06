@@ -9,6 +9,7 @@ Cas reproduits depuis une conversation WhatsApp réelle :
 """
 
 from app.ai.sale_extraction import parse_amount_value
+from app.services.assistant_insights import _reply_numbers_are_grounded
 from app.services.sale_conversation_service import (
     _PAID_RE,
     _clean_customer_answer,
@@ -44,6 +45,19 @@ def test_encaisse_with_colon_is_a_paid_modification():
     assert match is not None
     assert parse_amount_value(match.group("amount")) == 13500
     assert _looks_like_correction_command(text) is True
+
+
+def test_general_reply_numbers_must_be_grounded_in_backend_context():
+    context = "Ventes : 23 500 FCFA. Dépenses : 5 000 FCFA. 6 ventes."
+    assert _reply_numbers_are_grounded(
+        "Tu as vendu pour 23 500 FCFA avec 6 ventes.", context=context, labels=[]
+    ) is True
+    assert _reply_numbers_are_grounded(
+        "Tu as vendu pour 99 900 FCFA.", context=context, labels=[]
+    ) is False
+    assert _reply_numbers_are_grounded(
+        "Tout va bien, repose-toi.", context=context, labels=[]
+    ) is True
 
 
 def test_paid_variants_still_match():

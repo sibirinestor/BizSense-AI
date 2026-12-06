@@ -17,6 +17,7 @@ from app.schemas.sale import SaleCreate, SaleLineCreate, SaleUpdate
 from app.schemas.transaction import TransactionOperationDraft
 from app.services.confirmation_service import apply_operation_to_accounts
 from app.services.financial_rules import validate_operations
+from app.services.stock_service import StockServiceError, deduct_sale_stock, validate_sale_stock
 
 
 def utcnow() -> datetime:
@@ -325,6 +326,10 @@ def confirm_sale(db: Session, *, sale: Sale, payment_method: str | None = None) 
     if sale.customer_id and (customer is None or customer.business_id != sale.business_id):
         return SaleServiceResult(ok=False, sale=sale, error="Customer not found")
 
+    stock_error = validate_sale_stock(db, sale=sale)
+    if stock_error:
+        return SaleServiceResult(ok=False, sale=sale, error=stock_error)
+
     operations = _build_operations(sale, payment_method=effective_pm, customer=customer)
     validation = validate_operations(operations)
     if not validation.ok:
@@ -332,41 +337,46 @@ def confirm_sale(db: Session, *, sale: Sale, payment_method: str | None = None) 
 
     created: list[Transaction] = []
     # A sale confirmation is one atomic unit: a paid inflow and its remaining
-    # receivable can never be half-recorded.
-    with db.begin_nested():
-        for op in operations:
-            idempotency_key = f"sale:{sale.id}:{'paid' if op.transaction_type != TransactionType.CREDIT_SALE else 'credit'}"
-            existing_tx = db.execute(
-                select(Transaction).where(
-                    Transaction.business_id == sale.business_id,
-                    Transaction.idempotency_key == idempotency_key,
-                )
-            ).scalars().first()
-            if existing_tx:
-                created.append(existing_tx)
-                continue
+    # receivable can never be half-recorded. Tracked stock leaves in the same
+    # nested transaction, so a stock failure rolls back every financial write.
+    try:
+        with db.begin_nested():
+            for op in operations:
+                idempotency_key = f"sale:{sale.id}:{'paid' if op.transaction_type != TransactionType.CREDIT_SALE else 'credit'}"
+                existing_tx = db.execute(
+                    select(Transaction).where(
+                        Transaction.business_id == sale.business_id,
+                        Transaction.idempotency_key == idempotency_key,
+                    )
+                ).scalars().first()
+                if existing_tx:
+                    created.append(existing_tx)
+                    continue
 
-            applied = apply_operation_to_accounts(db, business_id=sale.business_id, op=op)
-            if applied.receivable is not None and op.transaction_type == TransactionType.CREDIT_SALE:
-                applied.receivable.sale_id = sale.id
-                applied.receivable.due_date = sale.due_date
-            created.append(
-                _create_sale_transaction(
-                    db,
-                    sale=sale,
-                    tx_type=op.transaction_type,
-                    amount=op.amount,
-                    payment_method=op.payment_method,
-                    account=applied.account,
-                    customer=applied.customer or customer,
-                    related_receivable_id=applied.receivable.id if applied.receivable else None,
-                    idempotency_key=idempotency_key,
-                    description=op.description,
+                applied = apply_operation_to_accounts(db, business_id=sale.business_id, op=op)
+                if applied.receivable is not None and op.transaction_type == TransactionType.CREDIT_SALE:
+                    applied.receivable.sale_id = sale.id
+                    applied.receivable.due_date = sale.due_date
+                created.append(
+                    _create_sale_transaction(
+                        db,
+                        sale=sale,
+                        tx_type=op.transaction_type,
+                        amount=op.amount,
+                        payment_method=op.payment_method,
+                        account=applied.account,
+                        customer=applied.customer or customer,
+                        related_receivable_id=applied.receivable.id if applied.receivable else None,
+                        idempotency_key=idempotency_key,
+                        description=op.description,
+                    )
                 )
-            )
 
-        sale.status = SaleStatus.CONFIRMED
-        db.flush()
+            deduct_sale_stock(db, sale=sale)
+            sale.status = SaleStatus.CONFIRMED
+            db.flush()
+    except StockServiceError as exc:
+        return SaleServiceResult(ok=False, sale=sale, error=str(exc))
     return SaleServiceResult(ok=True, sale=sale, transactions=created)
 
 

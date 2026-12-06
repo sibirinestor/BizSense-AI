@@ -401,7 +401,7 @@ def _answer_health(db: Session, business: Business, today: date) -> str:
     current_expenses = current.expenses + current.stock + current.supplier
     previous_expenses = previous.expenses + previous.stock + previous.supplier
     lines = [
-        f"Voici une lecture factuelle de votre commerce ({label}, {_format_period(current_start, current_end)}).",
+        f"Voici une lecture factuelle de ton commerce ({label}, {_format_period(current_start, current_end)}).",
         "",
         "Faits observés :",
         f"• Chiffre d'affaires : {format_fcfa(current.sales)}.",
@@ -428,7 +428,7 @@ def _answer_health(db: Session, business: Business, today: date) -> str:
                 )
         lines.extend(
             [
-                "• Vérifiez les mouvements enregistrés sur le(s) compte(s) concerné(s) et consultez l'historique des opérations.",
+                "• Vérifie les mouvements enregistrés sur le(s) compte(s) concerné(s) et consultez l'historique des opérations.",
                 "• Le solde théorique calculé n'est pas le solde physique réellement compté. "
                 "Aucun vol ni perte physique n'est affirmé.",
             ]
@@ -626,7 +626,7 @@ def _answer_weekly_changes(db: Session, business: Business, today: date) -> str:
     if not report.stock.low_stock and not total_receivables:
         lines.append("• Aucun signal majeur dans les données disponibles.")
     lines.append("")
-    lines.append("Limites : une variation n'est pas une cause ; vérifiez les opérations et les périodes concernées.")
+    lines.append("Limites : une variation n'est pas une cause ; vérifie les opérations et les périodes concernées.")
     return "\n".join(lines)
 
 

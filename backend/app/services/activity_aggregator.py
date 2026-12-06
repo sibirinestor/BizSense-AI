@@ -110,7 +110,7 @@ def aggregate_activity(transactions: list[Transaction]) -> ActivityTotals:
             totals.owner_contribution_total += amount
             totals.inflow_total += amount
         elif tx_type == TransactionType.INTERNAL_TRANSFER:
+            # Un transfert entre comptes n'est ni un encaissement ni une
+            # dépense : il gonflerait les deux totaux sans créer de revenu.
             totals.internal_transfer_total += amount
-            totals.inflow_total += amount
-            totals.outflow_total += amount
     return totals
