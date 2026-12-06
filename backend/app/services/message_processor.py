@@ -772,11 +772,23 @@ _CONSULTATION_START_RE = re.compile(
 )
 
 
+# « Combien » au milieu d'une phrase (« J'ai combien en espèces… »,
+# transcription vocale sans ponctuation) doit aussi ouvrir une consultation.
+_CONSULTATION_ANYWHERE_RE = re.compile(
+    r"\bcombien\b[^?.!]*\b(?:solde|argent|esp[èe]ces|caisse|mobile|momo|ventes?|"
+    r"d[ée]penses?|bilan|stock|cr[ée]ances?|doivent|gagn[ée]s?|encaiss[ée]s?)\b"
+    r"|\bmon solde\b|\bmes d[ée]penses\b|\bmes ventes\b",
+    re.IGNORECASE,
+)
+
+
 def _looks_like_consultation(text: str) -> bool:
     cleaned = (text or "").strip()
     if not cleaned:
         return False
     if "?" in cleaned or bool(_CONSULTATION_START_RE.search(cleaned)):
+        return True
+    if _CONSULTATION_ANYWHERE_RE.search(cleaned):
         return True
     # Une demande de conseil ou d'analyse peut être formulée sans point
     # d'interrogation (« conseille-moi pour cette semaine »).
@@ -785,6 +797,12 @@ def _looks_like_consultation(text: str) -> bool:
         AssistantIntent.ANALYZE_PERFORMANCE,
         AssistantIntent.ASK_EXPLANATION,
         AssistantIntent.COMPARE_PERIODS,
+        AssistantIntent.QUERY_BALANCE,
+        AssistantIntent.QUERY_SALES,
+        AssistantIntent.QUERY_EXPENSES,
+        AssistantIntent.QUERY_MOBILE_MONEY,
+        AssistantIntent.QUERY_STOCK,
+        AssistantIntent.MANAGE_CREDITS,
     }
 
 

@@ -600,7 +600,11 @@ def answer_business_question(
     cleaned = (text or "").strip()
     if not cleaned:
         return None
-    is_question = "?" in cleaned or bool(_QUESTION_START.search(cleaned))
+    is_question = (
+        "?" in cleaned
+        or bool(_QUESTION_START.search(cleaned))
+        or bool(re.search(r"\bcombien\b", cleaned, re.IGNORECASE))
+    )
     if not is_question:
         return None
 

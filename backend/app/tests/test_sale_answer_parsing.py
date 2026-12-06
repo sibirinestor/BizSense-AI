@@ -60,6 +60,18 @@ def test_general_reply_numbers_must_be_grounded_in_backend_context():
     ) is True
 
 
+def test_natural_mid_sentence_balance_questions_are_consultations():
+    from app.services.message_processor import _looks_like_consultation
+
+    # Phrases réelles du 2026-12-06, sans « ? » ni question en tête de phrase.
+    assert _looks_like_consultation("J'ai combien en espèces actuel et sur le mobile money") is True
+    assert _looks_like_consultation("Oui, vas-y, résous-moi mon solde actuel et combien j'ai en espèces") is True
+    assert _looks_like_consultation("Combien j'ai encaissé aujourd'hui ?") is True
+    # Une écriture ordinaire ne doit pas basculer en consultation.
+    assert _looks_like_consultation("J'ai vendu 3 sacs de riz à 2000 chacun") is False
+    assert _looks_like_consultation("J'ai payé 5000 de transport en cash") is False
+
+
 def test_paid_variants_still_match():
     for text, expected in [
         ("payé 40 000 en cash", 40000),
