@@ -35,18 +35,18 @@ export async function handleIncoming(socket: WASocket, config: GatewayConfig, me
     if (turn.duplicate) return;
     const replies = turn.messages;
     if (replies.length === 0) {
-      await sendBaileysReply(socket, `${inbound.sender}@s.whatsapp.net`, {
+      await sendBaileysReply(socket, inbound.replyJid, {
         body: "Je n'ai pas pu traiter ce message. Réessaie dans un instant.",
         kind: 'text',
       });
       return;
     }
-    for (const reply of replies) await sendBaileysReply(socket, `${inbound.sender}@s.whatsapp.net`, reply);
+    for (const reply of replies) await sendBaileysReply(socket, inbound.replyJid, reply);
   } catch (error) {
     // Never log content, sender identifiers, tokens, or session material.
     console.error('WhatsApp inbound turn failed; inspect FastAPI and gateway health logs.', error instanceof Error ? error.name : 'unknown');
     try {
-      await sendBaileysReply(socket, `${inbound.sender}@s.whatsapp.net`, {
+      await sendBaileysReply(socket, inbound.replyJid, {
         body: "Une erreur technique est survenue. Réessaie dans un instant.",
         kind: 'text',
       });

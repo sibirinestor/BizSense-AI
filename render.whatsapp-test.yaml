@@ -1,7 +1,7 @@
 # BizSense AI — WhatsApp (Baileys) TEST deployment on Render Free.
 #
 # Apply via: Render Dashboard -> Blueprints -> New Blueprint -> select repo + branch
-#   integration/whatsapp-baileys-into-dev, file render.whatsapp-test.yaml
+#   fix/backup-script-versioning, file render.whatsapp-test.yaml
 #
 # Free-tier caveats:
 #   - Web services sleep after 15 min of inactivity (use UptimeRobot to ping /health).

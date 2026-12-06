@@ -1,12 +1,12 @@
 import http from 'node:http';
 import { loadConfig } from './config.js';
-import { startBaileys } from './baileys-client.js';
+import { startBaileys, type GatewayState } from './baileys-client.js';
 
 const config = loadConfig();
 let stop: (() => Promise<void>) | undefined;
 let linked = false;
 // Reflects the real gateway lifecycle in /health (never optimistic).
-let state: 'starting' | 'connected' | 'disconnected' | 'error' = 'starting';
+let state: GatewayState = 'starting';
 
 const port = Number(process.env.PORT || 3000);
 const server = http.createServer((req, res) => {
@@ -31,7 +31,9 @@ try {
   stop = await startBaileys(config, {
     onLinkedChange: (value) => {
       linked = value;
-      state = value ? 'connected' : 'disconnected';
+    },
+    onStateChange: (value) => {
+      state = value;
     },
   });
   console.info('WhatsApp gateway started.');

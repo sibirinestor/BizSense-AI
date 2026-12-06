@@ -1,4 +1,8 @@
 const PHONE_JID = /^([1-9][0-9]{7,14})@s\.whatsapp\.net$/;
+// Private chat destinations we are willing to reply to. LID chats are the
+// canonical addressing mode for recent WhatsApp accounts; replying to the
+// original JID avoids losing the conversation identity.
+const PRIVATE_CHAT_JID = /^(?:[1-9][0-9]{7,14}@s\.whatsapp\.net|[0-9]{8,20}@lid)$/;
 
 function phoneFromJid(jid: string | null | undefined): string | null {
   if (!jid) return null;
@@ -60,7 +64,14 @@ function inboundText(message: InboundMessage): string | null {
   return null;
 }
 
-export function allowedPrivateTextMessage(message: InboundMessage, allowedNumbers: Set<string>, allowAll: boolean = false): { sender: string; text: string; id: string } | null {
+export type InboundPrivateText = {
+  sender: string;
+  text: string;
+  id: string;
+  replyJid: string;
+};
+
+export function allowedPrivateTextMessage(message: InboundMessage, allowedNumbers: Set<string>, allowAll: boolean = false): InboundPrivateText | null {
   const key = message.key;
   const jid = key?.remoteJid;
   const alt = key?.remoteJidAlt;
@@ -79,5 +90,10 @@ export function allowedPrivateTextMessage(message: InboundMessage, allowedNumber
   if (!sender) return null;
   const text = inboundText(message);
   if (!text) return null;
-  return { sender, text, id };
+  // Prefer the chat the message came from (including LID), fall back to the
+  // canonical phone JID only when the source chat is not a private chat.
+  const replyJid = candidates.find(
+    (candidate): candidate is string => Boolean(candidate && PRIVATE_CHAT_JID.test(candidate)),
+  ) ?? `${sender}@s.whatsapp.net`;
+  return { sender, text, id, replyJid };
 }

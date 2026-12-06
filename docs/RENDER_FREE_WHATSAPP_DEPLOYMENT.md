@@ -31,7 +31,7 @@ expire. À n'utiliser que si nécessaire.
 ## 2. Création du service Render
 
 1. Render Dashboard → **New → Web Service**.
-2. Connecter le dépôt Git, branche **`integration/whatsapp-baileys-into-dev`**.
+2. Connecter le dépôt Git, branche **`fix/backup-script-versioning`**.
 3. **Root Directory** : `services/whatsapp-gateway`
 4. **Runtime** : Docker
 5. **Dockerfile Path** : `./Dockerfile` (relatif au root directory)
@@ -60,8 +60,8 @@ expire. À n'utiliser que si nécessaire.
 | `WHATSAPP_QR_DISPLAY_ENABLED` | Affiche le QR dans les logs (TTY requis) | oui | non | `false` sur Render (pas de TTY ; on utilise le pairing code) |
 | `WHATSAPP_DEBUG_FILES` | Écrit QR/pairing dans `/tmp` | non | non | `false` |
 | `WHATSAPP_PAIRING_PHONE` | Numéro qui recevra le code de pairing (sans `+`) | oui | non | numéro de test, ex. `22873394050` |
-| `WHATSAPP_ALLOW_ALL_NUMBERS` | Autorise tous les numéros (DANGER) | oui | non | **`false`** (obligatoire) |
-| `WHATSAPP_ALLOWED_NUMBERS` | Liste explicite des numéros de test (sans `+`, séparés par virgule) | oui | non | ex. `22898664848` |
+| `WHATSAPP_ALLOW_ALL_NUMBERS` | Autorise tous les numéros (onboarding des nouveaux comptes) | oui | non | `true` pour tester l'onboarding, sinon `false` + liste explicite |
+| `WHATSAPP_ALLOWED_NUMBERS` | Liste explicite des numéros de test (sans `+`, séparés par virgule) | oui si allow-all désactivé | non | ex. `22898664848` |
 | `WHATSAPP_SESSION_PATH` | Dossier de session Baileys (éphémère) | oui | non | `/tmp/wa-session` |
 | `FASTAPI_INTERNAL_URL` | URL HTTPS du backend BizSense | oui | non | `https://<backend-staging>.onrender.com` (à renseigner manuellement) |
 | `FASTAPI_INTERNAL_TOKEN` | Token partagé gateway↔backend (≥32 chars) | oui | **oui** | généré côté backend, copié ici |
@@ -84,7 +84,7 @@ expire. À n'utiliser que si nécessaire.
 
 ## 5. Health Check
 
-- Gateway : `GET /health` → `{"ok": true, "linked": <bool>, "pairingPhone": <bool>}`.
+- Gateway : `GET /health` → `{"ok": true, "linked": <bool>, "state": "<connecting|connected|disconnected|error>", "enabled": <bool>, "pairingPhone": <bool>}`.
   Ne révèle aucun secret (pas de token, pas de session).
 - Backend : `GET /health/ready` (vérifie la base).
 
@@ -98,7 +98,9 @@ le **code de pairing** :
    test, sans `+`).
 2. Déployer / redémarrer le service.
 3. Ouvrir Render → Service → **Logs**.
-4. Chercher la ligne `PAIRING_CODE XXXXXXXX` (8 caractères).
+4. Chercher la ligne `PAIRING_CODE XXXXXXXX` (8 caractères). Si le code expire,
+   un nouveau `PAIRING_CODE` est émis automatiquement à la rotation suivante du
+   QR (~60 s) : toujours utiliser le dernier code affiché.
 5. Sur le téléphone de test : WhatsApp → Appareils connectés → Connecter un
    appareil → **Connecter avec un numéro de téléphone** → saisir le code.
 6. Attendre `CONNECTED me=...` dans les logs. `linked` passe à `true` sur
@@ -155,7 +157,7 @@ le **code de pairing** :
 ## 11. Checklist de validation manuelle
 
 ### A. Déploiement
-- [ ] Service créé sur la bonne branche (`integration/whatsapp-baileys-into-dev`).
+- [ ] Service créé sur la bonne branche (`fix/backup-script-versioning`).
 - [ ] Build réussi (`npm ci` + démarrage).
 - [ ] `GET /health` → `ok: true`.
 - [ ] `CONNECTED` dans les logs.
@@ -172,7 +174,7 @@ le **code de pairing** :
 - [ ] Consultation du solde.
 - [ ] Consultation des ventes du jour.
 - [ ] Gestion d'un crédit client.
-- [ ] Refus d'un numéro non autorisé (403 côté backend).
+- [ ] Numéro non listé : avec `WHATSAPP_ALLOW_ALL_NUMBERS=false`, le gateway l'ignore ; avec `true`, il entre dans l'onboarding WhatsApp-first.
 
 ### D. Sécurité financière
 - [ ] Aucun enregistrement sans confirmation.
@@ -207,5 +209,5 @@ le **code de pairing** :
 
 ---
 
-*Document généré dans le cadre de la Mission 17. Aucun déploiement réel n'a
-été effectué. Branche : `integration/whatsapp-baileys-into-dev`.*
+*Document généré dans le cadre de la Mission 17. Aucun déploiement Render réel n'a
+été effectué. Branche : `fix/backup-script-versioning`.*

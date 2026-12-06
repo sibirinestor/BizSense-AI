@@ -13,4 +13,4 @@ COPY src ./src
 EXPOSE 3000
 ENV PORT=3000
 
-CMD ["npx", "tsx", "src/index.ts"]
+CMD ["node", "--import", "tsx", "src/index.ts"]
