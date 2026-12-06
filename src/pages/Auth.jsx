@@ -109,6 +109,17 @@ function GoogleMark() {
   )
 }
 
+function normalizeGoogleConfig(config) {
+  const enabled = Boolean(
+    config?.enabled && config?.client_id && config?.redirect_uri,
+  )
+  return {
+    enabled,
+    clientId: enabled ? config.client_id : '',
+    redirectUri: enabled ? config.redirect_uri : '',
+  }
+}
+
 function PasswordField({
   id,
   label,
@@ -294,8 +305,9 @@ export default function Auth() {
   const accessHandled = useRef(false)
   const accessTokenRef = useRef('')
   const [accessRetryable, setAccessRetryable] = useState(false)
-  // `null` = configuration inconnue : le bouton Google reste masqué tant que le
-  // backend n'a pas confirmé que le client OAuth est renseigné.
+  // Configuration Google connue après le premier chargement. Le bouton reste
+  // visible même si le backend répond tardivement ou est momentanément
+  // indisponible : un clic relit la configuration à la demande.
   const [googleConfig, setGoogleConfig] = useState(null)
   const googleHandled = useRef(false)
 
@@ -355,26 +367,19 @@ export default function Auth() {
       .finally(() => setBusy(false))
   }, [])
 
-  // Le bouton Google n'apparaît que si le backend possède un client OAuth Web.
+  // La configuration est relue à chaque chargement de page. Le backend ne
+  // met pas ces valeurs en cache : ajouter les identifiants dans `.env` prend
+  // effet sans redémarrer le serveur.
   useEffect(() => {
     let active = true
     authApi
       .googleConfig()
       .then((config) => {
-        if (!active) return
-        const enabled = Boolean(
-          config?.enabled && config?.client_id && config?.redirect_uri,
-        )
-        setGoogleConfig({
-          enabled,
-          clientId: enabled ? config.client_id : '',
-          redirectUri: enabled ? config.redirect_uri : '',
-        })
+        if (active) setGoogleConfig(normalizeGoogleConfig(config))
       })
       .catch(() => {
-        if (active) {
-          setGoogleConfig({ enabled: false, clientId: '', redirectUri: '' })
-        }
+        // Échec transitoire : le clic sur le bouton retentera la lecture.
+        if (active) setGoogleConfig(null)
       })
     return () => {
       active = false
@@ -469,14 +474,28 @@ export default function Auth() {
   }
 
   async function startGoogle() {
-    if (busy || !googleConfig?.enabled) return
+    if (busy) return
     setError('')
     setInfo('')
     setBusy(true)
     try {
+      // Si la configuration n'est pas encore connue (backend indisponible au
+      // chargement) ou désactivée, on la relit avant de quitter la page.
+      let config = googleConfig
+      if (!config?.enabled) {
+        config = normalizeGoogleConfig(await authApi.googleConfig())
+        setGoogleConfig(config)
+      }
+      if (!config.enabled) {
+        setBusy(false)
+        setError(
+          'La connexion Google n’est pas disponible. Utilisez votre adresse e-mail ou votre numéro WhatsApp.',
+        )
+        return
+      }
       const url = await startGoogleAuth({
-        clientId: googleConfig.clientId,
-        redirectUri: googleConfig.redirectUri,
+        clientId: config.clientId,
+        redirectUri: config.redirectUri,
         // Le bouton affiche explicitement l'acceptation des conditions :
         // un compte peut donc être créé automatiquement au retour de Google.
         acceptTerms: true,
@@ -485,7 +504,7 @@ export default function Auth() {
     } catch {
       setBusy(false)
       setError(
-        'Impossible de démarrer la connexion Google. Vérifiez votre navigateur puis réessayez.',
+        'Impossible de démarrer la connexion Google. Vérifiez votre connexion puis réessayez.',
       )
     }
   }
@@ -1248,38 +1267,37 @@ export default function Auth() {
 
         <AuthFeedback notice={info || authMessage} error={error} />
 
-        {googleConfig?.enabled &&
-          !(tab === 'login' && loginMethod === 'phone' && phoneCodeSent) && (
-            <div className="auth-google">
-              <button
-                type="button"
-                className="btn btn--block auth-google__btn"
-                onClick={startGoogle}
-                disabled={busy}
-              >
-                <GoogleMark />
-                {tab === 'login' ? 'Continuer avec Google' : 'S’inscrire avec Google'}
-              </button>
-              <p className="auth-google__note">
-                Un compte BizSense sera créé si nécessaire. En continuant, vous acceptez les{' '}
-                <a href={TERMS_URL} target="_blank" rel="noreferrer">
-                  conditions d’utilisation
-                </a>{' '}
-                et la{' '}
-                <a href={PRIVACY_URL} target="_blank" rel="noreferrer">
-                  politique de confidentialité
-                </a>
-                .
-              </p>
-              <div
-                className="auth-divider"
-                role="separator"
-                aria-orientation="horizontal"
-              >
-                <span>ou</span>
-              </div>
+        {!(tab === 'login' && loginMethod === 'phone' && phoneCodeSent) && (
+          <div className="auth-google">
+            <button
+              type="button"
+              className="btn btn--block auth-google__btn"
+              onClick={startGoogle}
+              disabled={busy}
+            >
+              <GoogleMark />
+              {tab === 'login' ? 'Continuer avec Google' : 'S’inscrire avec Google'}
+            </button>
+            <p className="auth-google__note">
+              Un compte BizSense sera créé si nécessaire. En continuant, vous acceptez les{' '}
+              <a href={TERMS_URL} target="_blank" rel="noreferrer">
+                conditions d’utilisation
+              </a>{' '}
+              et la{' '}
+              <a href={PRIVACY_URL} target="_blank" rel="noreferrer">
+                politique de confidentialité
+              </a>
+              .
+            </p>
+            <div
+              className="auth-divider"
+              role="separator"
+              aria-orientation="horizontal"
+            >
+              <span>ou</span>
             </div>
-          )}
+          </div>
+        )}
 
         {tab === 'login' && (
           <Segmented

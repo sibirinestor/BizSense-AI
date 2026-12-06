@@ -464,3 +464,13 @@ def get_settings() -> Settings:
         if not (settings.whatsapp_verify_token or "").strip():
             settings.whatsapp_verify_token = secrets.token_urlsafe(32)
     return settings
+
+
+def load_settings() -> Settings:
+    """Relit la configuration à chaque appel, sans passer par le cache.
+
+    Réservé aux réglages qui doivent pouvoir être activés sans redémarrer le
+    processus (connexion Google). Le reste de l'application utilise
+    ``get_settings()`` pour conserver une configuration stable et cohérente.
+    """
+    return Settings()
