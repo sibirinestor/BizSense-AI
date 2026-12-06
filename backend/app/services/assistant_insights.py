@@ -371,6 +371,35 @@ def _format_ai_analysis(payload, close) -> str:
             lines.append(
                 f"• {fact.statement} — {format_fcfa(fact.amount)} ({fact.reference})"
             )
+
+    facts_by_reference = {fact.reference: fact.amount for fact in payload.facts}
+    difference = facts_by_reference.get("close.difference")
+    mobile_sales = facts_by_reference.get("period.mobile_money_sales_total")
+    receivables = facts_by_reference.get("receivables.total_outstanding")
+    backend_notes: list[str] = []
+    if (
+        difference is not None
+        and mobile_sales is not None
+        and difference > 0
+        and mobile_sales > 0
+    ):
+        residual = int(difference) - int(mobile_sales)
+        if residual > 0:
+            backend_notes.append(
+                "Si toutes les ventes mobile money étaient prises en compte, "
+                f"il resterait {format_fcfa(residual)} à expliquer."
+            )
+    if receivables is not None and receivables > 0:
+        backend_notes.append(
+            "Les créances ouvertes ne sont pas des encaissements : elles "
+            "n'expliquent pas directement un excédent de trésorerie."
+        )
+    if backend_notes:
+        lines.append("")
+        lines.append("Précisions backend :")
+        for note in backend_notes:
+            lines.append(f"• {note}")
+
     if payload.hypotheses:
         lines.append("")
         lines.append("Hypothèses à vérifier (pas des faits) :")
