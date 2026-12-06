@@ -141,8 +141,9 @@ def test_weekly_summary_distinguishes_sales_cash_and_credit(
     assert activity["expense_total"] == 1500
     assert activity["stock_purchase_total"] == 500
     assert activity["personal_withdrawal_total"] == 1000
-    assert activity["inflow_total"] == 13000
-    assert activity["outflow_total"] == 4000
+    # Le transfert interne de 1 000 est neutre : ni encaissement ni dépense.
+    assert activity["inflow_total"] == 12000
+    assert activity["outflow_total"] == 3000
     assert activity["net_treasury_delta"] == 9000
     balances = {a["account_type"]: a["theoretical_balance"] for a in body["accounts"]}
     assert balances["cash"] == 13500

@@ -9,6 +9,7 @@ from app.models.intelligence import (
     BusinessNotification,
     BusinessNotificationPreference,
     BusinessReport,
+    JobRun,
     NotificationDelivery,
 )
 from app.models.sales import Sale, SaleLine
@@ -55,7 +56,9 @@ __all__ = [
     "CustomerReceivable",
     "FinancialAccount",
     "IdentityPhoneConflict",
+    "JobRun",
     "Message",
+    "NotificationDelivery",
     "PendingConfirmation",
     "PhoneVerificationCode",
     "PlatformSetting",

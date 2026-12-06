@@ -14,19 +14,24 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.ai.assistant_language import handle_language_command, normalize_locale
+from app.ai.conversation_context import expand_followup_query
+from app.ai.intent_classifier import AssistantIntent, classify_intent
 from app.ai.message_rewriter import build_message_rewriter, may_contain_amount
 from app.ai.sale_extraction import (
     SaleExtractionError,
     SaleExtractionInvalidResponse,
     SaleExtractionProvider,
     SaleExtractionUnavailable,
+    apply_payment_semantics,
     looks_like_sale_description,
 )
+from app.core.channels import VOICE_CHANNEL
 from app.core.config import get_settings
 from app.messaging.base import MessagingProvider
 from app.models.conversation import Conversation, Message
 from app.models.enums import (
     ConversationState,
+    MessageDirection,
     MessageStatus,
     MessageType,
     PendingConfirmationStatus,
@@ -79,8 +84,11 @@ from app.services.assistant_insights import (
     answer_business_question_with_ai,
     answer_general_question_with_ai,
 )
+from app.services.business_advisor import answer_business_intelligence
+from app.services.conversation_orchestrator import run_conversation_planner
 from app.services.transaction_extraction import (
     get_transaction_extractor,
+    has_negative_amount,
     looks_like_new_transaction,
 )
 from app.services.transaction_service import (
@@ -150,6 +158,27 @@ WELCOME_MESSAGE = (
     "Qu'est-ce qu'on enregistre aujourd'hui ? Écris « menu » pour voir les options."
 )
 
+
+def welcome_message_for(display_name: str | None = None) -> str:
+    """Message d'accueil, personnalisé par le nom du commerçant s'il est connu.
+
+    Sans nom exploitable, on retombe sur le message générique pour ne rien
+    inventer et garder la compatibilité avec les parcours anonymes.
+    """
+    name = (display_name or "").strip()
+    if not name:
+        return WELCOME_MESSAGE
+    return (
+        f"Bonjour {name} 👋 Bienvenue chez BizSense AI.\n\n"
+        "Je suis là pour t'aider à suivre ton argent, tes ventes, tes dépenses et les crédits de tes clients.\n\n"
+        "Tu peux m'écrire normalement, par exemple :\n\n"
+        "• J'ai vendu 25 000 aujourd'hui.\n"
+        "• J'ai payé 3 000 pour le transport.\n"
+        "• Kossi me doit 10 000.\n"
+        "• Combien ai-je dépensé cette semaine ?\n\n"
+        "Qu'est-ce qu'on enregistre aujourd'hui ? Écris « menu » pour voir les options."
+    )
+
 CONFIRMATION_NO_PENDING = (
     "Je n'ai aucune opération en attente de confirmation pour le moment. "
     "Tu peux m'envoyer une vente, une dépense ou une question sur ton commerce."
@@ -172,13 +201,20 @@ SALE_AI_INVALID_MESSAGE = (
     "Je n'ai pas réussi à comprendre cette vente. Rien n'a été enregistré. "
     "Reformule en précisant le produit, la quantité et le prix."
 )
+INVALID_AMOUNT_MESSAGE = (
+    "Le montant ne peut pas être négatif. Rien n'a été enregistré. "
+    "Renvoie l'opération complète avec un montant positif."
+)
 
 FALLBACK_MESSAGE = (
-    "Je n'ai pas compris ce message. Je peux enregistrer une vente, une dépense, "
-    "un crédit, un remboursement ou un transfert, puis te montrer un aperçu avant "
-    "toute écriture. Par exemple : « J'ai vendu 25 000 en cash » ou "
-    "« Combien ai-je vendu cette semaine ? ».\n\n"
-    "Écris « menu » pour voir les options numérotées."
+    "Je n'ai pas bien saisi ta demande, mais je peux t'aider.\n\n"
+    "Tu peux m'écrire normalement, sans commande. Par exemple :\n"
+    "• « J'ai vendu 14 sacs de riz à 4 800 l'unité, payé en cash. »\n"
+    "• « J'ai payé 1 500 pour le transport. »\n"
+    "• « Combien j'ai encaissé aujourd'hui ? »\n"
+    "• « Fais-moi le point sur mon commerce. »\n\n"
+    "Dis-moi ce que tu veux enregistrer ou savoir. Je n'enregistre rien avant confirmation. "
+    "Écris « menu » pour les options, « aide » pour des exemples, « annuler » pour annuler."
 )
 
 MENU_MESSAGE = (
@@ -189,7 +225,8 @@ MENU_MESSAGE = (
     "4. Enregistrer un remboursement\n"
     "5. Consulter mes chiffres\n"
     "6. Annuler la dernière opération\n"
-    "7. Aide et exemples"
+    "7. Aide et exemples\n"
+    "8. Conseils et alertes"
 )
 
 MENU_QUERIES_MESSAGE = (
@@ -198,6 +235,13 @@ MENU_QUERIES_MESSAGE = (
     "• « Combien ai-je vendu aujourd'hui ? »\n"
     "• « Combien ai-je dépensé cette semaine ? »\n"
     "• « Comment se porte mon commerce ? »"
+)
+
+MENU_ADVICE_MESSAGE = (
+    "📊 Conseils et alertes BizSense AI\n\n"
+    "Écris « conseils », « alertes » ou « fais-moi le point sur mon commerce ».\n"
+    "Je me base uniquement sur tes données enregistrées.\n\n"
+    "Notifications proactives : « notifications on » pour activer, « notifications off » pour désactiver."
 )
 
 MENU_INTRO = "Que veux-tu faire ? Choisis une option 👇"
@@ -213,7 +257,9 @@ MENU_ROWS = [
     {"id": "menu:5", "title": "Consulter mes chiffres", "description": "Solde, ventes, dépenses"},
     {"id": "menu:6", "title": "Annuler la dernière", "description": "Avec confirmation avant annulation"},
     {"id": "menu:7", "title": "Aide et exemples", "description": "Ce que je sais faire"},
+    {"id": "menu:8", "title": "Conseils et alertes", "description": "Stock, créances, dépenses"},
 ]
+
 # Les boutons de confirmation sont liés à l'aperçu courant. Un ancien bouton
 # resté dans l'historique WhatsApp ne doit jamais agir sur une opération plus
 # récente : son identifiant contient donc l'identifiant du pending.
@@ -327,9 +373,15 @@ CANCEL_NO_PENDING_MESSAGE = (
     "Tu peux m'envoyer une vente, une dépense, un crédit ou une question sur ton commerce."
 )
 
+_GREETING_WORD = r"(?:bonjour|salut|bonsoir|hello|coucou|hey|yo)"
+_BRAND_NAME = r"(?:bizsense(?:\s+ai)?)"
+
 _GREETING_ONLY_RE = re.compile(
-    r"^\s*(bonjour|salut|bonsoir|hello|coucou|merci|ok|d'accord|"
-    r"comment (?:ca|ça) va)[\s!.,?]*$",
+    rf"^\s*(?:"
+    rf"{_GREETING_WORD}(?:\s*,?\s*{_BRAND_NAME})?"
+    rf"|{_BRAND_NAME}"
+    rf"|merci|ok|d'accord|comment (?:ca|ça) va"
+    rf")[\s!.,?]*$",
     re.IGNORECASE,
 )
 
@@ -347,8 +399,11 @@ _THANKS_ONLY_RE = re.compile(
 )
 
 _GREETING_ONLY_AGAIN_RE = re.compile(
-    r"^\s*(bonjour|salut|bonsoir|hello|coucou|hey|yo|"
-    r"comment (?:ça|ca) va)[\s!.,?]*$",
+    rf"^\s*(?:"
+    rf"{_GREETING_WORD}(?:\s*,?\s*{_BRAND_NAME})?"
+    rf"|{_BRAND_NAME}"
+    rf"|comment (?:ça|ca) va"
+    rf")[\s!.,?]*$",
     re.IGNORECASE,
 )
 
@@ -358,13 +413,35 @@ _SOCIAL_ONLY_RE = re.compile(
     re.IGNORECASE,
 )
 
+# Mission 9 - proactivité commerciale. N'intercepte que des demandes explicites
+# de conseil/alerte/suggestion ; les questions chiffrées restent au backend.
+_PROACTIVE_RE = re.compile(
+    r"^\s*(?:conseils?|suggestions?|alertes?|recommandations?|"
+    r"fais-moi le point(?: sur mon commerce)?|fais moi le point(?: sur mon commerce)?|le point sur mon commerce|"
+    r"point sur mon commerce|qu'est-ce qui ne va pas|quoi faire(?:\s+aujourd['’]hui)?|"
+    r"que dois-je faire(?:\s+aujourd['’]hui)?|qu'est-ce que je dois faire(?:\s+aujourd['’]hui)?|"
+    r"que devrais-je faire|situation de mon commerce|santé de mon commerce|"
+    r"sante de mon commerce|proactif|notifications?)[\s!.,?]*$",
+    re.IGNORECASE,
+)
+_PROACTIVE_CONSENT_ON_RE = re.compile(
+    r"^\s*(?:notifications?|alertes?|rappels?)\s+(?:on|activer|active|oui|marche|on\s+s'il te plait)"
+    r"[\s!.,?]*$",
+    re.IGNORECASE,
+)
+_PROACTIVE_CONSENT_OFF_RE = re.compile(
+    r"^\s*(?:notifications?|alertes?|rappels?)\s+(?:off|désactiver|desactiver|non|stop|arrête|arrete)"
+    r"[\s!.,?]*$",
+    re.IGNORECASE,
+)
+
 # « 3 » seul n'est pas inclus : hors menu, il peut être un montant. Seul le
 # mot explicite est interprété comme une annulation sans opération en attente.
 _CANCEL_ALONE_RE = re.compile(r"^\s*(annuler|annule|cancel)[\s!.,?]*$", re.IGNORECASE)
 
-_MENU_ONLY_RE = re.compile(r"^\s*(menu|options?)[\s!.,?]*$", re.IGNORECASE)
+_MENU_ONLY_RE = re.compile(r"^\s*(menu principal|menu|options?|retour|back)[\s!.,?]*$", re.IGNORECASE)
 
-_MENU_CHOICE_RE = re.compile(r"^\s*(?:menu:)?([1-7])[\s!.,?]*$", re.IGNORECASE)
+_MENU_CHOICE_RE = re.compile(r"^\s*(?:menu:)?([1-8])[\s!.,?]*$", re.IGNORECASE)
 
 # Un identifiant de ligne ne peut venir que d'un menu interactif : il est
 # reconnu à part pour ne jamais être confondu avec un chiffre tapé.
@@ -695,11 +772,113 @@ _CONSULTATION_START_RE = re.compile(
 )
 
 
+# « Combien » au milieu d'une phrase (« J'ai combien en espèces… »,
+# transcription vocale sans ponctuation) doit aussi ouvrir une consultation.
+_CONSULTATION_ANYWHERE_RE = re.compile(
+    r"\bcombien\b[^?.!]*\b(?:solde|argent|esp[èe]ces|caisse|mobile|momo|ventes?|"
+    r"d[ée]penses?|bilan|stock|cr[ée]ances?|doivent|gagn[ée]s?|encaiss[ée]s?)\b"
+    r"|\bmon solde\b|\bmes d[ée]penses\b|\bmes ventes\b",
+    re.IGNORECASE,
+)
+
+
 def _looks_like_consultation(text: str) -> bool:
     cleaned = (text or "").strip()
     if not cleaned:
         return False
-    return "?" in cleaned or bool(_CONSULTATION_START_RE.search(cleaned))
+    if "?" in cleaned or bool(_CONSULTATION_START_RE.search(cleaned)):
+        return True
+    if _CONSULTATION_ANYWHERE_RE.search(cleaned):
+        return True
+    # Une demande de conseil ou d'analyse peut être formulée sans point
+    # d'interrogation (« conseille-moi pour cette semaine »).
+    # Volontairement pas les intents QUERY_* : le classifieur renvoie
+    # QUERY_EXPENSES pour un brouillon sans montant (« J'ai payé le
+    # transport. »), qui doit rester sur le parcours d'extraction pour
+    # déclencher la clarification du montant, pas une consultation.
+    return classify_intent(cleaned).intent in {
+        AssistantIntent.ASK_ADVICE,
+        AssistantIntent.ANALYZE_PERFORMANCE,
+        AssistantIntent.ASK_EXPLANATION,
+        AssistantIntent.COMPARE_PERIODS,
+    }
+
+
+def _last_inbound_text(
+    db: Session, *, conversation: Conversation, current: Message
+) -> str | None:
+    """Texte du message entrant précédent, pour prolonger une clarification.
+
+    Une demande de précision sans opération extraite ne crée aucun
+    ``PendingConfirmation``. Le texte d'origine doit donc être relu dans
+    l'historique de la conversation pour que la réponse suivante soit fusionnée
+    avec lui au lieu de repartir de zéro.
+    """
+    from sqlalchemy import select
+    from app.models.enums import MessageDirection as MD
+
+    previous = db.execute(
+        select(Message)
+        .where(
+            Message.conversation_id == conversation.id,
+            Message.direction == MD.INBOUND,
+            Message.id != current.id,
+        )
+        .order_by(Message.created_at.desc())
+    ).scalars().first()
+    if previous is None:
+        return None
+    value = (previous.transcription_text or previous.body_text or "").strip()
+    return value or None
+
+
+_CONSULTATION_INTENTS = {
+    AssistantIntent.ASK_ADVICE,
+    AssistantIntent.ANALYZE_PERFORMANCE,
+    AssistantIntent.ASK_EXPLANATION,
+    AssistantIntent.COMPARE_PERIODS,
+}
+
+
+def _consultation_answer(
+    db: Session, *, business_id: str, text: str, locale: str
+) -> str | None:
+    """Réponse déterministe partagée par tous les canaux.
+
+    L'analyse métier (``business_advisor``) répond d'abord aux sujets de
+    conseil (santé du commerce, produits, tendances, créances, stock,
+    qualité des données). Les consultations factuelles (ventes, dépenses,
+    solde) restent servies par ``assistant_insights``. Aucun LLM n'est requis.
+
+    Une demande de conseil sans sujet précis reçoit la vue d'ensemble plutôt
+    qu'une clarification, afin de ne jamais la confondre avec une opération.
+    """
+    advisor_answer = None
+    try:
+        advisor_answer = answer_business_intelligence(
+            db, business_id=business_id, text=text
+        )
+    except Exception:  # pragma: no cover - chemin de dégradation défensif
+        logger.exception(
+            "Analyse métier indisponible ; repli sur la réponse factuelle."
+        )
+    if advisor_answer:
+        return advisor_answer
+
+    factual_answer = answer_business_question(
+        db, business_id=business_id, text=text, locale=locale
+    )
+    if factual_answer:
+        return factual_answer
+
+    if classify_intent(text).intent in _CONSULTATION_INTENTS:
+        try:
+            return answer_business_intelligence(
+                db, business_id=business_id, text="Comment va mon commerce ?"
+            )
+        except Exception:  # pragma: no cover - chemin de dégradation défensif
+            logger.exception("Vue d'ensemble indisponible.")
+    return None
 
 
 def _is_confirmation(text: str) -> bool:
@@ -789,7 +968,7 @@ async def _start_cancellation_confirmation(
 
     now = datetime.now(timezone.utc)
     prompt = (
-        f"Voulez-vous annuler {_transaction_label(tx)} de {int(tx.amount):,} FCFA".replace(",", " ")
+        f"Veux-tu annuler {_transaction_label(tx)} de {int(tx.amount):,} FCFA".replace(",", " ")
         + (f" ({tx.description})" if tx.description else "")
         + " ?\n\nRépondez 1 pour confirmer ou 3 pour annuler. "
         "L'opération restera dans l'historique avec le statut « annulée »."
@@ -932,7 +1111,7 @@ async def _handle_awaiting_confirmation(
     # jamais écrire l'opération en attente.
     if _looks_like_consultation(text):
         cancel_pending(db, pending=pending)
-        answer = answer_business_question(
+        answer = _consultation_answer(
             db, business_id=conversation.business_id, text=text, locale=locale
         )
         body = (
@@ -991,6 +1170,60 @@ async def _handle_correction(
     return [msg], result.new_state
 
 
+def _last_inbound_text(
+    db: Session, *, conversation: Conversation, current: Message
+) -> str | None:
+    """Texte du message entrant précédent, pour prolonger une clarification.
+
+    Une demande de précision sans opération extraite ne crée aucun
+    ``PendingConfirmation``. Le texte d'origine doit donc être relu dans
+    l'historique de la conversation pour que la réponse suivante soit fusionnée
+    avec lui au lieu de repartir de zéro.
+    """
+    previous = db.execute(
+        select(Message)
+        .where(
+            Message.conversation_id == conversation.id,
+            Message.direction == MessageDirection.INBOUND,
+            Message.id != current.id,
+        )
+        .order_by(Message.created_at.desc())
+    ).scalars().first()
+    if previous is None:
+        return None
+    value = (previous.transcription_text or previous.body_text or "").strip()
+    return value or None
+
+
+def _clarification_retry_message(pending: PendingConfirmation | None) -> str:
+    """Question de relance quand la réponse reçue n'est pas exploitable.
+
+    Le texte peut être vide, « ... » ou uniquement de la ponctuation après une
+    transcription vocale. On ne le fusionne pas dans la description : on
+    redemande l'information en gardant l'aperçu intact.
+    """
+
+    if pending is not None:
+        try:
+            payload = load_payload(pending)
+            for op in payload.operations:
+                question = (op.clarification_question or "").lower()
+                if "cash" in question and "mobile" in question:
+                    return "Je n'ai pas bien entendu. Répondez « cash » ou « mobile money »."
+                if "client" in question:
+                    return "Je n'ai pas bien entendu. Quel est le nom du client ?"
+                if "montant" in question:
+                    return "Je n'ai pas bien entendu. Quel est le montant exact en FCFA ?"
+                if "compte" in question or "transfert" in question:
+                    return (
+                        "Je n'ai pas bien entendu. Précisez le transfert : "
+                        "de quel compte vers quel compte (cash ou mobile money) ?"
+                    )
+        except Exception:  # pragma: no cover - payload illisible : message générique
+            pass
+    return "Je n'ai pas bien entendu ta réponse. Peux-tu répéter ?"
+
+
 async def _handle_clarification(
     db: Session,
     provider: MessagingProvider,
@@ -999,13 +1232,25 @@ async def _handle_clarification(
     text: str,
     inbound: Message,
     locale: str = "fr",
+    source_text: str | None = None,
 ) -> tuple[list[Message], ConversationState]:
     pending = get_active_pending_confirmation(db, conversation.id)
-    if pending is not None:
+    # Une clarification peut exister sans pending (aucune opération extraite) :
+    # `source_text` porte alors le message d'origine relu dans l'historique.
+    if pending is not None or source_text:
         if _is_cancellation(text):
-            result = cancel_pending(db, pending=pending)
-            msg = await _reply(db, provider, conversation, wa_id, result.message)
-            return [msg], result.new_state
+            if pending is not None:
+                result = cancel_pending(db, pending=pending)
+                msg = await _reply(db, provider, conversation, wa_id, result.message)
+                return [msg], result.new_state
+            msg = await _reply(
+                db,
+                provider,
+                conversation,
+                wa_id,
+                "D'accord, j'abandonne cette opération. Rien n'a été enregistré.",
+            )
+            return [msg], ConversationState.IDLE
         if _is_confirmation(text):
             msg = await _reply(
                 db,
@@ -1025,6 +1270,24 @@ async def _handle_clarification(
             )
             return [msg], ConversationState.AWAITING_CLARIFICATION
 
+    # Une transcription vide ou réduite à « ... » n'est pas une réponse : la
+    # fusionner polluait la description (« Précision: ... ») et relançait la
+    # même question à l'infini.
+    if not _MEANINGFUL_TEXT_RE.search(text or ""):
+        if pending is not None:
+            msg = await _reply(
+                db, provider, conversation, wa_id, _clarification_retry_message(pending)
+            )
+            return [msg], ConversationState.AWAITING_CLARIFICATION
+        msg = await _reply(
+            db,
+            provider,
+            conversation,
+            wa_id,
+            "Je n'ai pas bien entendu ta réponse. Peux-tu répéter ?",
+        )
+        return [msg], ConversationState.IDLE
+
     settings = get_settings()
     extractor = get_transaction_extractor(settings.default_timezone)
 
@@ -1034,7 +1297,11 @@ async def _handle_clarification(
     if pending is not None and _looks_like_consultation(text):
         cancel_pending(db, pending=pending)
         answer = answer_business_question(
-            db, business_id=conversation.business_id, text=text, locale=locale
+            db,
+            business_id=conversation.business_id,
+            text=text,
+            locale=locale,
+            conversation_id=conversation.id,
         )
         body = answer or (
             "J'ai annulé l'opération en attente. Reprécise-la si tu veux "
@@ -1053,11 +1320,13 @@ async def _handle_clarification(
         else:
             try:
                 payload = load_payload(pending)
-                source_text = payload.source_text or ""
-                merged_text = _merge_clarification_answer(source_text, text, payload)
+                payload_source = payload.source_text or ""
+                merged_text = _merge_clarification_answer(payload_source, text, payload)
             except Exception:
                 merged_text = text
             cancel_pending(db, pending=pending)
+    elif source_text:
+        merged_text = f"{source_text}. Précision: {text.strip()}".strip()
 
     extraction = extractor.extract(merged_text)
     return await _handle_extraction_result(db, provider, conversation, wa_id, extraction, inbound)
@@ -1079,6 +1348,9 @@ async def _handle_new_sale_attempt(
 
     if sale_extraction_provider is None or not looks_like_sale_description(text):
         return None
+    if has_negative_amount(text):
+        msg = await _reply(db, provider, conversation, wa_id, INVALID_AMOUNT_MESSAGE)
+        return [msg], ConversationState.IDLE
 
     try:
         with _bound_ai_call(
@@ -1107,6 +1379,10 @@ async def _handle_new_sale_attempt(
 
     if not extraction.is_sale or not extraction.lines:
         return None
+
+    # La lecture du règlement est décidée côté backend, pas par le modèle :
+    # « vendu un sac à 30 000 en cash » est une vente soldée, pas un crédit.
+    extraction = apply_payment_semantics(text, extraction)
 
     result = start_sale_draft(
         db,
@@ -1156,6 +1432,10 @@ async def _handle_extraction_result(
     extraction,
     inbound: Message,
 ) -> tuple[list[Message], ConversationState]:
+    if "invalid_amount" in extraction.errors:
+        msg = await _reply(db, provider, conversation, wa_id, INVALID_AMOUNT_MESSAGE)
+        return [msg], ConversationState.IDLE
+
     if extraction.needs_clarification and extraction.operations:
         payload = PendingConfirmationPayload(
             source_message_id=inbound.id,
@@ -1169,6 +1449,10 @@ async def _handle_extraction_result(
         return [msg], ConversationState.AWAITING_CLARIFICATION
 
     if extraction.needs_clarification and not extraction.operations:
+        # Pas d'opération formée : on ne crée pas de pending (rien à merger
+        # ensuite). On pose juste la question ; la réponse repartira en flux
+        # normal. Cela évite qu'un montant nu ou ambigu laisse un pending vide
+        # dans la base (régression Phase 8).
         msg = await _reply(
             db,
             provider,
@@ -1226,6 +1510,11 @@ AUDIO_TRANSCRIPTION_EMPTY_MESSAGE = (
 AUDIO_TRANSCRIPTION_ERROR_MESSAGE = (
     "Je n'ai pas réussi à transcrire ton message vocal. Peux-tu réessayer ou m'envoyer ton opération par écrit ?"
 )
+
+# Un fournisseur STT peut renvoyer « ... » ou « … » pour un audio inaudible.
+# Ce n'est pas une réponse : la traiter comme du texte ferait boucler la
+# clarification en ajoutant « Précision: ... » à chaque tour.
+_MEANINGFUL_TEXT_RE = re.compile(r"[0-9A-Za-z\u00C0-\u024F]")
 
 
 def _allowed_audio_mime_types() -> set[str]:
@@ -1435,9 +1724,19 @@ async def _transcribe_audio_message(
         return None, AUDIO_TRANSCRIPTION_ERROR_MESSAGE
 
     text = (result.text or "").strip()
-    if not text:
+    if not text or not _MEANINGFUL_TEXT_RE.search(text):
         return None, AUDIO_TRANSCRIPTION_EMPTY_MESSAGE
     return text, None
+
+
+async def _handle_proactive(
+    db: Session, provider: MessagingProvider, conversation: Conversation, wa_id: str
+) -> tuple[list[Message], ConversationState]:
+    from app.services.whatsapp_proactive_engine import answer_whatsapp_proactive
+
+    body = answer_whatsapp_proactive(db, business_id=conversation.business_id)
+    msg = await _reply(db, provider, conversation, wa_id, body)
+    return [msg], ConversationState.IDLE
 
 
 async def _handle_turn(
@@ -1485,6 +1784,23 @@ async def _handle_turn(
         msg = await _reply(db, provider, conversation, wa_id, language_reply)
         return [msg], kept_state
 
+    # Une question de suivi courte (« Et hier ? », « Et mes dépenses ? ») est
+    # complétée avec la question précédente, sur le canal vocal comme sur
+    # WhatsApp. Le message conservé en historique reste celui réellement envoyé.
+    if conversation.channel in {
+        VOICE_CHANNEL,
+        "baileys_demo",
+        "whatsapp",
+        "whatsapp_simulated",
+        "web_text",
+    } and _looks_like_consultation(text):
+        previous_text = _last_inbound_text(
+            db, conversation=conversation, current=inbound
+        )
+        expanded = expand_followup_query(text, previous_text)
+        if expanded and expanded != text:
+            text = expanded
+
     if active_pending is None and previous_state in sale_states:
         # Never let an old "1" confirm an expired or cancelled sale.
         msg = await _reply(db, provider, conversation, wa_id, SALE_PENDING_EXPIRED_MESSAGE)
@@ -1493,6 +1809,37 @@ async def _handle_turn(
     if previous_state in sale_states and not sale_pending:
         previous_state = ConversationState.IDLE
         set_conversation_state(db, conversation, ConversationState.IDLE)
+    # Clarification sans pending (aucune opération extraite) : on prolonge le
+    # message précédent au lieu de repartir de zéro. Sans cela, la réponse à
+    # « Quel montant ? » repartait de zéro et l'assistant redemandait le type.
+    # Vaut pour le canal vocal comme pour WhatsApp texte.
+    if (
+        conversation.channel
+        in {VOICE_CHANNEL, "baileys_demo", "whatsapp", "whatsapp_simulated", "web_text"}
+        and active_pending is None
+        and previous_state == ConversationState.AWAITING_CLARIFICATION
+    ):
+        if looks_like_new_transaction(text) or _looks_like_consultation(text):
+            previous_state = ConversationState.IDLE
+            set_conversation_state(db, conversation, ConversationState.IDLE)
+        else:
+            source_text = _last_inbound_text(
+                db, conversation=conversation, current=inbound
+            )
+            if source_text:
+                return await _handle_clarification(
+                    db,
+                    provider,
+                    conversation,
+                    wa_id,
+                    text,
+                    inbound,
+                    locale=response_locale,
+                    source_text=source_text,
+                )
+            previous_state = ConversationState.IDLE
+            set_conversation_state(db, conversation, ConversationState.IDLE)
+
     if active_pending is None and previous_state in {
         ConversationState.AWAITING_TRANSACTION_CONFIRMATION,
         ConversationState.AWAITING_TRANSACTION_CORRECTION,
@@ -1605,11 +1952,14 @@ async def _handle_turn(
             )
         if digit == "7":
             msg = await _reply(
-                db,
-                provider,
-                conversation,
-                wa_id,
+                db, provider, conversation, wa_id,
                 HELP_MESSAGE_EN if response_locale == "en" else HELP_MESSAGE,
+            )
+            return [msg], ConversationState.IDLE
+        if digit == "8":
+            msg = await _reply(
+                db, provider, conversation, wa_id,
+                MENU_ADVICE_MESSAGE,
             )
             return [msg], ConversationState.IDLE
         guide = MENU_CHOICE_GUIDES.get(digit)
@@ -1642,6 +1992,49 @@ async def _handle_turn(
     if sale_outcome is not None:
         return sale_outcome
 
+    # Mission 9 - proactivité commerciale et consentement notifications.
+    if _PROACTIVE_CONSENT_OFF_RE.fullmatch(text or ""):
+        from app.services.whatsapp_proactive_engine import set_whatsapp_proactive_consent
+
+        set_whatsapp_proactive_consent(db, conversation.business_id, False)
+        msg = await _reply(
+            db, provider, conversation, wa_id,
+            "Notifications proactives désactivées. Tu peux toujours me poser des questions et demander « conseils » à tout moment."
+        )
+        return [msg], ConversationState.IDLE
+    if _PROACTIVE_CONSENT_ON_RE.fullmatch(text or ""):
+        from app.services.whatsapp_proactive_engine import set_whatsapp_proactive_consent
+
+        set_whatsapp_proactive_consent(db, conversation.business_id, True)
+        msg = await _reply(
+            db, provider, conversation, wa_id,
+            "Notifications proactives activées avec ton consentement. "
+            "Tu peux écrire « notifications off » à tout moment pour les désactiver. "
+            "Aucune écriture financière n'est créée par une notification."
+        )
+        return [msg], ConversationState.IDLE
+    if _PROACTIVE_RE.fullmatch(text or ""):
+        return await _handle_proactive(db, provider, conversation, wa_id)
+
+    # Planificateur conversationnel central (Claude Haiku 5.5 via RodiumAI).
+    # Désactivé par défaut. Les brouillons d'opération complets restent au flux
+    # déterministe pour éviter un appel LLM inutile ; les autres demandes
+    # passent par la compréhension du planificateur.
+    if not looks_like_new_transaction(text):
+        planned_answer = await run_conversation_planner(
+            db,
+            business_id=conversation.business_id,
+            conversation=conversation,
+            text=text,
+            locale=response_locale,
+            user=user,
+            correlation_id=correlation_id,
+            source_message_id=inbound.id,
+        )
+        if planned_answer:
+            msg = await _reply(db, provider, conversation, wa_id, planned_answer)
+            return [msg], ConversationState.IDLE
+
     # Les questions d'interprétation utilisent Rodium si configuré. La réponse
     # factuelle déterministe reste la base ; aucun montant n'est accepté sans
     # référence backend.
@@ -1659,7 +2052,7 @@ async def _handle_turn(
     # Les questions de consultation sont répondues avec les chiffres backend,
     # avant toute tentative d'extraction financière (sinon « Combien ai-je
     # vendu ? » serait pris pour une opération).
-    answer = answer_business_question(
+    answer = _consultation_answer(
         db, business_id=conversation.business_id, text=text, locale=response_locale
     )
     if answer:
@@ -1955,7 +2348,8 @@ async def process_inbound_message(
 
         first_contact = _is_first_contact(db, conversation, inbound)
         if first_contact:
-            welcome = await _reply(db, provider, conversation, wa_id, WELCOME_MESSAGE)
+            _display_name = getattr(_user, "display_name", None) if _user is not None else None
+            welcome = await _reply(db, provider, conversation, wa_id, welcome_message_for(_display_name))
             outbound_messages.append(welcome)
 
         should_process = (not first_contact) or _should_process_after_welcome(text, payload)

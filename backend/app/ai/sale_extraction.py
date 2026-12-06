@@ -174,6 +174,8 @@ _CUSTOMER_PATTERNS = (
         re.IGNORECASE,
     ),
     re.compile(r"\bpour\s+([a-z][a-z'\-]+(?:\s+[a-z][a-z'\-]+){0,2})\s*$", re.IGNORECASE),
+    re.compile(r"\bs['’]?appelle\s+([a-z][a-z'\-]+(?:\s+[a-z][a-z'\-]+){0,2})", re.IGNORECASE),
+    re.compile(r"\bnomm[ée]e?\s+([a-z][a-z'\-]+(?:\s+[a-z][a-z'\-]+){0,2})", re.IGNORECASE),
 )
 _NAME_STOPWORDS = {
     "a",
@@ -185,6 +187,15 @@ _NAME_STOPWORDS = {
     "ce",
     "credit",
     "dette",
+    # Verbes et adverbes qui suivent le nom du client (« le client Kossi doit
+    # encore 4 000 ») et ne doivent jamais entrer dans son nom.
+    "devra",
+    "devrait",
+    "doit",
+    "doivent",
+    "encore",
+    "regle",
+    "reglee",
     "du",
     "de",
     "des",
@@ -363,6 +374,10 @@ def parse_product_phrase(raw_clause: str) -> ExtractedSaleLine | None:
     product_text = _clean_product_text(remainder)
     if not product_text or len(product_text) < 2:
         return None
+    # Un montant isolé n'est jamais un produit (« vendu 30 000 » produisait
+    # la ligne « 000 » avec une quantité 30).
+    if not re.search(r"[^\W\d_]", product_text):
+        return None
     # Never turn a payment/customer clause into a product line.
     if re.search(
         r"\b(?:client|paye|paie|verse|espece|especes|liquide|cash|comptant|momo|money|credit)\b",
@@ -401,6 +416,104 @@ def _detect_payment_method(text: str) -> str:
     return "unknown"
 
 
+# Un paiement annoncé (« payé », « en cash », « en espèces », « réglé par momo »,
+# « comptant ») solde la vente : le commerçant encaisse le total. Seuls les mots
+# de crédit explicites (dette, doit, acompte, reste à payer…) maintiennent une
+# vente à crédit. Sans cette distinction, « vendu un sac à 30 000 en cash » était
+# traité comme un crédit de 30 000 et l'assistant réclamait un client à tort.
+_SETTLEMENT_SIGNAL_RE = re.compile(
+    r"\b(?:paye|payee|payes|payees|paie|paiee|regle|reglee|reglement|verse|versee|remis"
+    r"|remise|comptant|tout paye|cash|espece|especes|liquide|encaisse|encaissee"
+    r"|momo|mobile money|flooz|tmoney|tmoney|wave|orange money)\b"
+)
+_CREDIT_SIGNAL_RE = re.compile(
+    r"\b(?:a credit|au credit|credit|credit total|dette|doit|doivent|devra|devrait"
+    r"|acompte|avance|partiel|partielle|plus tard|reste a payer|reste a regler"
+    r"|reporte|tranche)\b"
+)
+
+
+# Montant annoncé comme encore dû : « le client me doit encore 10 000 ».
+_CREDIT_DUE_RE = re.compile(
+    r"\b(?:doit|doivent|devra|devrait|reste|restent)\b[^\d]{0,25}(\d[\d\s.,\u00a0]*)"
+)
+
+
+def _credit_due_amount(normalized: str) -> int | None:
+    match = _CREDIT_DUE_RE.search(normalized)
+    if not match:
+        return None
+    return _parse_amount(match.group(1))
+
+
+def _known_lines_total(lines: list[ExtractedSaleLine]) -> int | None:
+    """Total provisoire des lignes entièrement chiffrées, sinon None."""
+    total = 0
+    for line in lines:
+        if line.quantity is None:
+            return None
+        if line.line_total is not None:
+            total += line.line_total
+            continue
+        if line.unit_price is None:
+            return None
+        total += int(line.quantity * line.unit_price)
+    return total
+
+
+def apply_payment_semantics(text: str, draft: SaleExtractionDraft) -> SaleExtractionDraft:
+    """Rend déterministe la lecture du règlement, quel que soit le provider.
+
+    Le LLM peut renvoyer ``paid_in_full=false`` sur « vendu un sac à 30 000 en
+    cash ». Cette fonction applique la règle métier au résultat de l'extraction,
+    sans jamais inventer de montant :
+
+    - un mot de crédit explicite garde la vente à crédit ;
+    - un montant encaissé explicite reste prioritaire et n'est jamais modifié ;
+    - un règlement annoncé sans montant partiel solde la vente ;
+    - sans aucune indication de paiement, rien n'est supposé.
+    """
+
+    if not draft.is_sale or not draft.lines:
+        return draft
+
+    normalized = normalize_text(text)
+    settled = bool(_SETTLEMENT_SIGNAL_RE.search(normalized))
+    on_credit = bool(_CREDIT_SIGNAL_RE.search(normalized))
+    detected = _detect_payment_method(normalized)
+    if draft.payment_method == "unknown" and detected != "unknown":
+        draft.payment_method = detected
+
+    if on_credit:
+        # Une vente à crédit n'est jamais soldée par une mention de moyen de
+        # paiement : le cash annoncé peut n'être qu'une intention.
+        if draft.paid_in_full:
+            draft.paid_in_full = False
+        if draft.amount_paid is None:
+            due = _credit_due_amount(normalized)
+            total = _known_lines_total(draft.lines)
+            if due is not None and total is not None and 0 < due < total:
+                # « vendu 2 sacs à 5 000, le client doit 4 000 » : 6 000 encaissés.
+                draft.amount_paid = total - due
+            else:
+                draft.amount_paid = 0
+        return draft
+
+    if draft.amount_paid is not None:
+        # Un montant encaissé explicite fait foi : on ne le convertit jamais en
+        # « soldé », sinon une correction de prix rendrait le brouillon
+        # incohérent (encaissé > total) et casserait la validation existante.
+        return draft
+
+    if draft.paid_in_full or not settled:
+        return draft
+
+    # Un règlement annoncé (« en cash », « en espèces ») sans montant partiel
+    # signifie que le commerçant a encaissé le total.
+    draft.paid_in_full = True
+    return draft
+
+
 class SimulatedSaleExtractionProvider:
     """Deterministic French sale parser. No API call, no cost, fully testable."""
 
@@ -434,6 +547,10 @@ class SimulatedSaleExtractionProvider:
                 detected = _detect_payment_method(clause_norm)
                 if detected != "unknown":
                     payment_method = detected
+                    # « réglé en cash/mobile » sans montant explicite = payé
+                    # intégralement (formulation naturelle).
+                    if amounts == [] and amount_paid is None:
+                        paid_in_full = True
                 continue
 
             line = parse_product_phrase(clause)

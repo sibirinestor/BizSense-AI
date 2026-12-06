@@ -168,3 +168,20 @@ def test_audio_not_configured_returns_existing_message(client):
     assert r.status_code == 200
     body = r.json()["outbound_messages"][0]["body_text"]
     assert "transcription vocale n'est pas encore configurée" in body
+
+
+def test_audio_transcription_ellipsis_is_treated_as_empty(client, with_transcription_provider):
+    """« ... » n'est pas un message : aucun tour ne doit être créé.
+
+    Certains fournisseurs STT renvoient une ellipse pour un audio inaudible.
+    La traiter comme du texte faisait boucler la clarification.
+    """
+
+    with_transcription_provider(SimulatedTranscriptionProvider(text="..."))
+    number = "+22872000099"
+    _sim(client, number, "Bonjour")
+    r = _sim(client, number, message_type="audio", media_id="aud-ellipsis", media_mime_type="audio/ogg")
+    assert r.status_code == 200
+    body = r.json()["outbound_messages"][0]["body_text"].lower()
+    assert "pas pu comprendre" in body or "renvoyer" in body or "écrire" in body
+    assert client.get("/api/transactions").json() == []

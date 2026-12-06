@@ -102,8 +102,10 @@ def _transaction_impact(
     amount = sign * int(transaction.amount)  # montant signé, pour les flux
     tx_type = TransactionType(transaction.type)
     if tx_type == TransactionType.INTERNAL_TRANSFER:
+        # Mouvement entre comptes du même commerce : neutre sur la trésorerie
+        # consolidée, jamais un encaissement ni une dépense.
         if transaction.account_id and transaction.counter_account_id:
-            return amount, amount, 0, 0
+            return 0, 0, 0, 0
         return 0, 0, 1, 0
     if tx_type in _INFLOW_TYPES:
         if transaction.account_id:

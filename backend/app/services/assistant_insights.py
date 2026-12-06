@@ -24,6 +24,7 @@ from app.models.sales import Sale, SaleLine
 from app.models.conversation import Conversation, Message
 from app.services.activity_aggregator import aggregate_activity
 from app.services.financial_account_service import get_account_balances
+from app.models.catalog import Product
 from app.models.merchant import Business, FinancialAccount
 from app.services.financial_analysis_service import (
     AIAnalysisServiceError,
@@ -66,6 +67,7 @@ _EXPECTED_BALANCE = re.compile(
 )
 _WEEK = re.compile(r"\b(semaine|hebdo|r[ée]sum[ée]|bilan)\b", re.IGNORECASE)
 _TODAY = re.compile(r"\b(aujourd'hui|aujourd’hui|ce jour)\b", re.IGNORECASE)
+_YESTERDAY = re.compile(r"\b(hier|yesterday)\b", re.IGNORECASE)
 _DAY_SUMMARY = re.compile(
     r"\b(?:bilan|r[ée]sum[ée]|r[ée]cap|point)\b.*"
     r"\b(?:aujourd'hui|aujourd’hui|journ[ée]e|du jour|ce jour)\b",
@@ -121,6 +123,10 @@ def _period_totals(
         "expenses": totals.expense_total + totals.supplier_payment_total,
         "stock": totals.stock_purchase_total,
         "withdrawals": totals.personal_withdrawal_total,
+        # Encaissements réels = ventes encaissées + remboursements reçus.
+        # Ni les apports du propriétaire ni les transferts internes n'en font
+        # partie (un transfert caisse ↔ Mobile Money n'est pas un revenu).
+        "collected": totals.collected_sales_total + totals.repayments_total,
         "inflow": totals.inflow_total,
         "outflow": totals.outflow_total,
         "count": totals.transaction_count,
@@ -133,7 +139,7 @@ def _answer_day_summary(db: Session, *, business_id: str, today: date) -> str:
     lines = [
         f"Bilan de la journée du {today.isoformat()} :",
         f"• Ventes : {format_fcfa(totals['sales'])}",
-        f"• Encaissements réels : {format_fcfa(totals['inflow'])}",
+        f"• Encaissements réels : {format_fcfa(totals['collected'])}",
         f"• Dépenses et achats : {format_fcfa(totals['expenses'] + totals['stock'])}",
         f"• Mouvement net de trésorerie : {format_fcfa(totals['inflow'] - totals['outflow'])}",
     ]
@@ -176,10 +182,10 @@ def _answer_top_products(
     ).all()
     if not rows:
         return (
-            f"Aucune vente confirmée {label} : je ne peux pas classer vos produits. "
+            f"Aucune vente confirmée {label} : je ne peux pas classer tes produits. "
             "Les ventes en attente de confirmation ne sont pas comptées."
         )
-    lines = [f"Vos produits qui se vendent le mieux {label} :"]
+    lines = [f"Tes produits qui se vendent le mieux {label} :"]
     for index, row in enumerate(rows, start=1):
         quantity = int(row.quantity or 0)
         lines.append(
@@ -255,7 +261,7 @@ def _answer_balance(db: Session, *, business_id: str, locale: str = "fr") -> str
     if _is_english(locale):
         lines = ["Here are your theoretical balances (calculated from confirmed transactions):"]
     else:
-        lines = ["Voici vos soldes théoriques (calculés depuis les opérations confirmées) :"]
+        lines = ["Voici tes soldes théoriques (calculés depuis les opérations confirmées) :"]
     total = 0
     for account in accounts:
         amount = int(balances.get(account.id, account.opening_balance))
@@ -267,7 +273,7 @@ def _answer_balance(db: Session, *, business_id: str, locale: str = "fr") -> str
     lines.append(
         "These are theoretical balances: the actual balance remains the one in your reconciliation."
         if _is_english(locale)
-        else "Ce sont des soldes théoriques : le solde réellement constaté reste celui de votre clôture."
+        else "Ce sont des soldes théoriques : le solde réellement constaté reste celui de ta clôture."
     )
     return "\n".join(lines)
 
@@ -279,7 +285,7 @@ def _answer_why(db: Session, *, business_id: str, today: date) -> str:
     summary = build_weekly_summary(db, business_id=business_id, week_start=start)
     lines = [
         f"Sur la semaine {_format_period(start, end)}, voici les mouvements enregistrés :",
-        f"• Encaissements : {format_fcfa(totals['inflow'])}.",
+        f"• Encaissements : {format_fcfa(totals['collected'])}.",
         f"• Décaissements : {format_fcfa(totals['outflow'])}.",
         f"• Mouvement net : {format_fcfa(totals['inflow'] - totals['outflow'])}.",
     ]
@@ -299,7 +305,7 @@ def _answer_why(db: Session, *, business_id: str, today: date) -> str:
         )
     lines.append(
         "Je ne peux pas affirmer une cause unique : ces chiffres montrent les mouvements, "
-        "pas leur motif. Vérifiez les dépenses et les crédits ci-dessus."
+        "pas leur motif. Vérifie les dépenses et les crédits ci-dessus."
     )
     return "\n".join(lines)
 
@@ -347,8 +353,8 @@ def answer_balance_declaration(
     total = sum(int(balances.get(a.id, a.opening_balance)) for a in accounts)
     return (
         "Je n'enregistre pas une déclaration de solde comme une dépense. "
-        "Rien n'a été écrit dans vos transactions.\n\n"
-        "Pour déclarer votre solde réel, utilisez l'écran « Rapprochement » : "
+        "Rien n'a été écrit dans tes transactions.\n\n"
+        "Pour déclarer ton solde réel, utilise l'écran « Rapprochement » : "
         "le backend comparera ce montant au solde théorique et enregistrera l'écart.\n"
         f"Solde théorique actuel : {format_fcfa(total)}."
     )
@@ -370,6 +376,35 @@ def _format_ai_analysis(payload, close) -> str:
             lines.append(
                 f"• {fact.statement} — {format_fcfa(fact.amount)} ({fact.reference})"
             )
+
+    facts_by_reference = {fact.reference: fact.amount for fact in payload.facts}
+    difference = facts_by_reference.get("close.difference")
+    mobile_sales = facts_by_reference.get("period.mobile_money_sales_total")
+    receivables = facts_by_reference.get("receivables.total_outstanding")
+    backend_notes: list[str] = []
+    if (
+        difference is not None
+        and mobile_sales is not None
+        and difference > 0
+        and mobile_sales > 0
+    ):
+        residual = int(difference) - int(mobile_sales)
+        if residual > 0:
+            backend_notes.append(
+                "Si toutes les ventes mobile money étaient prises en compte, "
+                f"il resterait {format_fcfa(residual)} à expliquer."
+            )
+    if receivables is not None and receivables > 0:
+        backend_notes.append(
+            "Les créances ouvertes ne sont pas des encaissements : elles "
+            "n'expliquent pas directement un excédent de trésorerie."
+        )
+    if backend_notes:
+        lines.append("")
+        lines.append("Précisions backend :")
+        for note in backend_notes:
+            lines.append(f"• {note}")
+
     if payload.hypotheses:
         lines.append("")
         lines.append("Hypothèses à vérifier (pas des faits) :")
@@ -483,6 +518,71 @@ async def answer_business_question_with_ai(
     return _combine_answer(base, _format_ai_analysis(payload, closes[0]))
 
 
+def _simple_normalize(text: str) -> str:
+    import unicodedata
+
+    decomposed = unicodedata.normalize("NFKD", (text or "").lower())
+    return "".join(ch for ch in decomposed if not unicodedata.combining(ch))
+
+
+def _answer_stock_quantity(db: Session, *, business_id: str, text: str) -> str | None:
+    """Quantité en stock d'un produit nommé, ou de tous les produits suivis.
+
+    Déclenchée uniquement par une mention de stock/reste ; retourne None si
+    la question ne concerne pas le stock pour laisser les autres branches
+    répondre. Aucun produit n'est deviné : seuls les produits suivis du
+    commerce dont le nom apparaît dans la question sont cités.
+    """
+    normalized = _simple_normalize(text)
+    if not any(word in normalized for word in ("stock", "reste", "restant")):
+        return None
+    products = list(
+        db.execute(
+            select(Product).where(
+                Product.business_id == business_id,
+                Product.track_stock.is_(True),
+            )
+        )
+        .scalars()
+        .all()
+    )
+    if not products:
+        return "Aucun produit avec suivi de stock dans ton catalogue."
+
+    def _qty(product: Product) -> str:
+        quantity = product.quantity
+        if quantity is None:
+            return "?"
+        return str(int(quantity)) if quantity == int(quantity) else str(quantity)
+
+    question_tokens = set(re.findall(r"[a-z0-9]+", normalized))
+    matches = []
+    for product in products:
+        name_normalized = _simple_normalize(product.name)
+        name_tokens = {t for t in re.findall(r"[a-z0-9]+", name_normalized) if len(t) >= 3}
+        if name_normalized and name_normalized in normalized:
+            matches.append(product)
+        elif name_tokens and name_tokens.issubset(question_tokens):
+            matches.append(product)
+
+    if matches:
+        lines = ["Stock actuel :"]
+        for product in matches:
+            unit = f" {product.unit}".strip()
+            lines.append(f"• {product.name} : {_qty(product)}{unit}")
+        return "\n".join(lines)
+
+    if "stock" in normalized or "reste" in normalized:
+        lines = ["Stock des produits suivis :"]
+        for product in products[:10]:
+            unit = f" {product.unit}".strip()
+            lines.append(f"• {product.name} : {_qty(product)}{unit}")
+        if len(products) > 10:
+            lines.append(f"… et {len(products) - 10} autre(s) produit(s) suivi(s).")
+        return "\n".join(lines)
+    return None
+
+
 def answer_business_question(
     db: Session,
     *,
@@ -500,7 +600,11 @@ def answer_business_question(
     cleaned = (text or "").strip()
     if not cleaned:
         return None
-    is_question = "?" in cleaned or bool(_QUESTION_START.search(cleaned))
+    is_question = (
+        "?" in cleaned
+        or bool(_QUESTION_START.search(cleaned))
+        or bool(re.search(r"\bcombien\b", cleaned, re.IGNORECASE))
+    )
     if not is_question:
         return None
 
@@ -548,6 +652,16 @@ def answer_business_question(
         if today_re.search(cleaned):
             start = end = today
             label = "today" if english else "aujourd'hui"
+        elif _YESTERDAY.search(cleaned):
+            start = end = today - timedelta(days=1)
+            label = "yesterday" if english else "hier"
+        elif _PERIOD_MONTH_RE.search(cleaned):
+            start, end = today.replace(day=1), today
+            label = (
+                f"this month ({_format_period_en(start, end)})"
+                if english
+                else f"ce mois-ci ({_format_period(start, end)})"
+            )
         else:
             start, end = week_bounds(today)
             label = (
@@ -562,7 +676,7 @@ def answer_business_question(
                 f"• Cash: {format_fcfa(totals['cash_sales'])}\n"
                 f"• Mobile Money: {format_fcfa(totals['mobile_sales'])}\n"
                 f"• Credit: {format_fcfa(totals['credit_sales'])}\n"
-                f"Actual cash received (paid sales + repayments): {format_fcfa(totals['inflow'])}.\n"
+                f"Actual cash received (paid sales + repayments): {format_fcfa(totals['collected'])}.\n"
                 "Revenue includes credit sales, which have not been received yet."
             )
         return (
@@ -570,7 +684,7 @@ def answer_business_question(
             f"• Espèces : {format_fcfa(totals['cash_sales'])}\n"
             f"• Mobile Money : {format_fcfa(totals['mobile_sales'])}\n"
             f"• À crédit : {format_fcfa(totals['credit_sales'])}\n"
-            f"Encaissements réels (ventes payées + remboursements) : {format_fcfa(totals['inflow'])}.\n"
+            f"Encaissements réels (ventes payées + remboursements) : {format_fcfa(totals['collected'])}.\n"
             "Le chiffre d'affaires inclut les ventes à crédit, qui ne sont pas encore de l'argent reçu."
         )
 
@@ -578,6 +692,16 @@ def answer_business_question(
         if today_re.search(cleaned):
             start = end = today
             label = "today" if english else "aujourd'hui"
+        elif _YESTERDAY.search(cleaned):
+            start = end = today - timedelta(days=1)
+            label = "yesterday" if english else "hier"
+        elif _PERIOD_MONTH_RE.search(cleaned):
+            start, end = today.replace(day=1), today
+            label = (
+                f"this month ({_format_period_en(start, end)})"
+                if english
+                else f"ce mois-ci ({_format_period(start, end)})"
+            )
         else:
             start, end = week_bounds(today)
             label = (
@@ -623,6 +747,11 @@ def answer_business_question(
         for item in result.items:
             lines.append(f"• {item.title} : {item.body}")
         return "\n".join(lines)
+
+    if not english:
+        stock_qty = _answer_stock_quantity(db, business_id=business_id, text=cleaned)
+        if stock_qty is not None:
+            return stock_qty
 
     if not english and _LOW_STOCK.search(cleaned):
         report = build_daily_report(db, business_id=business_id, report_date=today)
@@ -846,6 +975,7 @@ async def answer_general_question_with_ai(
     system_prompt = (
         "Tu es l'assistant conversationnel de BizSense AI, un copilote de gestion pour commerçants. "
         "Tu réponds en français, de façon claire, utile et concise. "
+        "Tu t'adresses au commerçant avec « tu », comme dans le reste de l'assistant. "
         "Tu dois utiliser UNIQUEMENT les faits fournis dans le contexte backend. "
         "Tu ne dois jamais inventer de montant, de transaction, de date ou de donnée. "
         "Distingue toujours le chiffre d'affaires, les encaissements, les dépenses, "
@@ -910,4 +1040,37 @@ async def answer_general_question_with_ai(
             "L'assistant IA est temporairement indisponible. "
             "Les chiffres calculés par le backend restent valides."
         )
-    return content.strip()
+    cleaned_content = content.strip()
+    if not _reply_numbers_are_grounded(cleaned_content, context=context, labels=period_labels):
+        # Filet de sécurité : un chiffre hors contexte = réponse non fiable.
+        # On retombe sur les chiffres vérifiés du backend, sans reformulation.
+        return (
+            "Je préfère te donner les chiffres vérifiés directement :\n"
+            + context.strip()
+        )
+    return cleaned_content
+
+
+def _normalized_number_tokens(text: str) -> set[str]:
+    """Extrais les nombres en ignorant les séparateurs (espaces, ., ,)."""
+    compact = re.sub(r"[\s\u00a0]", "", text or "")
+    tokens: set[str] = set()
+    for raw in re.findall(r"\d[\d.,]*\d|\d", compact):
+        digits = re.sub(r"\D", "", raw).lstrip("0") or "0"
+        tokens.add(digits)
+    return tokens
+
+
+def _reply_numbers_are_grounded(reply: str, *, context: str, labels: list[str]) -> bool:
+    """Vrai si chaque nombre de la réponse existe dans le contexte backend.
+
+    Même principe que l'ancrage du composer : le modèle reformule, le backend
+    vérifie. Les nombres des dates des libellés de période sont autorisés.
+    """
+    reply_numbers = _normalized_number_tokens(reply)
+    if not reply_numbers:
+        return True
+    allowed = _normalized_number_tokens(context)
+    for label in labels:
+        allowed |= _normalized_number_tokens(label)
+    return reply_numbers.issubset(allowed)

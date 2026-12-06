@@ -163,15 +163,15 @@ COMPLETENESS_LABELS = {
 
 COMPLETENESS_EXPLANATIONS = {
     "COMPLET": (
-        "Votre bilan est complet : les opérations confirmées, les comptes et les soldes "
+        "Ton bilan est complet : les opérations confirmées, les comptes et les soldes "
         "déclarés permettent un rapprochement fiable pour la période."
     ),
     "PARTIEL": (
-        "Votre bilan est partiel : certaines opérations ou déclarations manquent. "
-        "L'écart calculé peut donc ne pas représenter votre situation réelle."
+        "Ton bilan est partiel : certaines opérations ou déclarations manquent. "
+        "L'écart calculé peut donc ne pas représenter ta situation réelle."
     ),
     "INSUFFISANT": (
-        "Votre bilan est insuffisant : il manque des opérations ou des soldes réels déclarés. "
+        "Ton bilan est insuffisant : il manque des opérations ou des soldes réels déclarés. "
         "Le rapprochement ne peut pas être considéré comme fiable."
     ),
 }
@@ -262,30 +262,30 @@ def _possible_causes_and_questions(
 
     if completeness != "COMPLET":
         causes.append("Des opérations ou déclarations peuvent manquer sur la période.")
-        questions.append("Avez-vous enregistré toutes les opérations de chaque jour de la période ?")
+        questions.append("As-tu enregistré toutes les opérations de chaque jour de la période ?")
     if gap_total is None:
-        questions.append("Pouvez-vous déclarer le solde réel de chaque compte pour calculer l'écart ?")
+        questions.append("Peux-tu déclarer le solde réel de chaque compte pour calculer l'écart ?")
     elif gap_total < 0:
         causes.append("Une dépense, un retrait personnel ou des frais Mobile Money n'ont peut-être pas été enregistrés.")
         causes.append("Une vente encaissée a peut-être été oubliée ou mal saisie.")
-        questions.append("Avez-vous oublié d'enregistrer une dépense, un retrait ou des frais Mobile Money ?")
+        questions.append("As-tu oublié d'enregistrer une dépense, un retrait ou des frais Mobile Money ?")
         questions.append("Toutes les ventes encaissées en espèces et Mobile Money ont-elles été saisies ?")
     elif gap_total > 0:
         causes.append("Une vente ou un remboursement encaissé a peut-être été omis.")
         causes.append("Une erreur de saisie pourrait avoir augmenté le solde réel déclaré.")
-        questions.append("Avez-vous reçu un paiement ou un remboursement non enregistré ?")
+        questions.append("As-tu reçu un paiement ou un remboursement non enregistré ?")
         questions.append("Le montant déclaré correspond-il bien au comptage réel du compte ?")
     else:
         causes.append(
             "Les soldes déclarés correspondent aux mouvements enregistrés sur la période, "
             "mais cela ne garantit pas que toutes les opérations ont été saisies."
         )
-        questions.append("Souhaitez-vous vérifier les crédits clients encore en attente ?")
+        questions.append("Souhaites-tu vérifier les crédits clients encore en attente ?")
 
     if mobile_money_fee_total > 0 and gap_total is not None and gap_total < 0:
-        questions.append("Avez-vous enregistré tous les frais Mobile Money prélevés par l'opérateur ?")
+        questions.append("As-tu enregistré tous les frais Mobile Money prélevés par l'opérateur ?")
     if uncategorized > 0:
-        questions.append("Pouvez-vous préciser la catégorie des opérations non catégorisées ?")
+        questions.append("Peux-tu préciser la catégorie des opérations non catégorisées ?")
 
     # Garder 1-2 éléments, comme demandé par la spec.
     dedup_causes = list(dict.fromkeys(causes))

@@ -45,6 +45,7 @@ from app.api.routes import (
     verification,
     whatsapp_status,
     whatsapp_webhook,
+    internal_whatsapp,
 )
 from app.api.routes.whatsapp_webhook import WHATSAPP_WEBHOOK_PATHS, recover_pending_events
 from app.core.config import KNOWN_ENVS, PRODUCTION_ENVS, STAGING_ENVS, get_settings
@@ -650,6 +651,7 @@ app.include_router(pending_confirmations.router)
 app.include_router(transactions.router)
 app.include_router(whatsapp_webhook.router)
 app.include_router(whatsapp_status.router)
+app.include_router(internal_whatsapp.router)
 
 
 @app.on_event("startup")

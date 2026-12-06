@@ -37,7 +37,10 @@ tmp/
 *.db-shm
 
 # Sauvegardes de base : contiennent des données personnelles, jamais publiées
-backups/
+# (sauf le script de sauvegarde, versionné pour être testable en CI)
+backups/*
+!backups/backup_prod.sh
+!backups/README.md
 *.dump
 *.sql.gz
 

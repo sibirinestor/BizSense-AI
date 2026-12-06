@@ -22,7 +22,7 @@ from app.api.deps import (
 from app.api.routes import assistant_voice
 from app.main import app
 from app.models.conversation import Conversation, Message, WebhookEvent
-from app.models.enums import MessageDirection
+from app.models.enums import MessageDirection, TransactionStatus, TransactionType
 from app.models.finance import PendingConfirmation, Transaction
 from app.models.sales import Sale
 from app.services.conversation_service import VOICE_CHANNEL
@@ -567,3 +567,223 @@ def test_invalid_idempotency_key_is_refused(client, voice):
         response = post_turn(client, key=key)
         assert response.status_code == 400, key
         assert response.json()["detail"] == "idempotency_key_invalid"
+
+
+# --- Conversations complètes multi-tours -----------------------------------
+
+
+def _product(client, *, name: str = "Riz", sale_price: int = 5000, unit: str = "sac"):
+    response = client.post(
+        "/api/products", json={"name": name, "unit": unit, "sale_price": sale_price}
+    )
+    assert response.status_code == 201, response.text
+    return response.json()
+
+
+def _reply_matches_messages(body: dict) -> bool:
+    expected = "\n\n".join(
+        message["body_text"]
+        for message in body["messages"]
+        if message.get("body_text")
+    )
+    return body["reply"] == expected
+
+
+def test_voice_clarification_without_pending_keeps_the_original_request(
+    client, voice, db_session
+):
+    """« J'ai payé le transport » puis « cinq mille cash » reste une dépense."""
+    _settings, use, _ = voice
+    use(["J'ai payé le transport", "cinq mille cash"])
+
+    question = post_turn(client, key="voice-context-clarify-1")
+    assert question.status_code == 200, question.text
+    first = question.json()
+    assert first["requires_clarification"] is True
+    assert first["state"] == "awaiting_clarification"
+    assert "montant" in first["reply"].lower()
+    assert db_session.query(PendingConfirmation).count() == 0
+    assert db_session.query(Transaction).count() == 0
+
+    preview = post_turn(client, key="voice-context-clarify-2")
+    assert preview.status_code == 200, preview.text
+    second = preview.json()
+    assert second["conversation_id"] == first["conversation_id"]
+    assert second["requires_confirmation"] is True
+    assert "5 000 FCFA" in second["reply"]
+    assert _reply_matches_messages(second)
+    assert db_session.query(PendingConfirmation).count() == 1
+    assert db_session.query(Transaction).count() == 0
+
+    use(["oui"])
+    confirmed = post_turn(client, key="voice-context-clarify-3")
+    assert confirmed.status_code == 200, confirmed.text
+    assert confirmed.json()["state"] == "idle"
+    assert confirmed.json()["conversation_id"] == first["conversation_id"]
+    assert _reply_matches_messages(confirmed.json())
+
+    db_session.expire_all()
+    transactions = list(db_session.query(Transaction).all())
+    assert len(transactions) == 1
+    assert transactions[0].type == TransactionType.EXPENSE
+    assert transactions[0].amount == 5000
+
+
+def test_voice_clarification_question_is_answered_without_writing(
+    client, voice, db_session
+):
+    """Pendant une clarification, une question ne devient pas une opération."""
+    _settings, use, _ = voice
+    use(["J'ai payé le transport"])
+    first = post_turn(client, key="voice-context-question-1")
+    assert first.json()["requires_clarification"] is True
+
+    use(["Quel est mon solde ?"])
+    answer = post_turn(client, key="voice-context-question-2")
+    assert answer.status_code == 200, answer.text
+    body = answer.json()
+    assert body["conversation_id"] == first.json()["conversation_id"]
+    assert body["state"] == "idle"
+    assert body["requires_confirmation"] is False
+    assert "solde" in body["reply"].lower() or "FCFA" in body["reply"]
+    assert _reply_matches_messages(body)
+    assert db_session.query(Transaction).count() == 0
+    assert db_session.query(PendingConfirmation).count() == 0
+
+
+def test_voice_question_during_confirmation_writes_nothing(client, voice, db_session):
+    """Un aperçu en attente ne doit jamais être confirmé par une question."""
+    _settings, use, _ = voice
+    use(["J'ai vendu 5000 cash"])
+    preview = post_turn(client, key="voice-confirm-question-1")
+    assert preview.json()["requires_confirmation"] is True
+    assert db_session.query(PendingConfirmation).count() == 1
+
+    use(["Quel est mon solde ?"])
+    answer = post_turn(client, key="voice-confirm-question-2")
+    assert answer.status_code == 200, answer.text
+    body = answer.json()
+    assert body["state"] == "idle"
+    assert body["pending_confirmation_id"] is None
+    assert db_session.query(Transaction).count() == 0
+
+    db_session.expire_all()
+    pending = db_session.query(PendingConfirmation).one()
+    assert pending.status.value != "pending"
+
+
+def test_voice_multi_turn_sale_draft_is_written_once(client, voice, db_session):
+    """Vente guidée : aperçu, confirmation, puis question, sans double écriture."""
+    _settings, use, _ = voice
+    app.dependency_overrides[get_sale_extraction_provider] = (
+        lambda: SimulatedSaleExtractionProvider()
+    )
+    _product(client, name="Riz", sale_price=5000)
+    use(
+        [
+            "J'ai vendu trois sacs de riz à cinq mille chacun, payé quinze mille cash.",
+            "oui",
+            "Combien ai-je vendu cette semaine ?",
+        ]
+    )
+
+    preview = post_turn(client, key="voice-sale-flow-1")
+    assert preview.status_code == 200, preview.text
+    first = preview.json()
+    assert first["requires_confirmation"] is True
+    assert "15 000 FCFA" in first["reply"]
+    assert db_session.query(Sale).count() == 0
+
+    confirmed = post_turn(client, key="voice-sale-flow-2")
+    assert confirmed.status_code == 200, confirmed.text
+    second = confirmed.json()
+    assert second["conversation_id"] == first["conversation_id"]
+    assert second["state"] == "idle"
+
+    db_session.expire_all()
+    sales = list(db_session.query(Sale).all())
+    assert len(sales) == 1
+    assert sales[0].total_amount == 15000
+
+    follow_up = post_turn(client, key="voice-sale-flow-3")
+    assert follow_up.status_code == 200, follow_up.text
+    third = follow_up.json()
+    assert third["conversation_id"] == first["conversation_id"]
+    assert _reply_matches_messages(third)
+    db_session.expire_all()
+    assert db_session.query(Sale).count() == 1
+
+
+def test_voice_followup_question_reuses_the_previous_question(
+    client, voice, db_session, auth_context
+):
+    """« Et hier ? » après une question de ventes répond bien sur hier."""
+    _settings, use, _ = voice
+    now = datetime.now(timezone.utc)
+    yesterday = now - timedelta(days=1)
+    db_session.add_all(
+        [
+            Transaction(
+                business_id=auth_context["business_id"],
+                type=TransactionType.CASH_SALE,
+                status=TransactionStatus.CONFIRMED,
+                amount=7000,
+                currency="XOF",
+                category="vente",
+                description="vente d'hier",
+                occurred_at=yesterday,
+            ),
+            Transaction(
+                business_id=auth_context["business_id"],
+                type=TransactionType.CASH_SALE,
+                status=TransactionStatus.CONFIRMED,
+                amount=3000,
+                currency="XOF",
+                category="vente",
+                description="vente du jour",
+                occurred_at=now,
+            ),
+        ]
+    )
+    db_session.commit()
+
+    use(["Combien ai-je vendu cette semaine ?", "Et hier ?"])
+    first = post_turn(client, key="voice-followup-1")
+    assert first.status_code == 200, first.text
+    assert "Ventes enregistrées" in first.json()["reply"]
+
+    second = post_turn(client, key="voice-followup-2")
+    assert second.status_code == 200, second.text
+    body = second.json()
+    assert body["conversation_id"] == first.json()["conversation_id"]
+    assert "7 000 FCFA" in body["reply"]
+    assert "hier" in body["reply"].lower()
+    assert _reply_matches_messages(body)
+
+
+def test_voice_transcription_error_then_retry_keeps_the_conversation(
+    client, voice, db_session
+):
+    """Une erreur de transcription ne casse ni le contexte ni la confirmation."""
+    _settings, use, _ = voice
+    use(error=RuntimeError("stt down"))
+    failed = post_turn(client, key="voice-recover-1")
+    assert failed.status_code == 502
+    conversation_id = failed.json()["conversation_id"]
+    assert conversation_id
+    assert db_session.query(Transaction).count() == 0
+
+    use(["J'ai vendu 5000 cash"])
+    retried = post_turn(client, key="voice-recover-2")
+    assert retried.status_code == 200, retried.text
+    body = retried.json()
+    assert body["conversation_id"] == conversation_id
+    assert body["requires_confirmation"] is True
+    assert db_session.query(Conversation).count() == 1
+    assert db_session.query(Transaction).count() == 0
+
+    use(["oui"])
+    confirmed = post_turn(client, key="voice-recover-3")
+    assert confirmed.status_code == 200, confirmed.text
+    assert confirmed.json()["state"] == "idle"
+    assert db_session.query(Transaction).count() == 1

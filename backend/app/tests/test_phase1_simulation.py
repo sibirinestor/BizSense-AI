@@ -21,6 +21,7 @@ from app.services.message_processor import (
     THANKS_MESSAGE,
     UNSUPPORTED_AUDIO_MESSAGE,
     WELCOME_MESSAGE,
+    welcome_message_for,
 )
 
 
@@ -40,7 +41,7 @@ def test_first_contact_sends_welcome(client):
     assert data["state"] == "idle"
     assert data["inbound_message"]["body_text"] == "Bonjour"
     assert len(data["outbound_messages"]) == 1
-    assert data["outbound_messages"][0]["body_text"] == WELCOME_MESSAGE
+    assert data["outbound_messages"][0]["body_text"] == welcome_message_for("Merchant")
 
 
 def test_welcome_not_repeated_on_second_message(client):
@@ -49,7 +50,7 @@ def test_welcome_not_repeated_on_second_message(client):
         json={"from_number": "+22890000002", "text": "Salut"},
     )
     assert first.status_code == 200
-    assert first.json()["outbound_messages"][0]["body_text"] == WELCOME_MESSAGE
+    assert first.json()["outbound_messages"][0]["body_text"] == welcome_message_for("Merchant")
 
     second = client.post(
         "/api/simulate/whatsapp",
@@ -60,7 +61,7 @@ def test_welcome_not_repeated_on_second_message(client):
     assert len(second_data["outbound_messages"]) == 1
     # Phase 2: this message is a financial operation missing payment method, so BizSense asks for clarification.
     assert "cash ou en mobile money" in second_data["outbound_messages"][0]["body_text"].lower()
-    assert WELCOME_MESSAGE not in [m["body_text"] for m in second_data["outbound_messages"]]
+    assert welcome_message_for("Merchant") not in [m["body_text"] for m in second_data["outbound_messages"]]
 
 
 def test_conversation_persistence_and_history(client):
@@ -112,7 +113,7 @@ def _send(client, number, text):
 
 def test_help_menu_after_welcome(client):
     number = "+22890000010"
-    assert _send(client, number, "Bonjour")["outbound_messages"][0]["body_text"] == WELCOME_MESSAGE
+    assert _send(client, number, "Bonjour")["outbound_messages"][0]["body_text"] == welcome_message_for("Merchant")
 
     for trigger in ("aide", "AIDE", "que peux-tu faire ?", "qui es-tu ?"):
         data = _send(client, number, trigger)
@@ -234,7 +235,7 @@ def test_menu_is_sent_as_interactive_list_on_interactive_channel(client):
     payload = provider.sent_messages[-1]["metadata"]["interactive"]
     rows = payload["sections"][0]["rows"]
     assert [row["id"] for row in rows] == [
-        "menu:1", "menu:2", "menu:3", "menu:4", "menu:5", "menu:6", "menu:7"
+        "menu:1", "menu:2", "menu:3", "menu:4", "menu:5", "menu:6", "menu:7", "menu:8"
     ]
     assert payload["list_button"] == "Voir les options"
 

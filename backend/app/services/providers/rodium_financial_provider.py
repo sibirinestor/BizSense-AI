@@ -42,6 +42,9 @@ Règles impératives :
 - Distingue clairement les faits observés, les hypothèses et les données manquantes.
 - Toute hypothèse doit être présentée comme une hypothèse, avec sa justification et un niveau de confiance low/medium/high.
 - Ne présente jamais une hypothèse comme un fait.
+- Lorsqu'un écart de clôture coexiste avec des ventes mobile money, explique que ces ventes peuvent en expliquer une partie ; si les faits ne suffisent pas à couvrir tout l'écart, dis qu'un reliquat reste à identifier, sans écrire de montant.
+- Les créances ouvertes sont des ventes à crédit non encaissées : ne les présente jamais comme une entrée de trésorerie ni comme l'explication directe d'un excédent de solde mobile money.
+- Écris un français correct et naturel : accords, pluriels, ponctuation.
 - Ne propose aucune modification des données financières.
 - N'écris AUCUN montant en chiffres ou en lettres dans summary, statement, reason, label, action ou reasons : les montants figurent uniquement dans le champ amount des faits. Écris « un manque par rapport au solde théorique », jamais le chiffre. Une réponse contenant un montant dans un texte est rejetée. Seules les dates au format AAAA-MM-JJ et les compteurs inférieurs à 100 sont admis.
 - Limites strictes, sinon la réponse est rejetée : summary 350 caractères ; chaque statement, reason et action 180 caractères ; chaque label 120 caractères ; 5 faits, 3 hypothèses, 3 données manquantes, 3 recommandations et 3 reasons au maximum. Garde les plus utiles.

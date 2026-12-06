@@ -24,6 +24,8 @@ from app.services.ai_gateway.context import AIContext, get_ai_context, get_ai_db
 from app.services import ai_budget_service as _ai_budgets
 from app.services.ai_gateway.contracts import (
     FEATURE_ANALYZE_FINANCIAL_SNAPSHOT,
+    FEATURE_CONVERSATION_COMPOSE,
+    FEATURE_CONVERSATION_PLAN,
     FEATURE_EXTRACT_SALE,
     FEATURE_TRANSCRIBE_AUDIO,
     FEATURE_UNDERSTAND_MESSAGE,
@@ -53,6 +55,8 @@ _TIMEOUT_SETTINGS: dict[str, tuple[str, float]] = {
     FEATURE_UNDERSTAND_MESSAGE: ("rodium_fast_timeout_seconds", 25.0),
     FEATURE_EXTRACT_SALE: ("rodium_fast_timeout_seconds", 25.0),
     FEATURE_TRANSCRIBE_AUDIO: ("transcription_timeout_seconds", 60.0),
+    FEATURE_CONVERSATION_PLAN: ("conversation_planner_timeout_seconds", 20.0),
+    FEATURE_CONVERSATION_COMPOSE: ("conversation_composer_timeout_seconds", 15.0),
 }
 
 
@@ -282,6 +286,10 @@ def _max_output_tokens_for_feature(json_payload: Any, feature: str) -> int:
                 return value
     if feature == FEATURE_ANALYZE_FINANCIAL_SNAPSHOT:
         return 6000
+    if feature == FEATURE_CONVERSATION_PLAN:
+        return 2000
+    if feature == FEATURE_CONVERSATION_COMPOSE:
+        return 1500
     return 4000
 
 

@@ -1,0 +1,81 @@
+import type { GatewayConfig } from './config.js';
+
+export type GatewayButton = { id: string; title: string };
+export type GatewaySectionRow = { id: string; title: string; description?: string };
+export type GatewaySection = { title?: string; rows: GatewaySectionRow[] };
+export type GatewayInteractive = {
+  buttons?: GatewayButton[] | null;
+  sections?: GatewaySection[] | null;
+  list_button?: string | null;
+  header?: string | null;
+  footer?: string | null;
+};
+
+export type GatewayReply =
+  | { kind?: 'text'; body: string; to?: string; fallback_text?: string }
+  | { kind: 'interactive'; body: string; to?: string; interactive?: GatewayInteractive | null; fallback_text?: string };
+
+type BackendTurn = { messages?: GatewayReply[]; duplicate?: boolean };
+
+export type TurnResult = { messages: GatewayReply[]; duplicate: boolean };
+
+async function parseTurnResponse(response: Response): Promise<TurnResult> {
+  if (!response.ok) throw new Error(`FastAPI turn rejected (${response.status})`);
+  const result = await response.json() as BackendTurn;
+  const messages = (result.messages ?? []).map((message) => {
+    const body = typeof message.body === 'string' ? message.body : '';
+    if (message.kind === 'interactive') return { ...message, kind: 'interactive' as const, body };
+    return { ...message, kind: 'text' as const, body };
+  }).filter((message) => message.body.length > 0 && message.body.length <= 4000);
+  return { messages, duplicate: Boolean(result.duplicate) };
+}
+
+export async function sendTurn(
+  config: GatewayConfig,
+  input: { from_number: string; external_message_id: string; text: string },
+): Promise<TurnResult> {
+  const response = await fetch(config.backendUrl, {
+    method: 'POST',
+    headers: {
+      'content-type': 'application/json',
+      'x-bizsense-internal-token': config.internalToken,
+    },
+    body: JSON.stringify(input),
+    signal: AbortSignal.timeout(15_000),
+  });
+  return parseTurnResponse(response);
+}
+
+const AUDIO_TURN_TIMEOUT_MS = 120_000;
+
+export async function sendAudioTurn(
+  config: GatewayConfig,
+  input: {
+    from_number: string;
+    external_message_id: string;
+    audio: Uint8Array;
+    mimeType: string;
+    filename?: string;
+    durationSeconds?: number;
+  },
+): Promise<TurnResult> {
+  const audioUrl = config.backendUrl.endsWith('/turn')
+    ? `${config.backendUrl.slice(0, -'/turn'.length)}/audio-turn`
+    : config.backendUrl;
+  const form = new FormData();
+  form.append('from_number', input.from_number);
+  form.append('external_message_id', input.external_message_id);
+  if (input.durationSeconds !== undefined) {
+    form.append('media_duration_seconds', String(input.durationSeconds));
+  }
+  const mimeType = input.mimeType.split(';', 1)[0].trim().toLowerCase() || 'audio/ogg';
+  const ext = mimeType.includes('webm') ? 'webm' : mimeType.includes('mpeg') ? 'mp3' : 'ogg';
+  form.append('audio', new Blob([input.audio], { type: mimeType }), input.filename ?? `note.${ext}`);
+  const response = await fetch(audioUrl, {
+    method: 'POST',
+    headers: { 'x-bizsense-internal-token': config.internalToken },
+    body: form,
+    signal: AbortSignal.timeout(AUDIO_TURN_TIMEOUT_MS),
+  });
+  return parseTurnResponse(response);
+}

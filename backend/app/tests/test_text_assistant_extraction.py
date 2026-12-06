@@ -367,3 +367,135 @@ def test_patch_sale_lines_rejects_invalid_values(client, auth_context, db_sessio
     assert payload["lines"][0]["description"] == "Pagne"
     assert payload["lines"][0]["unit_price"] == 5000
     assert db_session.query(Sale).count() == 0
+
+
+def test_sale_extraction_exposes_date_payment_and_customer():
+    """Le formulaire reçoit la date et le moyen de paiement de l'aperçu de vente.
+
+    Sans ces champs, il retombait sur la date du jour et sur « espèces », ce qui
+    faisait croire que la vente n'avait pas été comprise.
+    """
+
+    import json
+    from types import SimpleNamespace
+
+    from app.api.routes.assistant_text import _build_extraction
+
+    pending = SimpleNamespace(
+        id="pending-sale-1",
+        kind="sale_preview",
+        status=PendingConfirmationStatus.PENDING,
+        created_at=datetime.now(timezone.utc),
+        expires_at=None,
+        payload=json.dumps(
+            {
+                "sale_date": "2026-12-04T15:00:00+00:00",
+                "payment_method": "mobile_money",
+                "customer_name": "Kossi",
+                "lines": [
+                    {
+                        "description": "Riz local",
+                        "quantity": "2",
+                        "unit_price": 2500,
+                        "line_total_hint": None,
+                    }
+                ],
+            }
+        ),
+    )
+
+    extraction = _build_extraction(pending=pending, text="2 riz à 2500", channel="web_text")
+
+    assert extraction is not None
+    assert extraction["target_form"] == "sale_review"
+    assert extraction["intent"] == "record_sale"
+    assert extraction["sale_date"] == "2026-12-04T15:00:00+00:00"
+    assert extraction["payment_method"] == "mobile_money"
+    assert extraction["customer_name"] == "Kossi"
+    assert extraction["operations"][0]["unit_price"] == 2500
+
+
+def test_patch_sale_line_total_hint_then_confirm(client, auth_context, db_session):
+    """Le formulaire envoie un total de ligne ; la confirmation doit l'accepter.
+
+    C'est exactement le payload produit par le champ Montant du formulaire de
+    vente : une quantité et un total, sans prix unitaire explicite.
+    """
+
+    pending = _sale_pending(
+        db_session,
+        business_id=auth_context["business_id"],
+        user_id=auth_context["user"]["id"],
+    )
+
+    patch = client.patch(
+        f"/api/pending-confirmations/{pending.id}",
+        json={
+            "operations": [
+                {
+                    "operation_index": 1,
+                    "payment_method": "cash",
+                    "customer_name": "Ama",
+                    "lines": [
+                        {
+                            "line_index": 1,
+                            "description": "Pagne",
+                            "quantity": "2",
+                            "line_total_hint": 5000,
+                        }
+                    ],
+                }
+            ]
+        },
+    )
+    assert patch.status_code == 200, patch.text
+    patched = patch.json()["payload"]["lines"][0]
+    assert patched["unit_price"] == 2500
+    assert patched["line_total_hint"] is None
+
+    confirm = client.post(f"/api/pending-confirmations/{pending.id}/confirm")
+    assert confirm.status_code == 200, confirm.text
+    body = confirm.json()
+    assert body["ok"] is True
+    assert body["sale_id"]
+
+    db_session.expire_all()
+    sale = db_session.query(Sale).one()
+    # 2 × 2500 pour le pagne + 1 × 1000 pour le savon conservé.
+    assert sale.total_amount == 6000
+
+
+def test_meaningless_transcript_does_not_pollute_pending(client, auth_context, db_session):
+    """« ... » n'est pas une réponse : l'aperçu doit rester intact.
+
+    C'est le symptôme observé en vocal : chaque tour ajoutait
+    « Précision: ... » à la description et relançait la même question.
+    """
+
+    import json
+
+    from app.models.conversation import Conversation
+    from app.services.conversation_service import set_conversation_state
+
+    pending = _tx_pending(
+        db_session,
+        business_id=auth_context["business_id"],
+        user_id=auth_context["user"]["id"],
+        payment_method=PaymentMethod.UNKNOWN,
+    )
+    conversation = db_session.get(Conversation, pending.conversation_id)
+    set_conversation_state(db_session, conversation, ConversationState.AWAITING_CLARIFICATION)
+    db_session.commit()
+    before = json.loads(pending.payload)["operations"][0]["description"]
+
+    response = client.post("/api/assistant/text/turn", json={"text": "..."})
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert body["pending_confirmation_id"] == pending.id
+    assert "entendu" in body["reply"].lower()
+
+    db_session.expire_all()
+    stored = db_session.get(PendingConfirmation, pending.id)
+    payload = json.loads(stored.payload)
+    assert "Précision" not in payload["operations"][0]["description"]
+    assert payload["operations"][0]["description"] == before

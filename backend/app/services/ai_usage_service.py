@@ -424,6 +424,8 @@ def record_usage(
     *,
     provider: str,
     model: str,
+    access_provider: str | None = None,
+    model_provider: str | None = None,
     merchant_id: str | None = None,
     user_id: str | None = None,
     feature: str = "unknown",
@@ -459,6 +461,10 @@ def record_usage(
     record = AIUsageRecord(
         provider=provider,
         model=model,
+        # Accès (passerelle) et éditeur du modèle : deux axes distincts, tracés
+        # séparément de `provider` pour la facturation et le diagnostic.
+        access_provider=access_provider or provider,
+        model_provider=model_provider,
         merchant_id=merchant_id,
         user_id=user_id,
         feature=feature,

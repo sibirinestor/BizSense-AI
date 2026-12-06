@@ -281,3 +281,39 @@ def test_same_wa_id_on_two_phone_number_ids_does_not_raise(db_session, auth_cont
     assert first[0].id == second[0].id
     assert first[2].id != second[2].id
     assert first[1].id == second[1].id
+
+
+def test_ai_analysis_flags_residual_and_receivables_not_cash():
+    from app.schemas.financial_analysis import FinancialAnalysisResultPayload
+    from app.services.assistant_insights import _format_ai_analysis
+
+    payload = FinancialAnalysisResultPayload(
+        summary="Un excédent reste à expliquer.",
+        facts=[
+            {
+                "statement": "Écart de clôture.",
+                "reference": "close.difference",
+                "amount": 15000,
+            },
+            {
+                "statement": "Ventes mobile money de la période.",
+                "reference": "period.mobile_money_sales_total",
+                "amount": 10000,
+            },
+            {
+                "statement": "Créances ouvertes.",
+                "reference": "receivables.total_outstanding",
+                "amount": 35000,
+            },
+        ],
+        hypotheses=[],
+        missing_data=[],
+        recommendations=[],
+        confidence={"level": "medium", "score": 58, "reasons": ["test"]},
+    )
+    text = _format_ai_analysis(
+        payload, SimpleNamespace(close_date=date(2026, 12, 1))
+    )
+    assert "Précisions backend" in text
+    assert "5 000 FCFA" in text
+    assert "ne sont pas des encaissements" in text
