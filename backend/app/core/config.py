@@ -119,12 +119,13 @@ class Settings(BaseSettings):
     message_understanding_provider: str = "none"  # none | rodium
 
     # Planificateur conversationnel central (Claude Haiku 5.5 via RodiumAI).
-    # ``auto`` (défaut) active le planificateur dès que RODIUM_API_KEY et le
-    # modèle sont présents, et retombe sur le pipeline déterministe sinon :
-    # aucune requête n'est tentée sans clé. ``none`` désactive explicitement.
-    # Le modèle doit en outre figurer dans AI_GATEWAY_ALLOWED_MODELS, sinon la
-    # passerelle refuse l'appel (échec fermé) et le déterministe reprend la main.
-    conversation_planner_provider: str = "auto"  # none | rodium | auto
+    # ``none`` (défaut) : activation explicite requise, pipeline déterministe seul.
+    # ``rodium``/``auto`` activent le planificateur dès que RODIUM_API_KEY et le
+    # modèle sont présents, sinon fallback déterministe ; aucune requête n'est
+    # tentée sans clé. Le modèle doit en outre figurer dans
+    # AI_GATEWAY_ALLOWED_MODELS, sinon la passerelle refuse l'appel (échec fermé)
+    # et le déterministe reprend la main.
+    conversation_planner_provider: str = "none"  # none | rodium | auto
     conversation_planner_model: str = "anthropic/claude-haiku-5-5"
     conversation_planner_timeout_seconds: float = 20.0
     conversation_planner_max_output_tokens: int = 1500
@@ -140,14 +141,15 @@ class Settings(BaseSettings):
     # Fenêtre d'historique conversationnel envoyée au planificateur.
     conversation_history_max_messages: int = 8
 
-    # Relances proactives (bilan du jour, bilan de la semaine). Le worker de
-    # notifications génère au plus un récapitulatif par jour et par semaine et
-    # par commerce, uniquement avec consentement WhatsApp explicite. Aucune
-    # écriture financière n'est créée ; le texte vient des rapports backend.
-    whatsapp_recap_enabled: bool = True
+    # Relances proactives (bilan du jour, bilan de la semaine). Désactivées par
+    # défaut : activation explicite requise. Le worker de notifications génère
+    # au plus un récapitulatif par jour et par semaine et par commerce,
+    # uniquement avec consentement WhatsApp explicite. Aucune écriture
+    # financière n'est créée ; le texte vient des rapports backend.
+    whatsapp_recap_enabled: bool = False
     # Heure locale du commerce à partir de laquelle le bilan du jour part.
     whatsapp_recap_hour: int = 20
-    whatsapp_recap_weekly_enabled: bool = True
+    whatsapp_recap_weekly_enabled: bool = False
     # 0 = lundi. Le bilan de la semaine est envoyé ce jour-là dès l'heure ci-dessus.
     whatsapp_recap_weekly_weekday: int = 0
     # Borne de sécurité par lot du worker (aucun envoi en masse non borné).
