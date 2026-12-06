@@ -368,7 +368,14 @@ def test_recaps_require_explicit_whatsapp_consent(client, db_session, auth_conte
     _seed_activity(db_session, business_id, datetime.now(timezone.utc))
     reset_recap_sweep_state()
 
-    assert generate_scheduled_recaps(db_session, force=True) == []
+    assert generate_scheduled_recaps(
+        db_session, force=True,
+        settings=Settings(
+            _env_file=None,
+            whatsapp_recap_enabled=True,
+            whatsapp_recap_weekly_enabled=True,
+        ),
+    ) == []
     assert (
         db_session.execute(select(BusinessNotification)).scalars().all() == []
     )
@@ -389,7 +396,12 @@ def test_daily_recap_is_created_once_and_never_duplicated(
     reset_recap_sweep_state()
 
     created = generate_scheduled_recaps(
-        db_session, now=now_local, force=True, business_ids=[business_id]
+        db_session, now=now_local, force=True, business_ids=[business_id],
+        settings=Settings(
+            _env_file=None,
+            whatsapp_recap_enabled=True,
+            whatsapp_recap_weekly_enabled=True,
+        ),
     )
     assert len(created) == 1
 
@@ -408,7 +420,12 @@ def test_daily_recap_is_created_once_and_never_duplicated(
 
     # Deuxième passage : la dedup_key empêche tout second envoi.
     again = generate_scheduled_recaps(
-        db_session, now=now_local, force=True, business_ids=[business_id]
+        db_session, now=now_local, force=True, business_ids=[business_id],
+        settings=Settings(
+            _env_file=None,
+            whatsapp_recap_enabled=True,
+            whatsapp_recap_weekly_enabled=True,
+        ),
     )
     assert again == []
 
@@ -429,7 +446,12 @@ def test_recap_is_not_sent_before_the_configured_hour(
 
     assert (
         generate_scheduled_recaps(
-            db_session, now=early, force=True, business_ids=[business_id]
+            db_session, now=early, force=True, business_ids=[business_id],
+            settings=Settings(
+                _env_file=None,
+                whatsapp_recap_enabled=True,
+                whatsapp_recap_weekly_enabled=True,
+            ),
         )
         == []
     )
@@ -453,7 +475,12 @@ def test_weekly_recap_is_sent_on_the_configured_weekday(
     reset_recap_sweep_state()
 
     generate_scheduled_recaps(
-        db_session, now=monday, force=True, business_ids=[business_id]
+        db_session, now=monday, force=True, business_ids=[business_id],
+        settings=Settings(
+            _env_file=None,
+            whatsapp_recap_enabled=True,
+            whatsapp_recap_weekly_enabled=True,
+        ),
     )
     rows = (
         db_session.execute(
@@ -469,7 +496,17 @@ def test_weekly_recap_is_sent_on_the_configured_weekday(
     assert "Bilan de la semaine" in weekly[0].title
 
 
-def test_worker_batch_runs_the_recap_sweep(client, db_session, auth_context):
+def test_worker_batch_runs_the_recap_sweep(client, db_session, auth_context, monkeypatch):
+    from app.core.config import Settings
+
+    monkeypatch.setattr(
+        "app.services.whatsapp_proactive_engine.get_settings",
+        lambda: Settings(
+            _env_file=None,
+            whatsapp_recap_enabled=True,
+            whatsapp_recap_weekly_enabled=True,
+        ),
+    )
     business_id = auth_context["business_id"]
     from app.models.merchant import Business
 
