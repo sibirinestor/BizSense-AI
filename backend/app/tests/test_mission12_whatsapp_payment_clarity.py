@@ -21,7 +21,9 @@ from sqlalchemy import select
 from app.ai.sale_extraction import (
     SimulatedSaleExtractionProvider,
     apply_payment_semantics,
+    apply_unit_price_semantics,
 )
+from app.schemas.sale_extraction import ExtractedSaleLine, SaleExtractionDraft
 from app.api.deps import get_sale_extraction_provider
 from app.main import app
 from app.models.enums import TransactionType
@@ -328,3 +330,48 @@ def test_cancelled_sale_writes_nothing(client, db_session, auth_context, sale_pr
     db_session.expire_all()
     assert db_session.execute(select(Sale)).scalars().all() == []
     assert db_session.execute(select(Transaction)).scalars().all() == []
+
+
+def test_unit_price_semantics_fix_llm_total_mislabel():
+    """Brouillon modèle incohérent (unit=total=4000, qté=4) : le total de ligne
+    est retiré, le prix unitaire explicite fait foi."""
+    text = "J'ai vendu 4sacs de riz l'unité est à 4000F en espèces"
+    draft = SaleExtractionDraft(
+        is_sale=True,
+        lines=[
+            ExtractedSaleLine(
+                product_text="Sacs de riz",
+                quantity=4,
+                unit="sac",
+                unit_price=4000,
+                line_total=4000,
+                price_ambiguous=True,
+            )
+        ],
+        payment_method="cash",
+    )
+    fixed = apply_unit_price_semantics(text, draft)
+    assert fixed.lines[0].unit_price == 4000
+    assert fixed.lines[0].line_total is None
+    assert fixed.lines[0].price_ambiguous is False
+
+
+def test_unit_price_semantics_promotes_total_when_qualified():
+    """Montant en total seul + qualificatif unitaire → prix unitaire."""
+    text = "J'ai vendu 4sacs de riz l'unité est à 4000F en espèces"
+    draft = SaleExtractionDraft(
+        is_sale=True,
+        lines=[
+            ExtractedSaleLine(
+                product_text="Sacs de riz",
+                quantity=4,
+                unit="sac",
+                unit_price=None,
+                line_total=4000,
+            )
+        ],
+        payment_method="cash",
+    )
+    fixed = apply_unit_price_semantics(text, draft)
+    assert fixed.lines[0].unit_price == 4000
+    assert fixed.lines[0].line_total is None
