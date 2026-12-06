@@ -1,32 +1,34 @@
 # Render Free — Déploiement WhatsApp Baileys (BizSense AI)
 
-> Environnement de **test** uniquement. Pas de production. Aucun pairing réel
-> n'a été effectué à la date de rédaction. Ne jamais présenter ce déploiement
-> comme toujours disponible : Render Free met les services en veille après
-> 15 minutes sans trafic et le système de fichiers est éphémère.
+> Environnement de **test** uniquement. Pas de production. Le déploiement actuel
+> utilise Render Free : le service peut se réveiller avec un cold start et
+> n'offre aucune garantie de disponibilité. La session Baileys est sauvegardée
+> dans PostgreSQL et restaurée au démarrage ; un workflow GitHub Actions pingue
+> `/health` pour limiter la mise en veille.
 
-## 1. Architecture retenue (Option A)
+## 1. Architecture retenue
 
-**Un seul service Render Free : le Gateway WhatsApp Baileys.** Le backend FastAPI
-reste hébergé là où il l'est déjà (Render staging / Neon), on n'ajoute ni
-deuxième service web ni base Render gratuite.
+Le déploiement de test utilise deux services Render Free :
 
-Justification :
-- 750 h gratuites/mois pour *tout* le workspace. Deux services web actifs 24/7
-  consommeraient ~1440 h/mois et dépasseraient le quota. Un seul service évite
-  ce dépassement.
-- Pas de Render PostgreSQL : la base reste Neon (pas d'expiration 30 jours, pas
-  de migration de données).
-- Pas de duplication du backend : on réutilise le backend existant en lui
-  activant les variables Baileys.
-- Le Gateway est stateless côté code ; seule la session Baileys est stockée sur
-  disque, et Render Free n'offre pas de disque persistant → la session est
-  perdue à chaque redémarrage/redéploiement (procédure de re-pairing documentée).
+- **`bizsense-backend-wa-test`** : backend FastAPI, branché sur la base dédiée
+  `bizsense_wa_test` créée dans le Postgres Render existant
+  (`bizsense-postgres`).
+- **`bizsense-wa-gateway`** : gateway Baileys qui porte le numéro du bot.
 
-Option B (blueprint `render.whatsapp-test.yaml` : backend + gateway + DB Render
-free) reste disponible comme variante d'**isolation** si les tests mélangent
-trop les données de staging, mais elle consomme plus d'heures et une DB qui
-expire. À n'utiliser que si nécessaire.
+La session Baileys n'est pas conservée sur un disque Render (payant) : elle est
+sauvegardée dans la table `whatsapp_sessions` de `bizsense_wa_test` et restaurée
+avant `useMultiFileAuthState`. Le système de fichiers du conteneur reste
+éphémère, mais un redémarrage ne nécessite plus de re-pairing tant que la
+session WhatsApp est valide.
+
+Le workflow `.github/workflows/keep-wa-gateway.yml` pingue le gateway toutes les
+10 minutes pour éviter la mise en veille de 15 minutes. Le backend de test, lui,
+reste à la demande : il peut avoir un cold start au premier message.
+
+> Quota Render Free : 750 h/mois pour tout le workspace. Un service maintenu
+> éveillé 24/7 consomme ~730 h ; garder le backend à la demande pour ne pas
+> dépasser le quota. Si le quota est atteint, espacer le keep-alive ou arrêter
+> le backend de test.
 
 ## 2. Création du service Render
 
@@ -63,7 +65,9 @@ expire. À n'utiliser que si nécessaire.
 | `WHATSAPP_PAIRING_QR_TOKEN` | Jeton temporaire de la page `/pairing-qr?token=...` | non | oui | valeur aléatoire ≥ 32 caractères ; retirer après pairing |
 | `WHATSAPP_ALLOW_ALL_NUMBERS` | Autorise tous les numéros (onboarding des nouveaux comptes) | oui | non | `true` pour tester l'onboarding, sinon `false` + liste explicite |
 | `WHATSAPP_ALLOWED_NUMBERS` | Liste explicite des numéros de test (sans `+`, séparés par virgule) | oui si allow-all désactivé | non | ex. `22898664848` |
-| `WHATSAPP_SESSION_PATH` | Dossier de session Baileys (éphémère) | oui | non | `/tmp/wa-session` |
+| `WHATSAPP_SESSION_PATH` | Dossier local de session Baileys (restauré depuis Postgres au démarrage) | oui | non | `/tmp/wa-session` |
+| `WHATSAPP_SESSION_DATABASE_URL` | URL PostgreSQL de sauvegarde/restauration de la session | non (recommandé) | **oui** | `postgresql://...` (même base que le backend de test) |
+| `WHATSAPP_SESSION_ID` | Identifiant logique de la session dans `whatsapp_sessions` | non | non | `bizsense-wa-22873394050` |
 | `FASTAPI_INTERNAL_URL` | URL HTTPS du backend BizSense | oui | non | `https://<backend-staging>.onrender.com` (à renseigner manuellement) |
 | `FASTAPI_INTERNAL_TOKEN` | Token partagé gateway↔backend (≥32 chars) | oui | **oui** | généré côté backend, copié ici |
 
@@ -85,8 +89,11 @@ expire. À n'utiliser que si nécessaire.
 
 ## 5. Health Check
 
-- Gateway : `GET /health` → `{"ok": true, "linked": <bool>, "state": "<connecting|connected|disconnected|error>", "enabled": <bool>, "pairingPhone": <bool>}`.
-  Ne révèle aucun secret (pas de token, pas de session).
+- Gateway : `GET /health` → `{"ok": true, "linked": <bool>, "state": "<connecting|connected|disconnected|error>", "enabled": <bool>, "pairingPhone": <bool>, "sessionBackup": <bool>}`.
+  Ne révèle aucun secret (pas de token, pas de session). `sessionBackup` indique
+  seulement si `WHATSAPP_SESSION_DATABASE_URL` est configurée.
+- Au démarrage, le log `SESSION_BACKUP restored N file(s) from Postgres` confirme
+  la restauration. Aucun contenu de session n'est journalisé.
 - Backend : `GET /health/ready` (vérifie la base).
 
 ## 6. Procédure de pairing (QR via page web ou code)
@@ -131,27 +138,46 @@ obligatoire. Deux méthodes sont disponibles.
 - Envoyer un message WhatsApp depuis le numéro de test → réponse du bot.
 - Vérifier dans les logs backend qu'aucun secret n'est divulgué.
 
-## 8. Redémarrage et perte de session
+## 8. Redémarrage, session et keep-alive
 
-- Render Free peut mettre le service en veille après 15 min sans trafic.
-  Le réveil prend quelques secondes ; le premier message peut échouer si le
-  service dort — réessayer.
-- Le système de fichiers est éphémère : **la session Baileys est perdue à
-  chaque redémarrage/redéploiement**. Aucune garantie de persistance.
-- En cas de session perdue (`logged out` ou absence de `CONNECTED`) :
-  1. Supprimer le contenu de `/tmp/wa-session` (automatique au redémarrage).
-  2. Redéployer / redémarrer le service.
-  3. Refaire la procédure de pairing (section 6).
-- Le backend détecte une session perdue côté gateway (pas de messages) ; aucun
-  enregistrement financier n'est effectué sans confirmation explicite.
+### 8a. Sauvegarde / restauration de session
+
+- Avant Baileys, le gateway restaure les fichiers JSON depuis la table
+  `whatsapp_sessions` (`session_id` = `WHATSAPP_SESSION_ID`).
+- Pendant l'exécution, les fichiers modifiés sont envoyés toutes les 5 s et
+  après chaque mise à jour des credentials.
+- Un redémarrage / redéploiement Render restaure donc la session : plus de
+  re-pairing si WhatsApp ne l'a pas invalidée.
+- En cas de `logged out`, le gateway supprime la session locale et distante :
+  il faut refaire le pairing (section 6).
+- Si la restauration échoue (base indisponible), le gateway démarre sans
+  sauvegarde pour cette exécution et ne supprime pas la sauvegarde distante.
+  Vérifier `/health` (`sessionBackup`) et les logs.
+
+### 8b. Keep-alive GitHub Actions
+
+`.github/workflows/keep-wa-gateway.yml` appelle `GET /health` toutes les
+10 minutes (`workflow_dispatch` disponible). Cela évite la mise en veille de
+15 minutes. GitHub peut retarder les crons ; en cas de sommeil, le premier
+message subit un cold start.
+
+Alternative gratuite : UptimeRobot (moniteur HTTP toutes les 5 min). Ne pas
+créer plusieurs keep-alive redondants.
+
+### 8c. Mise en veille
+
+- Render Free peut endormir le gateway malgré le keep-alive (retard GitHub,
+  quota, incident). Le réveil prend quelques secondes ; réessayer.
+- Le backend de test n'est pas maintenu éveillé : cold start au premier message.
+- Aucun enregistrement financier n'est effectué sans confirmation explicite.
 
 ## 9. Limites du plan Free
 
-- Mise en veille après 15 min sans trafic entrant.
-- Délai de réveil (cold start).
-- Système de fichiers éphémère (pas de disque persistant).
-- 750 h gratuites/mois pour le workspace entier → un seul service web actif
-  recommandé pour les tests.
+- Mise en veille après 15 min sans trafic entrant, limitée par le keep-alive.
+- Délai de réveil (cold start), surtout côté backend.
+- Système de fichiers éphémère, compensé par la sauvegarde PostgreSQL.
+- 750 h gratuites/mois pour le workspace entier → garder le backend à la
+  demande et surveiller la consommation du gateway maintenu éveillé.
 - Render PostgreSQL Free expire après ~30 jours → on n'utilise pas Render PG
   (Neon reste la base).
 - Pas de Background Workers / Cron sur le plan gratuit → la proactivité
@@ -198,31 +224,36 @@ obligatoire. Deux méthodes sont disponibles.
 - [ ] Isolation entre deux commerces (deux mappings distincts).
 
 ### E. Résilience
-- [ ] Redémarrage du service → re-pairing si session perdue.
+- [ ] `SESSION_BACKUP restored N file(s) from Postgres` au démarrage.
+- [ ] Redémarrage du service → session restaurée sans re-pairing.
+- [ ] `logged out` → session distante supprimée → re-pairing.
 - [ ] Mise en veille → réveil → message réessayé.
-- [ ] Détection de perte de session documentée.
+- [ ] Workflow keep-alive actif (dernier run vert).
 
 ## 12. Risques connus
 
-- Session non persistante → re-pairing fréquent.
+- La restauration de session dépend de la disponibilité de PostgreSQL.
+- Le keep-alive GitHub Actions peut être retardé ou désactivé après 60 jours
+  d'inactivité du dépôt ; UptimeRobot reste une alternative.
 - Cold start Render Free → premiers messages peuvent échouer.
-- Pas de cron gratuit → proactivité manuelle.
-- Tests E2E réels non effectués à ce jour → ne pas déclarer opérationnel.
+- Pas de cron Render gratuit → proactivité planifiée via GitHub Actions.
+- Quota Render 750 h/mois → surveiller la consommation si le backend reste
+  éveillé.
 - `origin/main` et `dev` ont des historiques non liés → déploiement prod hors scope.
 - Le Gateway utilise `tsx` en runtime (devDependency déplacé en dependency pour
   le build Docker). Vérifier `npm ci` en production après tout changement.
 
 ## 13. Étapes manuelles restantes
 
-1. Renseigner `FASTAPI_INTERNAL_URL` avec l'URL réelle du backend.
-2. Copier le `BAILEYS_INTERNAL_TOKEN` généré côté backend dans le Gateway.
-3. Configurer `WHATSAPP_ALLOWED_NUMBERS` avec les numéros de test réels.
-4. Renseigner `BAILEYS_DEMO_MAPPINGS_JSON` avec les IDs réels du commerce de test.
-5. Déployer manuellement (autoDeploy off).
-6. Effectuer le pairing (section 6).
-7. Exécuter la checklist (section 11).
+1. Renseigner `WHATSAPP_SESSION_DATABASE_URL` sur le gateway (même base que le
+   backend de test) et `WHATSAPP_SESSION_ID`.
+2. Déployer manuellement le gateway (autoDeploy off).
+3. Si la session a été invalidée, effectuer le pairing (section 6).
+4. Redémarrer le gateway et vérifier `SESSION_BACKUP restored` puis
+   `CONNECTED` sans re-pairing.
+5. Vérifier le workflow keep-alive et `/health`.
+6. Exécuter la checklist (section 11).
 
 ---
 
-*Document généré dans le cadre de la Mission 17. Aucun déploiement Render réel n'a
-été effectué. Branche : `fix/backup-script-versioning`.*
+*Document de déploiement de test. Branche : `fix/backup-script-versioning`.*

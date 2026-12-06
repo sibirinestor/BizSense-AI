@@ -24,6 +24,7 @@ const server = http.createServer((req, res) => {
       state,
       enabled: config.enabled,
       pairingPhone: Boolean(config.pairingPhone),
+      sessionBackup: Boolean(config.sessionDatabaseUrl),
     }));
     return;
   }

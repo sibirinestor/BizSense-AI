@@ -35,3 +35,31 @@ test('allow-all bypasses the allowlist and validates pairing phone', () => {
   );
   assert.equal(loadConfig({ ...valid, WHATSAPP_PAIRING_PHONE: '22873394050' }).pairingPhone, '22873394050');
 });
+
+test('validates the optional PostgreSQL session backup settings', () => {
+  const backupUrl = 'postgresql://user:pass@db.example.test:5432/sessions?sslmode=require';
+  const config = loadConfig({
+    ...valid,
+    WHATSAPP_SESSION_DATABASE_URL: backupUrl,
+    WHATSAPP_SESSION_ID: 'wa-test',
+  });
+  assert.equal(config.sessionDatabaseUrl, backupUrl);
+  assert.equal(config.sessionId, 'wa-test');
+
+  const defaults = loadConfig(valid);
+  assert.equal(defaults.sessionDatabaseUrl, undefined);
+  assert.equal(defaults.sessionId, 'default');
+
+  assert.throws(
+    () => loadConfig({ ...valid, WHATSAPP_SESSION_DATABASE_URL: 'https://example.test/db' }),
+    /PostgreSQL/,
+  );
+  assert.throws(
+    () => loadConfig({ ...valid, WHATSAPP_SESSION_DATABASE_URL: 'not a url' }),
+    /PostgreSQL/,
+  );
+  assert.throws(
+    () => loadConfig({ ...valid, WHATSAPP_SESSION_ID: 'bad/id' }),
+    /WHATSAPP_SESSION_ID/,
+  );
+});

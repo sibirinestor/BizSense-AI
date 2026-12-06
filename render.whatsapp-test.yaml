@@ -129,6 +129,11 @@ services:
         value: "22898664848"
       - key: WHATSAPP_SESSION_PATH
         value: "/tmp/wa-session"
+      - key: WHATSAPP_SESSION_DATABASE_URL
+        # Same Postgres as the test backend; set manually, never committed.
+        sync: false
+      - key: WHATSAPP_SESSION_ID
+        value: "bizsense-wa-22873394050"
       - key: FASTAPI_INTERNAL_URL
         # Set manually after deploy: https://bizsense-backend-wa-test.onrender.com
         sync: false

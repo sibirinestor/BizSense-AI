@@ -6,6 +6,8 @@ export type GatewayConfig = {
   internalToken: string;
   allowedNumbers: Set<string>;
   sessionPath: string;
+  sessionDatabaseUrl?: string;
+  sessionId: string;
   enabled: boolean;
   qrDisplayEnabled: boolean;
   pairingPhone?: string;
@@ -34,11 +36,29 @@ export function loadConfig(env = process.env): GatewayConfig {
   if (!allowAllNumbers && (!allowed.length || allowed.some((number) => !/^\+?[1-9][0-9]{7,14}$/.test(number)))) {
     throw new Error('WHATSAPP_ALLOWED_NUMBERS must contain valid E.164 test numbers (or set WHATSAPP_ALLOW_ALL_NUMBERS=true)');
   }
+  const sessionDatabaseUrl = env.WHATSAPP_SESSION_DATABASE_URL?.trim() || undefined;
+  if (sessionDatabaseUrl) {
+    let parsedDatabase: URL;
+    try {
+      parsedDatabase = new URL(sessionDatabaseUrl);
+    } catch {
+      throw new Error('WHATSAPP_SESSION_DATABASE_URL must be a valid PostgreSQL URL');
+    }
+    if (!['postgres:', 'postgresql:'].includes(parsedDatabase.protocol)) {
+      throw new Error('WHATSAPP_SESSION_DATABASE_URL must be a PostgreSQL URL');
+    }
+  }
+  const sessionId = env.WHATSAPP_SESSION_ID?.trim() || 'default';
+  if (!/^[A-Za-z0-9._-]{1,64}$/.test(sessionId)) {
+    throw new Error('WHATSAPP_SESSION_ID must contain only letters, digits, dot, dash or underscore');
+  }
   return {
     backendUrl: `${backendUrl.replace(/\/$/, '')}/api/internal/whatsapp/turn`,
     internalToken: token,
     allowedNumbers: new Set(allowed.map((number) => number.replace(/^\+/, ''))),
     sessionPath: resolve(env.WHATSAPP_SESSION_PATH || `${homedir()}/.local/share/bizsense-whatsapp/session`),
+    sessionDatabaseUrl,
+    sessionId,
     enabled: parseBoolean(env.WHATSAPP_GATEWAY_ENABLED),
     qrDisplayEnabled: parseBoolean(env.WHATSAPP_QR_DISPLAY_ENABLED),
     pairingPhone,

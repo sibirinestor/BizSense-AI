@@ -6,6 +6,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { requireEnabled, type GatewayConfig } from './config.js';
 import { handleIncoming } from './message-handler.js';
+import { createSessionBackup, type SessionBackup } from './session-backup.js';
 import { prepareSessionDirectory } from './session-manager.js';
 
 const logger = pino({ level: 'silent' });
@@ -39,6 +40,27 @@ export async function startBaileys(config: GatewayConfig, hooks: BaileysHooks = 
   requireEnabled(config);
   process.umask(0o077);
   await prepareSessionDirectory(config.sessionPath);
+  let sessionBackup: SessionBackup | undefined;
+  if (config.sessionDatabaseUrl) {
+    const candidate = createSessionBackup({
+      connectionString: config.sessionDatabaseUrl,
+      sessionPath: config.sessionPath,
+      sessionId: config.sessionId,
+    });
+    try {
+      const restored = await candidate.restore();
+      console.info(`SESSION_BACKUP restored ${restored} file(s) from Postgres`);
+      sessionBackup = candidate;
+    } catch (error) {
+      // Do not silently start from an empty directory while a remote backup
+      // exists: pairing again would overwrite the recoverable session.
+      console.error(
+        'SESSION_BACKUP restore failed; backups disabled for this run:',
+        error instanceof Error ? error.message : 'unknown error',
+      );
+      await candidate.stop().catch(() => {});
+    }
+  }
   const { state, saveCreds } = await useMultiFileAuthState(config.sessionPath);
   if (clearStalePairingIdentity(state.creds)) await saveCreds();
   if (!state.creds.registered && !config.pairingPhone && (!config.qrDisplayEnabled || !process.stdout.isTTY)) {
@@ -134,7 +156,16 @@ export async function startBaileys(config: GatewayConfig, hooks: BaileysHooks = 
       socket = makeWASocket({ auth: state, logger, printQRInTerminal: false, markOnlineOnConnect: false });
       const active = socket;
       let closed = false;
-      active.ev.on('creds.update', saveCreds);
+      active.ev.on('creds.update', () => {
+        void saveCreds()
+          .then(() => sessionBackup?.flush())
+          .catch((error: unknown) => {
+            console.error(
+              'SESSION_BACKUP creds save failed:',
+              error instanceof Error ? error.message : 'unknown error',
+            );
+          });
+      });
       active.ev.on('messages.upsert', ({ messages, type }) => {
         if (type !== 'notify') return;
         for (const message of messages) void handleIncoming(active, config, message);
@@ -168,6 +199,7 @@ export async function startBaileys(config: GatewayConfig, hooks: BaileysHooks = 
           hooks.onLinkedChange?.(true);
           hooks.onStateChange?.('connected');
           console.info(`CONNECTED me=${active.user?.id ?? ''}`);
+          void sessionBackup?.flush();
           await writeStatus(`CONNECTED ${new Date().toISOString()} me=${active.user?.id ?? ''}\n`);
         }
         if (connection === 'close') {
@@ -179,7 +211,13 @@ export async function startBaileys(config: GatewayConfig, hooks: BaileysHooks = 
           if (stopping) return;
           const status = (lastDisconnect?.error as { output?: { statusCode?: number } } | undefined)?.output?.statusCode;
           if (status === DisconnectReason.loggedOut) {
-            console.error('WhatsApp session logged out; reconnect manually after session review.');
+            console.error('WhatsApp session logged out; clearing stored session.');
+            await sessionBackup?.clear().catch((error: unknown) => {
+              console.error(
+                'SESSION_BACKUP clear failed:',
+                error instanceof Error ? error.message : 'unknown error',
+              );
+            });
             return;
           }
           scheduleReconnect();
@@ -192,6 +230,7 @@ export async function startBaileys(config: GatewayConfig, hooks: BaileysHooks = 
     }
   };
 
+  sessionBackup?.start();
   await connect();
   return async () => {
     stopping = true;
@@ -199,5 +238,6 @@ export async function startBaileys(config: GatewayConfig, hooks: BaileysHooks = 
     stopPairingRefresh();
     hooks.onStateChange?.('disconnected');
     try { socket?.end(undefined); } catch {}
+    await sessionBackup?.stop();
   };
 }
