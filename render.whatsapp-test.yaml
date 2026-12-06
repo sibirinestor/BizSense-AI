@@ -8,12 +8,9 @@
 #   - Filesystem is ephemeral: WhatsApp session is lost on restart/redeploy -> re-pair.
 #   - Free Postgres expires after 90 days.
 
-databases:
-  - name: bizsense-wa-test-db
-    databaseName: bizsense_wa_test
-    plan: free
-    region: frankfurt
-
+# NOTE: Render free tier = 1 free Postgres per workspace (already used by
+# bizsense-postgres). Use an external free Postgres (e.g. Neon) for the test
+# backend and paste its connection string into DATABASE_URL below.
 services:
   - type: web
     name: bizsense-backend-wa-test
@@ -63,9 +60,9 @@ services:
         # absent : il accepterait n'importe quel expéditeur en env dev/test.
         value: '{"22898664848":{"user_id":"10000000-0000-4000-8000-000000000001","business_id":"20000000-0000-4000-8000-000000000001"}}'
       - key: DATABASE_URL
-        fromDatabase:
-          name: bizsense-wa-test-db
-          property: connectionString
+        # Paste the external free Postgres connection string here (Neon/Supabase).
+        # Format: postgresql://user:pass@host/db?sslmode=require
+        sync: false
       - key: AUTH_SECRET_KEY
         generateValue: true
       - key: AUTH_ALGORITHM
