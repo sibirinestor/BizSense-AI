@@ -74,6 +74,19 @@ def run_worker_batch(
             db, stuck_timeout_seconds=stuck_timeout_seconds, now=now
         )
 
+    # Relances planifiées (bilan du jour, bilan de la semaine). Idempotentes en
+    # base et bornées par lot : un échec ici ne doit jamais bloquer l'envoi des
+    # notifications déjà en attente.
+    recaps: list[str] = []
+    try:
+        from app.services.whatsapp_proactive_engine import generate_scheduled_recaps
+
+        recaps = generate_scheduled_recaps(db, now=now)
+    except Exception:  # noqa: BLE001
+        import logging
+
+        logging.getLogger(__name__).exception("recap_sweep_failed")
+
     processed = process_pending_deliveries(db, limit=batch_size, sender=sender, now=now)
 
     status_counts: dict[str, int] = {}
@@ -82,6 +95,7 @@ def run_worker_batch(
 
     return {
         "recovered": len(recovered),
+        "recaps_created": len(recaps),
         "processed": len(processed),
         "status_counts": status_counts,
         "batch_size": batch_size,

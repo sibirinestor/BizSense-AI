@@ -1351,7 +1351,6 @@ async def _handle_clarification(
             business_id=conversation.business_id,
             text=text,
             locale=locale,
-            conversation_id=conversation.id,
         )
         body = answer or (
             "J'ai annulé l'opération en attente. Reprécise-la si tu veux "

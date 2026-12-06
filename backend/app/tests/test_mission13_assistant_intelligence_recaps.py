@@ -1,0 +1,488 @@
+"""Mission 13 — assistant intelligent (Claude Haiku 5.5) et relances bilan.
+
+Deux garanties sont vérifiées ici :
+
+1. le planificateur conversationnel Claude Haiku 5.5 est réellement branché
+   (canal WhatsApp et canal web) et s'active dès qu'une clé existe, sans
+   jamais tenter d'appel sans clé ni autoriser un modèle hors liste blanche ;
+2. les relances « bilan du jour » et « bilan de la semaine » sont générées
+   par le worker à partir des rapports backend, avec consentement explicite,
+   sans doublon et sans jamais inventer de chiffre.
+
+Aucun appel réseau réel : les doubles de test remplacent le planificateur.
+"""
+
+from __future__ import annotations
+
+import asyncio
+from datetime import datetime, timedelta, timezone
+from decimal import Decimal
+
+import pytest
+from sqlalchemy import select
+
+from app.core.config import Settings
+from app.models.conversation import Conversation
+from app.models.enums import (
+    PaymentMethod,
+    SaleStatus,
+    TransactionStatus,
+    TransactionType,
+)
+from app.models.finance import Transaction
+from app.models.intelligence import BusinessNotification
+from app.models.sales import Sale, SaleLine
+from app.services import conversation_orchestrator as orchestrator
+from app.services import message_processor as message_processor_module
+from app.services.ai_gateway import registry as model_registry
+from app.services.answer_composer import build_answer_composer
+from app.services.conversation_planner import (
+    ConversationPlan,
+    ConversationPlannerError,
+    build_conversation_planner,
+)
+from app.services.conversation_tools import ToolCall
+from app.services.financial_calendar import business_timezone
+from app.services.notification_worker import run_worker_batch
+from app.services.whatsapp_proactive_engine import (
+    build_daily_recap,
+    build_weekly_recap,
+    generate_scheduled_recaps,
+    reset_recap_sweep_state,
+    set_whatsapp_proactive_consent,
+)
+
+PLANNER_MODEL = "anthropic/claude-haiku-5-5"
+
+
+def _settings(**values) -> Settings:
+    return Settings(_env_file=None, **values)
+
+
+# --------------------------------------------------------------------------- #
+# 1. Activation de Claude Haiku 5.5
+# --------------------------------------------------------------------------- #
+
+
+def test_planner_auto_activates_as_soon_as_key_exists():
+    settings = _settings(
+        conversation_planner_provider="auto",
+        rodium_api_key="test-key",
+        conversation_planner_model=PLANNER_MODEL,
+    )
+    assert build_conversation_planner(settings) is not None
+    assert build_answer_composer(settings) is not None
+
+
+def test_planner_auto_without_key_never_attempts_a_call():
+    settings = _settings(
+        conversation_planner_provider="auto",
+        rodium_api_key="",
+        conversation_planner_model=PLANNER_MODEL,
+    )
+    assert build_conversation_planner(settings) is None
+    assert build_answer_composer(settings) is None
+
+
+def test_planner_none_disables_explicitly_even_with_a_key():
+    settings = _settings(
+        conversation_planner_provider="none",
+        rodium_api_key="test-key",
+        conversation_planner_model=PLANNER_MODEL,
+    )
+    assert build_conversation_planner(settings) is None
+    assert build_answer_composer(settings) is None
+
+
+def test_gateway_refuses_every_model_without_explicit_allowlist(monkeypatch):
+    # Politique du dépôt conservée : liste blanche vide = aucun appel possible.
+    monkeypatch.setattr(model_registry, "get_settings", lambda: _settings())
+    assert model_registry.model_is_allowed("rodium", PLANNER_MODEL) is False
+
+
+def test_gateway_allows_only_the_pinned_conversation_model(monkeypatch):
+    monkeypatch.setattr(
+        model_registry,
+        "get_settings",
+        lambda: _settings(ai_gateway_allowed_models=f"rodium:{PLANNER_MODEL}"),
+    )
+    assert model_registry.model_is_allowed("rodium", PLANNER_MODEL) is True
+    # Échec fermé conservé : tout autre modèle reste refusé.
+    assert model_registry.model_is_allowed("rodium", "openai/gpt-4o-mini") is False
+    assert model_registry.model_is_allowed("groq", "whisper-large-v3") is False
+
+
+def test_startup_reports_the_assistant_state_without_leaking_the_key(
+    monkeypatch, caplog
+):
+    from app.main import _log_assistant_configuration
+
+    monkeypatch.setattr(
+        "app.core.config.get_settings",
+        lambda: _settings(
+            conversation_planner_provider="auto",
+            rodium_api_key="secret-value",
+            conversation_planner_model=PLANNER_MODEL,
+            ai_gateway_allowed_models=f"rodium:{PLANNER_MODEL}",
+        ),
+    )
+    monkeypatch.setattr(
+        model_registry, "get_settings", lambda: _settings(ai_gateway_allowed_models=f"rodium:{PLANNER_MODEL}")
+    )
+    monkeypatch.setattr(
+        "app.main.get_settings",
+        lambda: _settings(
+            conversation_planner_provider="auto",
+            rodium_api_key="secret-value",
+            conversation_planner_model=PLANNER_MODEL,
+            ai_gateway_allowed_models=f"rodium:{PLANNER_MODEL}",
+        ),
+    )
+
+    with caplog.at_level("INFO"):
+        _log_assistant_configuration()
+
+    logs = "\n".join(record.getMessage() for record in caplog.records)
+    assert "active=yes" in logs
+    assert "api_key=set" in logs
+    assert "secret-value" not in logs
+
+
+def test_startup_warns_when_the_gateway_blocks_the_assistant(monkeypatch, caplog):
+    from app.main import _log_assistant_configuration
+
+    monkeypatch.setattr(
+        "app.main.get_settings",
+        lambda: _settings(
+            conversation_planner_provider="auto",
+            rodium_api_key="secret-value",
+            conversation_planner_model=PLANNER_MODEL,
+            ai_gateway_allowed_models="",
+        ),
+    )
+    monkeypatch.setattr(model_registry, "get_settings", lambda: _settings())
+
+    with caplog.at_level("INFO"):
+        _log_assistant_configuration()
+
+    logs = "\n".join(record.getMessage() for record in caplog.records)
+    assert "active=no" in logs
+    assert "AI_GATEWAY_ALLOWED_MODELS" in logs
+
+
+# --------------------------------------------------------------------------- #
+# 2. Le planificateur est consulté sur WhatsApp et sur le web
+# --------------------------------------------------------------------------- #
+
+
+def _sim(client, number: str, text: str):
+    payload = {"from_number": number, "text": text}
+    response = client.post("/api/simulate/whatsapp", json=payload)
+    assert response.status_code == 200, response.text
+    messages = response.json()["outbound_messages"]
+    assert messages, response.text
+    return response, messages[0]["body_text"]
+
+
+def test_whatsapp_question_is_answered_by_the_planner(client, monkeypatch):
+    marker = "M13 · question comprise par le planificateur Claude Haiku 5.5"
+
+    async def _fake_planner(db, **kwargs):
+        return marker
+
+    monkeypatch.setattr(
+        message_processor_module, "run_conversation_planner", _fake_planner
+    )
+    _sim(client, "+22891000001", "Bonjour")
+    _, body = _sim(
+        client, "+22891000001", "Explique-moi pourquoi ma caisse baisse cette semaine"
+    )
+    assert marker in body
+
+
+def test_web_question_is_answered_by_the_planner(client, monkeypatch):
+    marker = "M13 · réponse du planificateur sur le canal web"
+
+    async def _fake_planner(db, **kwargs):
+        return marker
+
+    monkeypatch.setattr(
+        message_processor_module, "run_conversation_planner", _fake_planner
+    )
+    response = client.post(
+        "/api/assistant/text/turn", json={"text": "Bonjour, comment va mon commerce ?"}
+    )
+    assert response.status_code == 200, response.text
+    assert marker in response.json()["reply"]
+
+
+class _WriteIntentPlanner:
+    async def plan(self, **_kwargs) -> ConversationPlan:
+        return ConversationPlan(
+            intent="record_sale",
+            tool_calls=[],
+            needs_clarification=False,
+            confidence=0.9,
+            response_mode="short",
+        )
+
+
+def test_write_intent_stays_with_the_deterministic_confirmation_flow(
+    client, db_session, monkeypatch
+):
+    _sim(client, "+22891000002", "Bonjour")
+    conversation = db_session.execute(select(Conversation)).scalars().first()
+    assert conversation is not None
+
+    fake = _WriteIntentPlanner()
+    monkeypatch.setattr(
+        orchestrator, "build_conversation_planner", lambda settings=None: fake
+    )
+    answer = asyncio.run(
+        orchestrator.run_conversation_planner(
+            db_session,
+            business_id=conversation.business_id,
+            conversation=conversation,
+            text="J'ai vendu 2 sacs de riz à 5 000 francs",
+            locale="fr",
+            user=None,
+            correlation_id="m13-write",
+            source_message_id=None,
+        )
+    )
+    # Le plan ne répond rien : l'aperçu + confirmation restent la seule voie.
+    assert answer is None
+
+
+class _FailingPlanner:
+    async def plan(self, **_kwargs) -> ConversationPlan:
+        raise ConversationPlannerError("indisponible")
+
+
+def test_planner_failure_falls_back_to_deterministic_pipeline(client, monkeypatch):
+    marker = "M13 · repli déterministe"
+
+    # Le vrai orchestrateur est conservé : il attrape l'échec du planificateur
+    # et renvoie None, ce qui laisse le pipeline déterministe répondre.
+    monkeypatch.setattr(
+        orchestrator, "build_conversation_planner", lambda settings=None: _FailingPlanner()
+    )
+    monkeypatch.setattr(
+        message_processor_module, "_consultation_answer", lambda *a, **k: marker
+    )
+    _sim(client, "+22891000003", "Bonjour")
+    _, body = _sim(client, "+22891000003", "Combien ai-je vendu cette semaine ?")
+    assert marker in body
+
+
+# --------------------------------------------------------------------------- #
+# 3. Relances : bilan du jour et bilan de la semaine
+# --------------------------------------------------------------------------- #
+
+
+def _seed_activity(db, business_id: str, when: datetime) -> None:
+    sale = Sale(
+        business_id=business_id,
+        status=SaleStatus.CONFIRMED,
+        sale_date=when,
+        subtotal=30000,
+        total_amount=30000,
+        amount_paid=30000,
+        amount_due=0,
+        payment_method="cash",
+    )
+    db.add(sale)
+    db.flush()
+    db.add(
+        SaleLine(
+            business_id=business_id,
+            sale_id=sale.id,
+            description="Sac d'eau 25 kg",
+            quantity=Decimal("1"),
+            unit="sac",
+            unit_price=30000,
+            line_total=30000,
+        )
+    )
+    db.add(
+        Transaction(
+            business_id=business_id,
+            type=TransactionType.EXPENSE,
+            status=TransactionStatus.CONFIRMED,
+            amount=3000,
+            currency="XOF",
+            payment_method=PaymentMethod.CASH,
+            category="transport",
+            description="transport",
+            occurred_at=when,
+        )
+    )
+    db.commit()
+
+
+def _local_monday_noon(business) -> datetime:
+    tz = business_timezone(business)
+    today = datetime.now(tz).date()
+    monday = today - timedelta(days=today.weekday())
+    return datetime(monday.year, monday.month, monday.day, 12, 0, tzinfo=tz)
+
+
+def test_daily_recap_uses_backend_figures(client, db_session, auth_context):
+    business_id = auth_context["business_id"]
+    _seed_activity(db_session, business_id, datetime.now(timezone.utc))
+
+    text, activity = build_daily_recap(db_session, business_id=business_id)
+    assert activity is True
+    assert "Bilan du jour" in text
+    assert "30000" in text or "30 000" in text
+    assert "créances" in text.lower()
+
+
+def test_daily_recap_is_honest_without_activity(client, db_session, auth_context):
+    text, activity = build_daily_recap(
+        db_session, business_id=auth_context["business_id"]
+    )
+    assert activity is False
+    assert "Aucune vente" in text
+    assert "Rien n'est inventé" in text
+
+
+def test_weekly_recap_summarises_the_week(client, db_session, auth_context):
+    business_id = auth_context["business_id"]
+    from app.models.merchant import Business
+
+    business = db_session.get(Business, business_id)
+    monday_noon = _local_monday_noon(business)
+    _seed_activity(db_session, business_id, monday_noon)
+
+    text, activity = build_weekly_recap(
+        db_session, business_id=business_id, week_start=monday_noon.date()
+    )
+    assert activity is True
+    assert "Bilan de la semaine" in text
+    assert "3000" in text or "3 000" in text
+
+
+def test_recaps_require_explicit_whatsapp_consent(client, db_session, auth_context):
+    business_id = auth_context["business_id"]
+    _seed_activity(db_session, business_id, datetime.now(timezone.utc))
+    reset_recap_sweep_state()
+
+    assert generate_scheduled_recaps(db_session, force=True) == []
+    assert (
+        db_session.execute(select(BusinessNotification)).scalars().all() == []
+    )
+
+
+def test_daily_recap_is_created_once_and_never_duplicated(
+    client, db_session, auth_context
+):
+    business_id = auth_context["business_id"]
+    from app.models.merchant import Business
+
+    business = db_session.get(Business, business_id)
+    tz = business_timezone(business)
+    now_local = datetime.now(tz).replace(hour=21, minute=0, second=0, microsecond=0)
+    _seed_activity(db_session, business_id, now_local)
+    set_whatsapp_proactive_consent(db_session, business_id, True)
+    db_session.commit()
+    reset_recap_sweep_state()
+
+    created = generate_scheduled_recaps(
+        db_session, now=now_local, force=True, business_ids=[business_id]
+    )
+    assert len(created) == 1
+
+    rows = (
+        db_session.execute(
+            select(BusinessNotification).where(
+                BusinessNotification.business_id == business_id
+            )
+        )
+        .scalars()
+        .all()
+    )
+    daily = [row for row in rows if row.dedup_key.startswith("recap:daily:")]
+    assert len(daily) == 1
+    assert "Bilan du jour" in daily[0].title
+
+    # Deuxième passage : la dedup_key empêche tout second envoi.
+    again = generate_scheduled_recaps(
+        db_session, now=now_local, force=True, business_ids=[business_id]
+    )
+    assert again == []
+
+
+def test_recap_is_not_sent_before_the_configured_hour(
+    client, db_session, auth_context
+):
+    business_id = auth_context["business_id"]
+    from app.models.merchant import Business
+
+    business = db_session.get(Business, business_id)
+    tz = business_timezone(business)
+    early = datetime.now(tz).replace(hour=8, minute=0, second=0, microsecond=0)
+    _seed_activity(db_session, business_id, early)
+    set_whatsapp_proactive_consent(db_session, business_id, True)
+    db_session.commit()
+    reset_recap_sweep_state()
+
+    assert (
+        generate_scheduled_recaps(
+            db_session, now=early, force=True, business_ids=[business_id]
+        )
+        == []
+    )
+
+
+def test_weekly_recap_is_sent_on_the_configured_weekday(
+    client, db_session, auth_context
+):
+    business_id = auth_context["business_id"]
+    from app.models.merchant import Business
+
+    business = db_session.get(Business, business_id)
+    tz = business_timezone(business)
+    today = datetime.now(tz)
+    monday = (today - timedelta(days=today.weekday())).replace(
+        hour=21, minute=0, second=0, microsecond=0
+    )
+    _seed_activity(db_session, business_id, monday.replace(hour=12))
+    set_whatsapp_proactive_consent(db_session, business_id, True)
+    db_session.commit()
+    reset_recap_sweep_state()
+
+    generate_scheduled_recaps(
+        db_session, now=monday, force=True, business_ids=[business_id]
+    )
+    rows = (
+        db_session.execute(
+            select(BusinessNotification).where(
+                BusinessNotification.business_id == business_id
+            )
+        )
+        .scalars()
+        .all()
+    )
+    weekly = [row for row in rows if row.dedup_key.startswith("recap:weekly:")]
+    assert len(weekly) == 1
+    assert "Bilan de la semaine" in weekly[0].title
+
+
+def test_worker_batch_runs_the_recap_sweep(client, db_session, auth_context):
+    business_id = auth_context["business_id"]
+    from app.models.merchant import Business
+
+    business = db_session.get(Business, business_id)
+    tz = business_timezone(business)
+    now_local = datetime.now(tz).replace(hour=21, minute=30, second=0, microsecond=0)
+    _seed_activity(db_session, business_id, now_local)
+    set_whatsapp_proactive_consent(db_session, business_id, True)
+    db_session.commit()
+    reset_recap_sweep_state()
+
+    result = run_worker_batch(
+        db_session, sender=lambda notification, recipient: {}, now=now_local
+    )
+    assert "recaps_created" in result
+    assert result["recaps_created"] >= 1
