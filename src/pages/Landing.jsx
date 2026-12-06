@@ -307,12 +307,9 @@ export default function Landing() {
       </a>
 
       <div className="lp-topbar">
-        <div className="lp-wrap lp-topbar__inner">
-          <p className="lp-topbar__place">
+        <div className="lp-wrap lp-topbar__inner">            <p className="lp-topbar__place">
             <Icon name="store" size={13} />
             Lomé, Togo
-            <span aria-hidden="true">·</span>
-            Gestion financière pour les commerces
           </p>
           <div className="lp-topbar__links">
             <a href="#connexion">Espace commerçant</a>
@@ -412,7 +409,7 @@ export default function Landing() {
             <div className="lp-hero__copy">
               <p className="lp-hero__eyebrow">
                 <span aria-hidden="true" />
-                Gestion financière · Lomé, Togo
+                Lomé, Togo
               </p>
 
               <h1 className="lp-hero__title" id="lp-hero-title">
