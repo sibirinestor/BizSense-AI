@@ -75,6 +75,53 @@ def test_natural_mid_sentence_balance_questions_are_consultations():
     assert _looks_like_consultation("J'ai payé le transport.") is False
 
 
+def _extract_ops(text: str):
+    from datetime import datetime
+    from zoneinfo import ZoneInfo
+
+    from app.services.transaction_extraction import DeterministicTransactionExtractor
+
+    result = DeterministicTransactionExtractor().extract(
+        text, now=datetime.now(ZoneInfo("Africa/Lome"))
+    )
+    return result.operations
+
+
+def test_repayment_without_name_is_not_an_expense():
+    # Phrase réelle du 2026-12-06 : classée « dépense » avant correctif.
+    ops = _extract_ops("Le client m'a payé les 10 000 qu'il me devait.")
+    assert ops and str(ops[0].transaction_type).endswith("CUSTOMER_REPAYMENT")
+    assert ops[0].amount == 10000
+    assert ops[0].customer_name is None  # la clarification demandera le nom
+
+
+def test_flooz_to_cash_withdrawal_words_are_an_internal_transfer():
+    ops = _extract_ops("J'ai retiré 5 000 de Flooz pour mettre dans la caisse.")
+    assert ops and str(ops[0].transaction_type).endswith("INTERNAL_TRANSFER")
+    assert ops[0].source_account == "mobile_money"
+    assert ops[0].destination_account == "cash"
+
+
+def test_generic_client_word_is_never_invented_as_customer_name():
+    ops = _extract_ops("Un client me doit 15 000.")
+    assert ops and str(ops[0].transaction_type).endswith("CREDIT_SALE")
+    assert ops[0].customer_name is None
+
+
+def test_named_customers_still_detected():
+    ops = _extract_ops("Kossi me doit 5000")
+    assert ops and ops[0].customer_name == "Kossi"
+    ops = _extract_ops("Jean m'a remboursé 1500 en cash")
+    assert str(ops[0].transaction_type).endswith("CUSTOMER_REPAYMENT")
+    assert ops[0].customer_name == "Jean"
+    ops = _extract_ops("J'ai transféré 1000 du cash vers Mobile Money")
+    assert str(ops[0].transaction_type).endswith("INTERNAL_TRANSFER")
+    assert ops[0].source_account == "cash"
+    assert ops[0].destination_account == "mobile_money"
+    ops = _extract_ops("J'ai retiré 5000 de la caisse pour moi")
+    assert str(ops[0].transaction_type).endswith("PERSONAL_WITHDRAWAL")
+
+
 def test_paid_variants_still_match():
     for text, expected in [
         ("payé 40 000 en cash", 40000),
