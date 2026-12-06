@@ -99,7 +99,7 @@ _EXPENSE_ACTION_RE = re.compile(
 _ANALYSIS_RE = re.compile(
     r"\b(analyse|performance|tendance|évolution|evolution|comment va|comment se porte|"
     r"santé|sante|difficult\w*|difficulte\w*|risque|surveiller|produits?|vend\w*|se porte|"
-    r"rentable|rentabilité|rentabilite|pourquoi|baisse|hausse|évolution|tendance|marge|bénéfice|benefice|profit)\b",
+    r"rentable|rentabilité|rentabilite|pourquoi|baisse|hausse|diminu\w*|augment\w*|évolution|evolution|tendance|marge|bénéfice|benefice|profit)\b",
     re.IGNORECASE,
 )
 _PRODUCT_SALE_HINT_RE = re.compile(
