@@ -325,6 +325,11 @@ def parse_product_phrase(raw_clause: str) -> ExtractedSaleLine | None:
     if m_qty:
         quantity = _parse_quantity(m_qty.group(1))
         remainder = m_qty.group(2).strip()
+    elif m_attached := re.match(r"^(\d+(?:[.,]\d+)?)([a-zà-ÿ].*)$", clause):
+        # Quantité accolée au produit (« 4sacs de riz … »), fréquente à l'oral
+        # tapé vite : le chiffre reste une quantité, le reste est le produit.
+        quantity = _parse_quantity(m_attached.group(1))
+        remainder = m_attached.group(2).strip()
     else:
         m_partitive = _PARTITIVE_RE.match(clause)
         if m_partitive:
@@ -382,6 +387,10 @@ def parse_product_phrase(raw_clause: str) -> ExtractedSaleLine | None:
                 if word_price is not None:
                     documented_price = word_price
                     remainder = remainder[: m_word_price.start()].strip()
+
+    # « l'unité est à 4000 » a déjà servi de prix : ne pas le garder dans le nom.
+    remainder = re.sub(r"\s+(?:l'unite|unite)\s+(?:est\s*)?$", "", remainder).strip()
+    remainder = re.sub(r"\s+est$", "", remainder).strip()
 
     product_text = _clean_product_text(remainder)
     if not product_text or len(product_text) < 2:
@@ -628,6 +637,7 @@ Règles:
 - « 2 sacs pour 36000 » ou « 36000 au total » : line_total=36000, unit_price=null, price_ambiguous=false.
 - Raccourcis des commerçants : « vdu » = vendu (is_sale=true) ; « momo », « flooz », « t-money » = payment_method mobile_money ; « 5k » = 5000, « 2.5k » = 2500.
 - Pattern court « vdu 3 sacs de riz 1500 cash » (quantité + produit + montant, sans « à ») : quantity=3, product_text="sacs de riz", unit_price=1500, price_ambiguous=true. Ne totalise jamais toi-même : l'aperçu confirmera.
+- « 4sacs de riz, l'unité est à 4000 » : quantity=4 (même accolée au produit), unit_price=4000, price_ambiguous=false. Ne mets JAMAIS le prix unitaire dans line_total.
 - "amount_paid": montant encaissé, seulement s'il est annoncé comme payé/versé/donné (« il a payé 5000 »), sinon null.
 - "paid_in_full": true si le commerçant dit comptant, tout payé, ou simplement « payé » (« payé en espèces ») sans montant partiel ni crédit ; sinon false.
 - "customer_name": nom du client seulement s'il est explicitement mentionné, sinon null.
