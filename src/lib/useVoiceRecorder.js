@@ -186,7 +186,9 @@ export function useVoiceRecorder({ onAudio } = {}) {
     try {
       recorder = new scope.MediaRecorder(
         stream,
-        mimeType ? { mimeType, audioBitsPerSecond: 32000 } : { audioBitsPerSecond: 32000 },
+        // 64 kbit/s suffit pour la parole et améliore nettement la transcription
+        // par rapport à 32 kbit/s, sans approcher la limite d'envoi.
+        mimeType ? { mimeType, audioBitsPerSecond: 64000 } : { audioBitsPerSecond: 64000 },
       )
     } catch {
       try {
