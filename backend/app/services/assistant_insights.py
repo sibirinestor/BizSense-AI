@@ -69,8 +69,9 @@ _WEEK = re.compile(r"\b(semaine|hebdo|r[ée]sum[ée]|bilan)\b", re.IGNORECASE)
 _TODAY = re.compile(r"\b(aujourd'hui|aujourd’hui|ce jour)\b", re.IGNORECASE)
 _YESTERDAY = re.compile(r"\b(hier|yesterday)\b", re.IGNORECASE)
 _DAY_SUMMARY = re.compile(
-    r"\b(?:bilan|r[ée]sum[ée]|r[ée]cap|point)\b.*"
-    r"\b(?:aujourd'hui|aujourd’hui|journ[ée]e|du jour|ce jour)\b",
+    r"(?:\b(?:bilan|r[ée]sum[ée]|r[ée]cap|point)\b.*"
+    r"\b(?:aujourd'hui|aujourd’hui|journ[ée]e|du jour|ce jour)\b"
+    r"|\b(?:fais|faire|donne(?:-moi)?)\s+(?:le\s+)?point\b)",
     re.IGNORECASE,
 )
 _NOTIFS = re.compile(r"\b(notifications?|alertes?)\b", re.IGNORECASE)
@@ -616,6 +617,8 @@ def answer_business_question(
         "?" in cleaned
         or bool(_QUESTION_START.search(cleaned))
         or bool(re.search(r"\bcombien\b", cleaned, re.IGNORECASE))
+        # « balance moi le business » : verbe oral pour « donne-moi le bilan ».
+        or bool(re.match(r"\s*balance\b", cleaned.lower()))
     )
     if not is_question:
         return None
@@ -632,6 +635,10 @@ def answer_business_question(
     # leur mise en forme n'est pas encore validée en anglais.
     if not english and _WHY.search(cleaned) and _BALANCE.search(cleaned):
         return _answer_why(db, business_id=business_id, today=today)
+
+    # « balance moi le business » (verbe) ≠ solde (nom) : bilan du jour.
+    if not english and re.match(r"\s*balance\b", cleaned.lower()):
+        return _answer_day_summary(db, business_id=business_id, today=today)
 
     if (
         balance_re.search(cleaned)
@@ -835,6 +842,8 @@ def _has_clear_intent(text: str) -> bool:
         "client", "fournisseur", "encaissement", "encaissements",
         "conseil", "conseils", "situation", "performance", "améliorer",
         "risque", "problème", "tendance", "évolution", "comparer",
+        # Formulations orales des commerçants.
+        "point", "donne", "business", "reste", "momo", "commerce",
     }
     if any(keyword in cleaned for keyword in keywords):
         return True
