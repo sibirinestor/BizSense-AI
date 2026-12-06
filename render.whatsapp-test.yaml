@@ -68,6 +68,11 @@ services:
       - key: RODIUM_API_KEY
         # Secret copié manuellement depuis le backend principal ; jamais commité.
         sync: false
+      - key: CONVERSATION_PLANNER_PROVIDER
+        # Explicite : le défaut commité est none, le WIP concurrent propose
+        # auto. Épinglé à none tant que l'activation du planner n'est pas
+        # validée sur cet environnement (évite toute activation implicite).
+        value: none
       - key: TRANSCRIPTION_PROVIDER
         value: rodium
       - key: TRANSCRIPTION_FALLBACK_PROVIDERS
