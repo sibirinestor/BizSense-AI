@@ -326,3 +326,105 @@ def test_internal_whatsapp_sale_flow_confirms_before_writing(
     transactions = db_session.execute(select(Transaction)).scalars().all()
     assert len(transactions) == 1, (second.text, second.json())
     assert int(transactions[0].amount) == 25_000
+
+
+def _audio_headers():
+    return {"X-BizSense-Internal-Token": "test-internal-token-long-enough-32"}
+
+
+def _post_audio(client, *, message_id="BAE5-audio-0001", headers=None, **overrides):
+    data = {
+        "from_number": "22890000001",
+        "external_message_id": message_id,
+        "media_duration_seconds": "3",
+    }
+    data.update(overrides)
+    files = {"audio": ("note.ogg", b"fake-ogg-bytes", "audio/ogg; codecs=opus")}
+    return client.post(
+        "/api/internal/whatsapp/audio-turn",
+        data=data,
+        files=files,
+        headers=headers if headers is not None else _audio_headers(),
+    )
+
+
+def test_internal_whatsapp_audio_turn_requires_token(raw_client, monkeypatch):
+    _configure_gateway(monkeypatch)
+    assert _post_audio(raw_client, headers={}).status_code == 401
+
+
+def test_internal_whatsapp_audio_turn_passes_audio_to_processor(
+    raw_client, auth_context, db_session, monkeypatch
+):
+    from app.api.routes import internal_whatsapp
+    from app.core.config import get_settings
+    from app.models.enums import MessageType
+
+    settings = _configure_gateway(monkeypatch)
+    user = db_session.get(User, auth_context["user"]["id"])
+    business = db_session.get(Business, auth_context["business_id"])
+    monkeypatch.setattr(
+        settings,
+        "baileys_demo_mappings_json",
+        json.dumps({"22890000001": {"user_id": user.id, "business_id": business.id}}),
+    )
+    sentinel_provider = object()
+    monkeypatch.setattr(
+        internal_whatsapp, "get_transcription_provider", lambda: sentinel_provider
+    )
+    calls = {}
+
+    async def fake_process(db, **kwargs):
+        calls.update(kwargs)
+
+        class Result:
+            duplicate = False
+
+        return Result()
+
+    monkeypatch.setattr(internal_whatsapp, "process_inbound_message", fake_process)
+    response = _post_audio(raw_client)
+    assert response.status_code == 200, response.text
+    assert calls["authenticated_user"].id == user.id
+    assert calls["transcription_provider"] is sentinel_provider
+    assert calls["audio_bytes_override"] == b"fake-ogg-bytes"
+    payload = calls["payload"]
+    assert payload.message_type == MessageType.AUDIO
+    assert payload.media_mime_type == "audio/ogg"
+    assert payload.media_size_bytes == len(b"fake-ogg-bytes")
+    assert payload.media_duration_seconds == 3.0
+
+
+def test_internal_whatsapp_audio_turn_simulated_transcription_preview(
+    client, auth_context, db_session, monkeypatch
+):
+    from app.api.routes import internal_whatsapp
+    from app.core.config import get_settings
+
+    monkeypatch.setattr(internal_whatsapp._ip_limiter, "consume", lambda *a, **k: False)
+    monkeypatch.setattr(internal_whatsapp._rate_limiter, "consume", lambda *a, **k: False)
+    settings = _configure_gateway(monkeypatch)
+    user = db_session.get(User, auth_context["user"]["id"])
+    business = db_session.get(Business, auth_context["business_id"])
+    monkeypatch.setattr(
+        settings,
+        "baileys_demo_mappings_json",
+        json.dumps({"22890000001": {"user_id": user.id, "business_id": business.id}}),
+    )
+    monkeypatch.setattr(settings, "transcription_provider", "simulated", raising=False)
+    monkeypatch.setattr(
+        settings,
+        "transcription_simulated_text",
+        "J'ai payé 5000 FCFA de transport en espèces.",
+        raising=False,
+    )
+    response = _post_audio(client, message_id="BAE5-audio-sim-001")
+    assert response.status_code == 200, response.text
+    joined = "\n".join(m.get("body", "") for m in response.json()["messages"])
+    assert "transport" in joined.lower(), joined
+    # Aucune écriture avant confirmation explicite.
+    from sqlalchemy import select
+
+    from app.models.finance import Transaction
+
+    assert db_session.execute(select(Transaction)).scalars().all() == []

@@ -69,7 +69,16 @@ services:
         # Secret copié manuellement depuis le backend principal ; jamais commité.
         sync: false
       - key: TRANSCRIPTION_PROVIDER
-        value: none
+        value: rodium
+      - key: TRANSCRIPTION_FALLBACK_PROVIDERS
+        value: groq
+      - key: GROQ_API_URL
+        value: https://api.groq.com/openai/v1
+      - key: GROQ_STT_MODEL
+        value: whisper-large-v3
+      - key: GROQ_API_KEY
+        # Secret copié manuellement depuis le backend principal ; jamais commité.
+        sync: false
       - key: EMAIL_PROVIDER
         value: console
       - key: BAILEYS_INTERNAL_ENABLED

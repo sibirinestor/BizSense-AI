@@ -5,7 +5,7 @@ import json
 import re
 from typing import Any
 
-from fastapi import APIRouter, Depends, Header, HTTPException, Request, status
+from fastapi import APIRouter, Depends, File, Form, Header, HTTPException, Request, UploadFile, status
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
 from sqlalchemy.orm import Session
 
@@ -14,6 +14,7 @@ from app.api.deps import (
     get_db,
     get_financial_analysis_provider,
     get_sale_extraction_provider,
+    get_transcription_provider,
 )
 from app.core.client_ip import resolve_client_ip
 from app.core.config import get_settings
@@ -161,16 +162,8 @@ async def _read_limited_json(request: Request) -> TurnRequest:
         raise HTTPException(status_code=422, detail="Invalid WhatsApp turn") from None
 
 
-@router.post("/turn")
-async def receive_turn(
-    request: Request,
-    db: Session = Depends(get_db),
-    internal_token: str | None = Header(default=None, alias="X-BizSense-Internal-Token"),
-    sale_extraction_provider: SaleExtractionProvider | None = Depends(get_sale_extraction_provider),
-    financial_analysis_provider: FinancialAnalysisProvider | None = Depends(
-        get_financial_analysis_provider
-    ),
-) -> dict[str, Any]:
+def _authorize_internal_request(request: Request, internal_token: str | None):
+    """Gardes communes des routes internes Baileys (IP, token, kill-switch)."""
     settings = get_settings()
     peer = getattr(request.client, "host", None)
     client_ip = resolve_client_ip(peer, request.headers.get("x-forwarded-for"), settings.forwarded_allow_ips)
@@ -198,30 +191,49 @@ async def receive_turn(
         or (settings.app_env or "").strip().lower() in {"prod", "production"}
     ):
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Not found")
+    return settings
+
+
+def _resolve_mapped_sender(db: Session, settings, sender: str):
+    """Résout le mapping démo explicite ; (None, None) si l'expéditeur n'est pas mappé.
+
+    Un expéditeur non mappé n'est pas rejeté : il entre dans le parcours
+    d'inscription WhatsApp-first (nouvel utilisateur) ou est reconnu comme
+    compte existant. Cela évite de bloquer les nouveaux numéros de test.
+    """
+    mapped_ids = _sender_mapping(settings, sender)
+    if mapped_ids is None:
+        return None, None
+    user_id, business_id = mapped_ids
+    user = db.get(User, user_id)
+    business = db.get(Business, business_id)
+    if (
+        user is None
+        or not user.is_active
+        or not user.is_verified
+        or business is None
+        or business.owner_user_id != user.id
+    ):
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Demo mapping invalid")
+    return user, business
+
+
+@router.post("/turn")
+async def receive_turn(
+    request: Request,
+    db: Session = Depends(get_db),
+    internal_token: str | None = Header(default=None, alias="X-BizSense-Internal-Token"),
+    sale_extraction_provider: SaleExtractionProvider | None = Depends(get_sale_extraction_provider),
+    financial_analysis_provider: FinancialAnalysisProvider | None = Depends(
+        get_financial_analysis_provider
+    ),
+) -> dict[str, Any]:
+    settings = _authorize_internal_request(request, internal_token)
 
     if request.headers.get("content-type", "").split(";", 1)[0].strip().lower() != "application/json":
         raise HTTPException(status_code=415, detail="Content-Type must be application/json")
     payload = await _read_limited_json(request)
-    mapped_ids = _sender_mapping(settings, payload.from_number)
-
-    # Un expéditeur non mappé n'est pas rejeté : il entre dans le parcours
-    # d'inscription WhatsApp-first (nouvel utilisateur) ou est reconnu comme
-    # compte existant. Cela évite de bloquer les nouveaux numéros de test.
-    authenticated_user = None
-    business = None
-    if mapped_ids is not None:
-        user_id, business_id = mapped_ids
-        user = db.get(User, user_id)
-        business = db.get(Business, business_id)
-        if (
-            user is None
-            or not user.is_active
-            or not user.is_verified
-            or business is None
-            or business.owner_user_id != user.id
-        ):
-            raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Demo mapping invalid")
-        authenticated_user = user
+    authenticated_user, business = _resolve_mapped_sender(db, settings, payload.from_number)
 
     try:
         if _rate_limiter.consume(payload.from_number, db=db):
@@ -261,6 +273,115 @@ async def receive_turn(
             conversation=conversation,
             sale_extraction_provider=sale_extraction_provider,
             financial_analysis_provider=financial_analysis_provider,
+        )
+
+    return {
+        "messages": provider.messages,
+        "duplicate": bool(getattr(result, "duplicate", False)),
+    }
+
+
+def _validate_phone_field(value: str) -> str:
+    cleaned = (value or "").strip()
+    if not _PHONE_PATTERN.fullmatch(cleaned):
+        raise HTTPException(status_code=422, detail="Invalid WhatsApp turn")
+    return cleaned.removeprefix("+")
+
+
+def _validate_message_id_field(value: str) -> str:
+    cleaned = (value or "").strip()
+    if not _ID_PATTERN.fullmatch(cleaned):
+        raise HTTPException(status_code=422, detail="Invalid WhatsApp turn")
+    return cleaned
+
+
+@router.post("/audio-turn")
+async def receive_audio_turn(
+    request: Request,
+    db: Session = Depends(get_db),
+    internal_token: str | None = Header(default=None, alias="X-BizSense-Internal-Token"),
+    sale_extraction_provider: SaleExtractionProvider | None = Depends(get_sale_extraction_provider),
+    financial_analysis_provider: FinancialAnalysisProvider | None = Depends(
+        get_financial_analysis_provider
+    ),
+    from_number: str = Form(...),
+    external_message_id: str = Form(...),
+    audio: UploadFile = File(...),
+    media_duration_seconds: float | None = Form(default=None),
+) -> dict[str, Any]:
+    """Tour vocal Baileys : audio multipart, transcription, puis même pipeline texte.
+
+    Le gateway télécharge le média Baileys (ogg/opus) et l'envoie ici ; la
+    transcription et la compréhension restent celles du processeur commun.
+    Aucune écriture financière ne se fait sans la confirmation habituelle.
+    """
+    settings = _authorize_internal_request(request, internal_token)
+    sender = _validate_phone_field(from_number)
+    message_id = _validate_message_id_field(external_message_id)
+    if media_duration_seconds is not None and media_duration_seconds < 0:
+        raise HTTPException(status_code=422, detail="Invalid WhatsApp turn")
+
+    mime_type = (audio.content_type or "audio/ogg").split(";", 1)[0].strip().lower()
+    if not mime_type.startswith("audio/"):
+        raise HTTPException(status_code=415, detail="Audio file required")
+
+    max_bytes = int(getattr(settings, "transcription_max_bytes", 10 * 1024 * 1024) or 10 * 1024 * 1024)
+    chunks: list[bytes] = []
+    total = 0
+    while True:
+        chunk = await audio.read(1024 * 1024)
+        if not chunk:
+            break
+        total += len(chunk)
+        if total > max_bytes:
+            raise HTTPException(status_code=413, detail="Audio too large")
+        chunks.append(chunk)
+    if total == 0:
+        raise HTTPException(status_code=422, detail="Invalid WhatsApp turn")
+    audio_bytes = b"".join(chunks)
+
+    authenticated_user, business = _resolve_mapped_sender(db, settings, sender)
+
+    try:
+        if _rate_limiter.consume(sender, db=db):
+            raise HTTPException(status_code=429, detail="Rate limit exceeded")
+    except RateLimitUnavailable:
+        raise HTTPException(status_code=503, detail="Rate limiter unavailable") from None
+
+    provider = CollectorProvider()
+    inbound = SimulatedInboundMessage(
+        from_number=sender,
+        text=None,
+        message_type=MessageType.AUDIO,
+        external_message_id=message_id,
+        phone_number_id="baileys_demo",
+        media_mime_type=mime_type,
+        media_size_bytes=len(audio_bytes),
+        media_duration_seconds=media_duration_seconds,
+    )
+
+    conversation = None
+    if business is not None:
+        conversation, _ = get_or_create_conversation(
+            db,
+            business=business,
+            channel="baileys_demo",
+            channel_user_id=sender,
+        )
+
+    lock_key = f"baileys:{business.id if business is not None else 'onboarding'}:{sender}"
+    async with conversation_serialized(lock_key):
+        result = await process_inbound_message(
+            db,
+            provider=provider,
+            payload=inbound,
+            channel="baileys_demo",
+            authenticated_user=authenticated_user,
+            conversation=conversation,
+            sale_extraction_provider=sale_extraction_provider,
+            financial_analysis_provider=financial_analysis_provider,
+            transcription_provider=get_transcription_provider(),
+            audio_bytes_override=audio_bytes,
         )
 
     return {
