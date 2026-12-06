@@ -99,6 +99,64 @@ def test_internal_whatsapp_maps_sender_on_server_and_uses_pipeline(
     assert calls["payload"].from_number == "22890000001"
 
 
+def test_internal_whatsapp_allows_production_with_long_token_and_mapping(
+    raw_client, auth_context, db_session, monkeypatch
+):
+    """Production : gateway Baileys accepté uniquement avec jeton dédié long
+    (48+) et mapping explicite par numéro — même logique métier qu'en wa-test."""
+    from app.api.routes import internal_whatsapp
+
+    settings = _configure_gateway(monkeypatch, token="p" * 64)
+    monkeypatch.setattr(settings, "app_env", "production", raising=False)
+    user = db_session.get(User, auth_context["user"]["id"])
+    business = db_session.get(Business, auth_context["business_id"])
+    monkeypatch.setattr(
+        settings,
+        "baileys_demo_mappings_json",
+        json.dumps({"22890000001": {"user_id": user.id, "business_id": business.id}}),
+    )
+    calls = {}
+
+    async def fake_process(db, **kwargs):
+        calls.update(kwargs)
+
+        class Result:
+            outbound_messages = []
+
+        return Result()
+
+    monkeypatch.setattr(internal_whatsapp, "process_inbound_message", fake_process)
+    response = raw_client.post(
+        "/api/internal/whatsapp/turn",
+        json={
+            "from_number": "22890000001",
+            "external_message_id": "BAE5-prod-0001",
+            "text": "Bonjour BizSense",
+        },
+        headers={"X-BizSense-Internal-Token": "p" * 64},
+    )
+
+    assert response.status_code == 200, response.text
+    assert calls["conversation"].business_id == business.id
+
+
+def test_internal_whatsapp_rejects_production_with_short_token(raw_client, monkeypatch):
+    """Production : un jeton de moins de 48 caractères reste refusé (404)."""
+    settings = _configure_gateway(monkeypatch)  # jeton de test court (35 car.)
+    monkeypatch.setattr(settings, "app_env", "production", raising=False)
+    response = raw_client.post(
+        "/api/internal/whatsapp/turn",
+        json={
+            "from_number": "22890000001",
+            "external_message_id": "BAE5-prod-0002",
+            "text": "Bonjour BizSense",
+        },
+        headers={"X-BizSense-Internal-Token": "test-internal-token-long-enough-32"},
+    )
+
+    assert response.status_code == 404
+
+
 def test_internal_whatsapp_rejects_gateway_supplied_business_id(raw_client, monkeypatch):
     _configure_gateway(monkeypatch)
     response = raw_client.post(
