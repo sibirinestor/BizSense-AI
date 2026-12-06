@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
 
 import {
+  AUTO_LISTEN_NO_SPEECH_MS,
   MAX_TURN_MS,
   MAX_UPLOAD_BYTES,
   VAD_DEFAULTS,
@@ -15,6 +16,7 @@ import {
   pickRecorderMime,
   prepareSpeechText,
   readSpeakPreference,
+  shouldResumeListening,
   stepVad,
   writeSpeakPreference,
 } from '../voiceSession.js'
@@ -206,6 +208,59 @@ describe('détection de fin de parole', () => {
     const result = stepVad(state, { level: VAD_DEFAULTS.threshold / 2, at: 5000 })
     assert.equal(result.state.speechMs, 0)
   })
+
+  it('referme une écoute automatique restée silencieuse', () => {
+    const state = createVadState(0)
+    const result = stepVad(
+      state,
+      { level: quiet, at: AUTO_LISTEN_NO_SPEECH_MS + 100 },
+      { noSpeechMs: AUTO_LISTEN_NO_SPEECH_MS },
+    )
+    assert.equal(result.stop, true)
+    assert.equal(result.reason, 'no_speech')
+  })
+
+  it('ne referme pas une écoute manuelle sans limite de silence', () => {
+    const state = createVadState(0)
+    const result = stepVad(state, { level: quiet, at: AUTO_LISTEN_NO_SPEECH_MS + 100 })
+    assert.equal(result.stop, false)
+  })
+
+  it('laisse parler après le début de l’écoute automatique', () => {
+    let state = createVadState(0)
+    state = stepVad(state, { level: loud, at: 300 }).state
+    state = stepVad(state, { level: loud, at: 600 }).state
+    const result = stepVad(
+      state,
+      { level: quiet, at: 600 + VAD_DEFAULTS.silenceMs + 10 },
+      { noSpeechMs: AUTO_LISTEN_NO_SPEECH_MS },
+    )
+    assert.equal(result.stop, true)
+    assert.equal(result.reason, 'silence')
+  })
+})
+
+describe('reprise d’écoute après une réponse', () => {
+  it('reprend après une demande de précision', () => {
+    assert.equal(shouldResumeListening({ state: 'awaiting_clarification' }), true)
+    assert.equal(shouldResumeListening({ requires_clarification: true }), true)
+    assert.equal(shouldResumeListening({ requiresClarification: true }), true)
+    assert.equal(shouldResumeListening({ state: 'awaiting_sale_clarification' }), true)
+  })
+
+  it('ne reprend jamais après une confirmation financière', () => {
+    assert.equal(shouldResumeListening({ state: 'awaiting_transaction_confirmation' }), false)
+    assert.equal(shouldResumeListening({ state: 'awaiting_sale_confirmation' }), false)
+    assert.equal(shouldResumeListening({ requires_confirmation: true }), false)
+  })
+
+  it('ne reprend pas un tour terminé, dupliqué ou absent', () => {
+    assert.equal(shouldResumeListening({ state: 'idle' }), false)
+    assert.equal(shouldResumeListening({ state: 'completed' }), false)
+    assert.equal(shouldResumeListening({ state: 'awaiting_clarification', duplicate: true }), false)
+    assert.equal(shouldResumeListening(null), false)
+    assert.equal(shouldResumeListening(undefined), false)
+  })
 })
 
 describe('synthèse vocale', () => {
@@ -233,6 +288,12 @@ describe('synthèse vocale', () => {
     const spoken = prepareSpeechText(text, { maxLength: 120 })
     assert.ok(spoken.length <= 121, spoken.length)
     assert.ok(spoken.endsWith('…'))
+  })
+
+  it('lit intégralement un aperçu de confirmation courant', () => {
+    const text = 'Confirme la vente de 15 000 FCFA en espèces. '.repeat(20).trim()
+    assert.ok(text.length > 700 && text.length < 1200, text.length)
+    assert.equal(prepareSpeechText(text), text)
   })
 
   it('mémorise la préférence de lecture par appareil', () => {

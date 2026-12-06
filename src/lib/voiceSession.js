@@ -10,6 +10,12 @@
 export const MAX_TURN_MS = 25_000
 
 /**
+ * Fenêtre d'écoute automatique après une question de l'assistant. Si aucune
+ * parole n'est détectée, le microphone est refermé et rien n'est envoyé.
+ */
+export const AUTO_LISTEN_NO_SPEECH_MS = 6_000
+
+/**
  * Marge sous la limite globale de corps HTTP (10 000 000 octets), appliquée
  * avant la route vocale. Un audio proche de cette borne serait refusé en 413
  * par le middleware, sans message métier.
@@ -240,6 +246,21 @@ export function describeVoiceError(error) {
 
 /* --------------------------- Fin de parole ------------------------------ */
 
+/**
+ * Décide si l'assistant doit rouvrir l'écoute après sa réponse.
+ *
+ * Seule une question de précision rouvre le microphone : la réponse est
+ * attendue et le contexte vient d'être posé. Une confirmation financière ne
+ * rouvre jamais l'écoute automatiquement — elle exige un geste explicite — et
+ * un tour dupliqué ou terminé ne relance rien.
+ */
+export function shouldResumeListening(turn) {
+  if (!turn || turn.duplicate) return false
+  if (turn.requiresClarification ?? turn.requires_clarification) return true
+  const state = String(turn.state || '')
+  return state === 'awaiting_clarification' || state === 'awaiting_sale_clarification'
+}
+
 export const VAD_DEFAULTS = {
   /** Amplitude RMS minimale considérée comme de la parole. */
   threshold: 0.015,
@@ -248,6 +269,8 @@ export const VAD_DEFAULTS = {
   /** Parole cumulée nécessaire pour considérer que l'utilisateur a parlé. */
   minSpeechMs: 250,
   maxMs: MAX_TURN_MS,
+  /** Délai sans aucune parole avant de refermer une écoute automatique (0 = désactivé). */
+  noSpeechMs: 0,
 }
 
 export function createVadState(now = 0) {
@@ -270,6 +293,9 @@ export function stepVad(state, { level, at }, options = {}) {
   const elapsed = at - state.startedAt
 
   if (elapsed >= opts.maxMs) return { state: next, stop: true, reason: 'max_duration' }
+  if (!spoke && opts.noSpeechMs > 0 && elapsed >= opts.noSpeechMs) {
+    return { state: next, stop: true, reason: 'no_speech' }
+  }
   if (spoke && at - lastVoiceAt >= opts.silenceMs) {
     return { state: next, stop: true, reason: 'silence' }
   }
@@ -301,7 +327,7 @@ export function pickFrenchVoice(voices) {
  * Prépare une réponse pour la synthèse : sans emoji ni balisage, et bornée pour
  * ne pas lire un pavé. Le texte affiché à l'écran reste, lui, intégral.
  */
-export function prepareSpeechText(text, { maxLength = 700 } = {}) {
+export function prepareSpeechText(text, { maxLength = 1200 } = {}) {
   const raw = String(text || '')
   if (!raw.trim()) return ''
   const cleaned = raw

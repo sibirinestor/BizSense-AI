@@ -17,6 +17,8 @@ from app.services.ai_gateway.contracts import (
     CALL_TYPE_LLM,
     CALL_TYPE_STT,
     FEATURE_ANALYZE_FINANCIAL_SNAPSHOT,
+    FEATURE_CONVERSATION_COMPOSE,
+    FEATURE_CONVERSATION_PLAN,
     FEATURE_EXTRACT_SALE,
     FEATURE_TRANSCRIBE_AUDIO,
     FEATURE_UNDERSTAND_MESSAGE,
@@ -43,7 +45,12 @@ _VERIFIED_MODELS: dict[str, dict[str, object]] = {
         "publisher": "Anthropic",
         "call_type": CALL_TYPE_LLM,
         "features": frozenset(
-            {FEATURE_UNDERSTAND_MESSAGE, FEATURE_ANALYZE_FINANCIAL_SNAPSHOT}
+            {
+                FEATURE_UNDERSTAND_MESSAGE,
+                FEATURE_ANALYZE_FINANCIAL_SNAPSHOT,
+                FEATURE_CONVERSATION_PLAN,
+                FEATURE_CONVERSATION_COMPOSE,
+            }
         ),
         "status": "available",
         "tier": "specialized",
