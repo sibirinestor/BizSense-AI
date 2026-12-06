@@ -47,12 +47,16 @@ services:
         value: rodium
       - key: SALE_EXTRACTION_PROVIDER
         value: rodium
+      - key: AI_GATEWAY_ALLOWED_MODELS
+        # Allowlist explicite : sans elle, la passerelle refuse tout appel
+        # (échec fermé) et l'assistant répond « temporairement indisponible ».
+        value: rodium:anthropic/claude-haiku-5-5,rodium:google/gemini-3.5-transcribe,groq:whisper-large-v3
       - key: RODIUM_API_URL
         value: https://api.rodiumai.io/v1
       - key: RODIUM_MODEL
         value: anthropic/claude-haiku-5-5
       - key: RODIUM_FAST_MODEL
-        value: google/gemini-3.8-flash
+        value: anthropic/claude-haiku-5-5
       - key: RODIUM_FALLBACK_MODELS
         value: google/gemini-3.8-flash
       - key: RODIUM_MAX_OUTPUT_TOKENS
