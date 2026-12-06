@@ -599,6 +599,18 @@ def _refresh_questions(
                     ),
                 )
             )
+        partial_payment_question = None
+        source_text = (payload.source_text or "").lower()
+        if total - paid > 0 and "rendu" in source_text:
+            partial_payment_question = SaleQuestion(
+                kind="partial_payment",
+                text=(
+                    f"Les {format_amount(total - paid)} restants sont-ils à crédit, "
+                    "ou cette formulation signifie autre chose ?"
+                ),
+            )
+        if partial_payment_question is not None:
+            questions.append(partial_payment_question)
         elif total - paid > 0 and not payload.customer_id and not payload.customer_name:
             questions.append(
                 SaleQuestion(
@@ -898,6 +910,21 @@ def _apply_clarification_answer(
             payload.payment_method = "cash"
             return True
         question.text = "C'était en cash ou en mobile money ?"
+        return False
+
+    if question.kind == "partial_payment":
+        normalized = normalize_text(answer)
+        if any(word in normalized for word in ("credit",)):
+            payload.amount_paid = payload.amount_paid
+            payload.paid_in_full = False
+            return True
+        if any(word in normalized for word in ("autre", "non", "change", "rendu", "complet", "tout", "total")):
+            payload.paid_in_full = True
+            return True
+        question.text = (
+            f"Les {format_amount(_known_subtotal(payload) - payload.discount_total - payload.amount_paid)} "
+            "restants sont-ils à crédit, ou cette formulation signifie autre chose ?"
+        )
         return False
 
     if question.kind == "customer":

@@ -88,6 +88,7 @@ class SaleQuestion(StrictSchema):
         "payment_method",
         "customer",
         "customer_choice",
+        "partial_payment",
     ]
     line_index: int | None = None
     text: str

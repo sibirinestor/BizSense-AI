@@ -410,8 +410,8 @@ _GREETING_ONLY_AGAIN_RE = re.compile(
 )
 
 _SOCIAL_ONLY_RE = re.compile(
-    r"^\s*(comment (?:tu|vous|ca|ça) va(?:s)?|ca va|ça va|how are you|how's it going|"
-    r"tu vas bien|vous allez bien)[\s!.,?]*$",
+    r"^\s*(comment (?:tu|vous|ca|ça) va(?:s)?|comment vas[- ]tu|comment allez[- ]vous|"
+    r"ca va|ça va|how are you|how's it going|tu vas bien|vous allez bien)[\s!.,?]*$",
     re.IGNORECASE,
 )
 
@@ -442,6 +442,7 @@ _PROACTIVE_CONSENT_OFF_RE = re.compile(
 _CANCEL_ALONE_RE = re.compile(r"^\s*(annuler|annule|cancel)[\s!.,?]*$", re.IGNORECASE)
 
 _MENU_ONLY_RE = re.compile(r"^\s*(menu principal|menu|options?|retour|back)[\s!.,?]*$", re.IGNORECASE)
+_LINK_REQUEST_RE = re.compile(r"\blien\b.*\bsite\b|\bsite\b.*\blien\b", re.IGNORECASE)
 
 _MENU_CHOICE_RE = re.compile(r"^\s*(?:menu:)?([1-8])[\s!.,?]*$", re.IGNORECASE)
 
@@ -1842,7 +1843,7 @@ async def _handle_turn(
         "whatsapp",
         "whatsapp_simulated",
         "web_text",
-    } and _looks_like_consultation(text):
+    } and _looks_like_consultation(text) and _small_talk_reply(text, locale=response_locale) is None:
         previous_text = _last_inbound_text(
             db, conversation=conversation, current=inbound
         )
@@ -2064,6 +2065,14 @@ async def _handle_turn(
         return [msg], ConversationState.IDLE
     if _PROACTIVE_RE.fullmatch(text or ""):
         return await _handle_proactive(db, provider, conversation, wa_id)
+
+    # Demande de lien du site : réponse déterministe, sans consultation ni IA.
+    if _LINK_REQUEST_RE.search(text or ""):
+        msg = await _reply(
+            db, provider, conversation, wa_id,
+            "Voici le lien de BizSense AI : https://bizsense-ai.pages.dev",
+        )
+        return [msg], ConversationState.IDLE
 
     # Planificateur conversationnel central (Claude Haiku 5.5 via RodiumAI).
     # Désactivé par défaut. Les brouillons d'opération complets restent au flux
