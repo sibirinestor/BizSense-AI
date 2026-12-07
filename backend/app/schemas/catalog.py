@@ -1,4 +1,5 @@
 from datetime import datetime
+from decimal import Decimal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
@@ -51,6 +52,8 @@ class ProductCreate(BaseModel):
     unit: str = Field(default="pièce", min_length=1, max_length=32)
     purchase_price: int | None = Field(default=None, ge=0)
     sale_price: int | None = Field(default=None, ge=0)
+    track_stock: bool = False
+    initial_quantity: Decimal | None = Field(default=None, ge=0)
 
     @field_validator("name", "unit")
     @classmethod
@@ -67,6 +70,8 @@ class ProductUpdate(BaseModel):
     unit: str | None = Field(default=None, min_length=1, max_length=32)
     purchase_price: int | None = Field(default=None, ge=0)
     sale_price: int | None = Field(default=None, ge=0)
+    track_stock: bool | None = None
+    quantity: Decimal | None = Field(default=None, ge=0)
     is_active: bool | None = None
 
     @field_validator("name", "unit")
@@ -89,6 +94,8 @@ class ProductRead(BaseModel):
     unit: str
     purchase_price: int | None = None
     sale_price: int | None = None
+    track_stock: bool = False
+    quantity: Decimal = Decimal("0")
     is_active: bool
     created_at: datetime
     updated_at: datetime

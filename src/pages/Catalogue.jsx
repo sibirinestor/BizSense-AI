@@ -12,11 +12,20 @@ const EMPTY_FORM = {
   unit: 'pièce',
   purchase_price: '',
   sale_price: '',
+  track_stock: false,
+  quantity: '',
 }
 
 function priceValue(raw) {
   const digits = String(raw).replace(/[^\d]/g, '')
   return digits ? Number(digits) : null
+}
+
+function quantityValue(raw) {
+  const cleaned = String(raw ?? '').replace(/\s/g, '').replace(',', '.')
+  if (!cleaned) return null
+  const value = Number(cleaned)
+  return Number.isFinite(value) && value >= 0 ? value : null
 }
 
 export default function Catalogue() {
@@ -74,6 +83,8 @@ export default function Catalogue() {
       unit: product.unit,
       purchase_price: product.purchasePrice === null ? '' : String(product.purchasePrice),
       sale_price: product.salePrice === null ? '' : String(product.salePrice),
+      track_stock: Boolean(product.trackStock),
+      quantity: product.quantity === null || product.quantity === undefined ? '' : String(product.quantity),
     })
     setFormError('')
   }
@@ -96,6 +107,12 @@ export default function Catalogue() {
       unit: form.unit.trim(),
       purchase_price: priceValue(form.purchase_price),
       sale_price: priceValue(form.sale_price),
+      track_stock: Boolean(form.track_stock),
+    }
+    if (editing === 'new') {
+      payload.initial_quantity = quantityValue(form.quantity)
+    } else {
+      payload.quantity = quantityValue(form.quantity)
     }
 
     setBusy(true)
@@ -432,6 +449,30 @@ export default function Catalogue() {
               />
             </div>
           </div>
+
+          <div className="field">
+            <label style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+              <input
+                type="checkbox"
+                checked={Boolean(form.track_stock)}
+                onChange={(e) => setForm((f) => ({ ...f, track_stock: e.target.checked }))}
+              />
+              Suivre le stock de ce produit
+            </label>
+          </div>
+          {form.track_stock && (
+            <div className="field">
+              <label htmlFor="product-quantity">Quantité en stock</label>
+              <input
+                id="product-quantity"
+                className="input"
+                inputMode="decimal"
+                value={form.quantity}
+                onChange={(e) => setForm((f) => ({ ...f, quantity: e.target.value }))}
+                placeholder="0"
+              />
+            </div>
+          )}
 
           {formError && (
             <p role="alert" style={{ fontSize: 12, color: 'var(--danger-ink)', fontWeight: 600 }}>

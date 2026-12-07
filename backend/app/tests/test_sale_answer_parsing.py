@@ -122,6 +122,18 @@ def test_named_customers_still_detected():
     assert str(ops[0].transaction_type).endswith("PERSONAL_WITHDRAWAL")
 
 
+def test_merchant_refund_is_outgoing_expense_not_repayment():
+    # La boutique rembourse un client (retour de marchandise) : sortie d'argent,
+    # jamais un encaissement. « Jean m'a remboursé » reste un remboursement reçu.
+    ops = _extract_ops("J'ai remboursé 4000 à Awa en cash pour un sac rapporté")
+    assert ops and str(ops[0].transaction_type).endswith("EXPENSE")
+    assert ops[0].amount == 4000
+    assert getattr(ops[0], "category", None) == "retour_vente"
+
+    ops = _extract_ops("Jean m'a remboursé 1500 en cash")
+    assert str(ops[0].transaction_type).endswith("CUSTOMER_REPAYMENT")
+
+
 def test_paid_variants_still_match():
     for text, expected in [
         ("payé 40 000 en cash", 40000),

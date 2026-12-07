@@ -367,3 +367,24 @@ def test_attached_quantity_and_unit_price_phrase_parsed():
     assert line.line_total is None
     assert line.price_ambiguous is False
     assert "riz" in line.product_text.lower()
+
+
+def test_create_product_with_initial_stock_and_patch_quantity(client):
+    """Stock initial à la création + correction de quantité via PATCH."""
+    response = client.post(
+        "/api/products",
+        json={
+            "name": "Riz stock initial",
+            "unit": "sac",
+            "track_stock": True,
+            "initial_quantity": 25,
+        },
+    )
+    assert response.status_code == 201, response.text
+    body = response.json()
+    assert body["track_stock"] is True
+    assert float(body["quantity"]) == 25
+
+    patched = client.patch(f"/api/products/{body['id']}", json={"quantity": 30})
+    assert patched.status_code == 200, patched.text
+    assert float(patched.json()["quantity"]) == 30

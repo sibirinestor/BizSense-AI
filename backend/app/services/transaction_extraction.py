@@ -178,6 +178,10 @@ def _detect_payment_method(text: str) -> PaymentMethod:
 
 
 def _detect_category(text: str, tx_type: TransactionType) -> str | None:
+    if tx_type == TransactionType.EXPENSE and _looks_like_merchant_refund(text):
+        if _contains_any(text, ["retour", "rapport", "ramene", "repris", "reprendre"]):
+            return "retour_vente"
+        return "remboursement_sortant"
     category_map = [
         (
             "frais_mobile_money",
@@ -466,6 +470,24 @@ def _looks_like_credit_sale(text: str) -> bool:
     return _contains_any(text, ["a credit", "au credit", "credit", "dette", "me doit", "il me doit", "elle me doit"])
 
 
+def _looks_like_merchant_refund(text: str) -> bool:
+    """La boutique rembourse un client (sortie d'argent), à ne pas confondre
+    avec un remboursement reçu d'un client (entrée). Détecté avant le
+    remboursement client générique dans `_detect_transaction_type`."""
+    # Sujet commerçant explicite : « j'ai remboursé Awa », « je lui ai rendu l'argent ».
+    if re.search(
+        r"\bj'?ai\s+(?:rembours|rendu\s+l'?argent|refait\s+le\s+remboursement)",
+        text,
+    ):
+        return True
+    if re.search(r"\bje\s+(?:rembourse|rembours|refais\s+le\s+remboursement)\b", text):
+        return True
+    # Retour de marchandise + remboursement/rendu : le sens est la sortie boutique.
+    has_return = _contains_any(text, ["retour", "rapport", "ramene", "repris", "reprendre"])
+    has_refund = _contains_any(text, ["rembours", "rembourse", "rendu", "refait"])
+    return has_return and has_refund
+
+
 def _looks_like_repayment(text: str) -> bool:
     if _contains_any(text, ["rembourse", "remboursement", "a paye sa dette", "regle sa dette"]):
         return True
@@ -555,6 +577,10 @@ def _looks_like_expense(text: str) -> bool:
 def _detect_transaction_type(text: str, payment_method: PaymentMethod) -> TransactionType | None:
     if _looks_like_transfer(text):
         return TransactionType.INTERNAL_TRANSFER
+    if _looks_like_merchant_refund(text):
+        # La boutique rend de l'argent (ex. retour de marchandise) : sortie,
+        # enregistrée en dépense catégorisée — jamais comme un encaissement.
+        return TransactionType.EXPENSE
     if _looks_like_repayment(text):
         return TransactionType.CUSTOMER_REPAYMENT
     if _looks_like_credit_sale(text) and not _looks_like_repayment(text):
