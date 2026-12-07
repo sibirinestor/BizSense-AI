@@ -117,7 +117,7 @@ _MEASURES: dict[str, str] = {
 }
 
 _AMOUNT_RE = re.compile(
-    r"(?<!\d)(\d{1,3}(?:[ \u00a0.,]\d{3})+|\d+)(?:\s*(?:fcfa|f\s*cfa|cfa|francs?|xof|f))?(?!\d)",
+    r"(?<!\d)(\d{1,3}(?:[ \u00a0.,]\d{3})+|\d+(?:[.,]\d+)?k?)(?:\s*(?:fcfa|f\s*cfa|cfa|francs?|xof|f))?(?!\d)",
     re.IGNORECASE,
 )
 _PREFIX_RE = re.compile(
@@ -272,7 +272,16 @@ def _normalize_name_token(token: str) -> str:
 
 
 def _parse_amount(raw: str) -> int | None:
-    cleaned = re.sub(r"[.,\s\u00a0]", "", raw or "")
+    text = (raw or "").strip()
+    # Suffixe « k » des commerçants : « 5k » = 5 000, « 2,5k » = 2 500.
+    if text.lower().endswith("k"):
+        compact = re.sub(r"[\s\u00a0]", "", text[:-1]).replace(",", ".")
+        try:
+            value = int(round(float(compact) * 1000))
+        except ValueError:
+            return None
+        return value if value > 0 else None
+    cleaned = re.sub(r"[.,\s\u00a0]", "", text)
     if not cleaned.isdigit():
         return None
     value = int(cleaned)

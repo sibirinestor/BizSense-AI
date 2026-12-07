@@ -7,6 +7,13 @@ from app.services.ai_gateway.errors import AIGatewayError
 from app.transcription.base import AudioTranscriptionProvider, TranscriptionError, TranscriptionResult
 
 
+# Vocabulaire commerçant injecté comme indice de transcription (Whisper/Groq) :
+# noms de produits et d'argent fréquemment mal transcrits sans contexte.
+MERCHANT_VOCABULARY_PROMPT = (
+    "BizSense AI, commerçant, vente, sacs de riz, FCFA, francs, momo, Flooz, "
+    "TMoney, cash, espèces, transport, crédit, remboursement, stock, fournisseur, Mobile Money."
+)
+
 _MIME_TO_EXT = {
     "audio/ogg": "ogg",
     "audio/mpeg": "mp3",
@@ -82,6 +89,11 @@ class OpenAITranscriptionProvider(AudioTranscriptionProvider):
         data = {"model": external_model}
         if language:
             data["language"] = language
+        if self.name in {"groq", "openai"}:
+            # Indice de vocabulaire + déterminisme : le prompt Whisper est
+            # documenté chez ces fournisseurs. Rodium (Gemini) ne le reçoit pas.
+            data["prompt"] = MERCHANT_VOCABULARY_PROMPT
+            data["temperature"] = "0"
         files = {"file": (fname, audio_bytes, normalized_mime or "application/octet-stream")}
         headers = {"Authorization": f"Bearer {self.api_key}"}
         try:
