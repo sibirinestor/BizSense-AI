@@ -1,22 +1,15 @@
 import { randomBytes } from 'node:crypto';
-import { generateMessageIDV2, generateWAMessageFromContent, proto, type WASocket } from '@whiskeysockets/baileys';
+import type { WASocket } from '@whiskeysockets/baileys';
 import type { GatewayReply } from './backend-client.js';
+import { registerPoll, uniqueJidCandidates, type PollChoice } from './poll-votes.js';
 
 function safeString(value: unknown, max: number): string {
   return typeof value === 'string' ? value.slice(0, max) : '';
 }
 
-async function relayRaw(socket: WASocket, jid: string, message: proto.IMessage): Promise<void> {
-  const messageId = generateMessageIDV2(socket.user?.id ?? '');
-  const full = generateWAMessageFromContent(jid, message, { messageId, userJid: socket.user?.id ?? '' });
-  const body = full.message ?? {};
-  // Les messages générés par Baileys portent toujours un messageSecret ; sans
-  // lui, les clients WhatsApp récents ignorent silencieusement nos messages
-  // interactifs (le serveur les accepte, rien ne s'affiche côté commerçant).
-  (body as proto.IMessage).messageContextInfo = proto.MessageContextInfo.create({
-    messageSecret: randomBytes(32),
-  });
-  await socket.relayMessage(jid, body, { messageId });
+function creatorJidCandidates(socket: WASocket): string[] {
+  const user = socket.user as { id?: string; lid?: string } | undefined;
+  return uniqueJidCandidates([user?.id, user?.lid]);
 }
 
 export async function sendBaileysReply(socket: WASocket, jid: string, reply: GatewayReply): Promise<void> {
@@ -59,73 +52,53 @@ export async function sendBaileysReply(socket: WASocket, jid: string, reply: Gat
     }))
     .filter((section) => section.rows.length > 0)
     .slice(0, 10);
-  const footer = safeString(interactive.footer ?? '', 60);
   const header = safeString(interactive.header ?? '', 60);
   const body = safeString(reply.body, 1024) || fallback;
 
-  // Texte complet d'abord : les clients WhatsApp récents ignorent les types
-  // hérités (listMessage/buttonsMessage) envoyés par un compte personnel —
-  // le commerçant ne voyait alors aucun menu. Le texte (menu numéroté,
-  // aperçu avec 1/2/3) garantit une réponse visible ; l'interactif moderne
-  // (nativeFlow) s'ajoute ensuite pour ceux qui peuvent taper les boutons.
+  // Texte complet d'abord : toujours visible, jamais de silence.
   await sendTextFallback();
 
+  // Choix interactif via un sondage WhatsApp (fonction grand public, envoyée
+  // par le chemin d'envoi normal) : les types interactifs « business »
+  // (listes/boutons natifs, hérités ou modernes) sont acceptés par le
+  // serveur mais jamais affichés quand ils viennent de ce compte personnel.
+  const rawChoices: PollChoice[] =
+    buttons.length > 0
+      ? buttons
+      : sections.flatMap((section) => section.rows.map((row) => ({ id: row.id, title: row.title })));
+  const seenTitles = new Set<string>();
+  const choices = rawChoices
+    .filter((choice) => {
+      if (seenTitles.has(choice.title)) return false;
+      seenTitles.add(choice.title);
+      return true;
+    })
+    .slice(0, 12);
+  if (choices.length < 2) return;
+
+  const firstLine = body.split('\n')[0]?.trim() ?? '';
+  const question = safeString(header && header !== 'BizSense AI' ? header : firstLine || body, 120);
+  const encKey = randomBytes(32);
   try {
-    const nativeFlow = (specs: Array<{ name: string; params: Record<string, unknown> }>) =>
-      proto.Message.InteractiveMessage.NativeFlowMessage.create({
-        buttons: specs.map(({ name, params }) =>
-          proto.Message.InteractiveMessage.NativeFlowMessage.NativeFlowButton.create({
-            name,
-            buttonParamsJson: JSON.stringify(params),
-          }),
-        ),
-      });
-    const withNativeFlow = (nfm: proto.Message.InteractiveMessage.INativeFlowMessage) =>
-      proto.Message.InteractiveMessage.create({
-        body: proto.Message.InteractiveMessage.Body.create({ text: body }),
-        ...(footer
-          ? { footer: proto.Message.InteractiveMessage.Footer.create({ text: footer }) }
-          : {}),
-        header: proto.Message.InteractiveMessage.Header.create({
-          title: header || 'BizSense AI',
-          hasMediaAttachment: false,
-        }),
-        nativeFlowMessage: nfm,
-      });
-
-    if (buttons.length > 0) {
-      await relayRaw(socket, jid, {
-        interactiveMessage: withNativeFlow(
-          nativeFlow(
-            buttons.map((b) => ({
-              name: 'quick_reply',
-              params: { display_text: b.title, id: b.id },
-            })),
-          ),
-        ),
-      });
-      return;
-    }
-
-    if (sections.length > 0) {
-      await relayRaw(socket, jid, {
-        interactiveMessage: withNativeFlow(
-          nativeFlow([
-            {
-              name: 'list_message',
-              params: {
-                title: safeString(interactive.list_button || 'Voir les options', 20),
-                sections,
-              },
-            },
-          ]),
-        ),
+    const sent = await socket.sendMessage(jid, {
+      poll: {
+        name: question,
+        values: choices.map((choice) => choice.title),
+        selectableCount: 1,
+        messageSecret: encKey,
+      },
+    });
+    const pollId = sent?.key?.id;
+    if (pollId) {
+      const sentSecret = sent?.message?.messageContextInfo?.messageSecret;
+      registerPoll(pollId, {
+        encKey: sentSecret ?? encKey,
+        creatorJids: creatorJidCandidates(socket),
+        choices,
       });
     }
-    // Sans boutons ni sections : le texte complet ci-dessus suffit.
   } catch (error) {
-    // L'interactif a échoué mais le texte complet est déjà parti : aucun
-    // contenu supplémentaire à renvoyer, juste tracer l'échec (sans données).
-    console.error('WhatsApp interactive send failed after text fallback', error instanceof Error ? error.name : 'unknown');
+    // Le sondage a échoué mais le texte complet est déjà parti : simple trace.
+    console.error('WhatsApp poll send failed after text fallback', error instanceof Error ? error.name : 'unknown');
   }
 }
