@@ -822,7 +822,10 @@ def test_all_four_providers_go_through_the_gateway(monkeypatch, usage_sink):
     assert seen[-1]["provider"] == "openai"
     assert seen[-1]["feature"] == "transcribe_audio"
     assert seen[-1]["call_type"] == "stt"
-    assert seen[-1]["data"] == {"model": "google/gemini-3.5-transcribe", "language": "fr"}
+    assert seen[-1]["data"]["model"] == "google/gemini-3.5-transcribe"
+    assert seen[-1]["data"]["language"] == "fr"
+    assert "FCFA" in seen[-1]["data"]["prompt"]
+    assert seen[-1]["data"]["temperature"] == "0"
     assert seen[-1]["files"]["file"][0] == "audio.ogg"
 
     assert len(seen) == 4
