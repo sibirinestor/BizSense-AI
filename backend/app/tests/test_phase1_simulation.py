@@ -235,6 +235,16 @@ def test_language_and_reminders_submenus_and_buttons(client):
     french = _send(client, number, "lang:fr")
     assert "français" in french["outbound_messages"][0]["body_text"]
 
+    # Nom de langue tapé seul (sans appui sur la liste) = même sélection.
+    english_by_name = _send(client, number, "English")
+    assert "English preference saved" in english_by_name["outbound_messages"][0]["body_text"]
+    french_by_name = _send(client, number, "Français")
+    french_reply = french_by_name["outbound_messages"][0]["body_text"]
+    assert "je te réponds en français" in french_reply
+    # Langage simple pour le commerçant : aucun jargon technique.
+    assert "backend" not in french_reply.lower()
+    assert "moteur" not in french_reply.lower()
+
     # Boutons de rappels : consentement explicite, puis état, puis désactivation.
     on = _send(client, number, "remind:on")
     assert "Rappels activés" in on["outbound_messages"][0]["body_text"]

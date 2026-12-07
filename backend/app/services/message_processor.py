@@ -292,30 +292,28 @@ MENU_ROWS = [
 MENU_BACK_ROW = {"id": "menu:back", "title": "Retour au menu", "description": "Voir toutes les options"}
 
 LANGUAGE_MENU_ROWS = [
-    {"id": "lang:fr", "title": "Français", "description": "Répondre en français"},
-    {"id": "lang:en", "title": "English", "description": "Reply in English for help"},
-    {"id": "lang:mina", "title": "Mina (Gen)", "description": "Préférence notée — bientôt"},
-    {"id": "lang:ewe", "title": "Éwé", "description": "Préférence notée — bientôt"},
+    {"id": "lang:fr", "title": "Français", "description": "Langue actuelle"},
+    {"id": "lang:en", "title": "English", "description": "Aide en anglais"},
+    {"id": "lang:mina", "title": "Mina (Gen)", "description": "Bientôt disponible"},
+    {"id": "lang:ewe", "title": "Éwé", "description": "Bientôt disponible"},
 ]
 
 LANGUAGE_MENU_MESSAGE = (
     "Quelle langue préfères-tu ?\n\n"
-    "• Français : écris « langue: français »\n"
-    "• English: type « langue: english »\n"
-    "• Mina (Gen) : écris « langue: mina »\n"
-    "• Éwé : écris « langue: éwé »\n\n"
-    "Mina et Éwé : ta préférence est notée, mais je réponds en français pour l'instant "
-    "(compréhension financière pas encore validée dans ces langues)."
+    "Choisis dans la liste ci-dessous, ou réponds simplement avec le nom de la langue :\n"
+    "• « Français » — la langue actuelle, tout fonctionne\n"
+    "• « English » — aide en anglais (confirmations en français pour l'instant)\n"
+    "• « Mina » / « Éwé » — bientôt : ta préférence est notée, mais je réponds en français pour l'instant\n\n"
+    "Écris « menu » pour revenir aux options."
 )
 
 LANGUAGE_MENU_MESSAGE_EN = (
     "Which language do you prefer?\n\n"
-    "• Français : type « langue: français »\n"
-    "• English: type « langue: english »\n"
-    "• Mina (Gen): type « langue: mina »\n"
-    "• Éwé: type « langue: éwé »\n\n"
-    "Mina and Éwé: your preference is saved, but I reply in French for now "
-    "(financial wording not yet validated in those languages)."
+    "Choose from the list below, or simply reply with the language name:\n"
+    "• « Français » — the current language, everything works\n"
+    "• « English » — help in English (confirmations in French for now)\n"
+    "• « Mina » / « Éwé » — coming soon: your preference is saved, but I reply in French for now\n\n"
+    "Type « menu » to go back to the options."
 )
 
 REMINDERS_MENU_MESSAGE = (
@@ -612,6 +610,23 @@ _LANGUAGE_MENU_RE = re.compile(
     r"choisir (?:ma |la )?langue)[\s!.,?]*$",
     re.IGNORECASE,
 )
+
+# Nom de langue tapé seul (« English », « Français ») = choix dans la liste,
+# même sans appui sur la liste déroulante (repli texte toujours utilisable).
+_LANGUAGE_NAME_ONLY_RE = re.compile(
+    r"^\s*(?:français|francais|french|english|anglais|mina|éwé|ewe)[\s!.,?]*$",
+    re.IGNORECASE,
+)
+_LANGUAGE_NAME_TO_SELECTION = {
+    "français": "lang:fr",
+    "francais": "lang:fr",
+    "french": "lang:fr",
+    "english": "lang:en",
+    "anglais": "lang:en",
+    "mina": "lang:mina",
+    "éwé": "lang:ewe",
+    "ewe": "lang:ewe",
+}
 _REMINDERS_MENU_RE = re.compile(
     r"^\s*(?:rappels?|mes rappels|gérer mes rappels|gerer mes rappels|"
     r"reminders?|mes notifications)[\s!.,?]*$",
@@ -2625,6 +2640,16 @@ async def _handle_turn(
             db, provider, conversation, wa_id, locale=response_locale
         )
         return [msg], ConversationState.IDLE
+    if _LANGUAGE_NAME_ONLY_RE.fullmatch(text or ""):
+        selection_id = _LANGUAGE_NAME_TO_SELECTION[
+            (text or "").strip().lower().strip("!.,? ")
+        ]
+        language_name_reply = _parse_language_selection(
+            db, user=user, text=selection_id
+        )
+        if language_name_reply is not None:
+            msg = await _reply(db, provider, conversation, wa_id, language_name_reply)
+            return [msg], ConversationState.IDLE
     if _REMINDERS_MENU_RE.fullmatch(text or ""):
         msg = await _send_reminders_menu(
             db, provider, conversation, wa_id, locale=response_locale

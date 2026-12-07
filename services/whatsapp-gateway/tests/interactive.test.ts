@@ -12,6 +12,13 @@ function readNativeFlow(relayed: RelayCall[], index: number) {
   return message.interactiveMessage?.nativeFlowMessage?.buttons ?? [];
 }
 
+function readMessageSecret(relayed: RelayCall[], index: number): number {
+  const message = relayed[index][1] as {
+    messageContextInfo?: { messageSecret?: Uint8Array };
+  };
+  return message.messageContextInfo?.messageSecret?.length ?? 0;
+}
+
 test('sends complete text first, then modern nativeFlow buttons and list', async () => {
   const relayed: RelayCall[] = [];
   const texts: unknown[][] = [];
@@ -30,6 +37,9 @@ test('sends complete text first, then modern nativeFlow buttons and list', async
   // Texte complet d'abord (toujours visible), puis boutons nativeFlow.
   assert.equal(texts.length, 1);
   assert.equal(relayed.length, 1);
+  // Secret présent comme sur les messages générés par Baileys : sans lui,
+  // les clients récents ignorent l'interactif.
+  assert.equal(readMessageSecret(relayed, 0), 32);
   const quickReply = readNativeFlow(relayed, 0);
   assert.equal(quickReply[0]?.name, 'quick_reply');
   assert.deepEqual(JSON.parse(quickReply[0]?.buttonParamsJson ?? '{}'), {
@@ -45,6 +55,7 @@ test('sends complete text first, then modern nativeFlow buttons and list', async
   });
   assert.equal(texts.length, 2);
   assert.equal(relayed.length, 2);
+  assert.equal(readMessageSecret(relayed, 1), 32);
   const listButtons = readNativeFlow(relayed, 1);
   assert.equal(listButtons[0]?.name, 'list_message');
   const listParams = JSON.parse(listButtons[0]?.buttonParamsJson ?? '{}') as {

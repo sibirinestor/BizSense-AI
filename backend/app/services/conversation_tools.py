@@ -194,7 +194,7 @@ def _account_balances(db: Session, business_id: str, _args: BaseModel) -> dict[s
     return {
         "total": sum(row["balance"] for row in rows),
         "accounts": rows,
-        "note": "Soldes théoriques calculés par le backend, pas un comptage physique.",
+        "note": "Soldes théoriques calculés depuis tes opérations confirmées, pas un comptage physique.",
     }
 
 
