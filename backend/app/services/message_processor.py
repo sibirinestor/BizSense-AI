@@ -397,6 +397,38 @@ CANCEL_NO_PENDING_MESSAGE = (
     "Tu peux m'envoyer une vente, une dépense, un crédit ou une question sur ton commerce."
 )
 
+YES_MESSAGE = (
+    "Parfait 👌 Que veux-tu faire ?\n\n"
+    "Envoie une vente, une dépense ou une question sur ton commerce,\n"
+    "ou écris « menu » pour les options."
+)
+
+YES_MESSAGE_EN = (
+    "Great 👌 What would you like to do? Send a sale, an expense, or a question "
+    "about your business — or type « menu » for options."
+)
+
+NO_MESSAGE = (
+    "D'accord, pas de souci 🙂 Rien n'est enregistré.\n\n"
+    "Écris « menu » pour les options ou « aide » pour des exemples, quand tu veux."
+)
+
+NO_MESSAGE_EN = (
+    "No problem 🙂 Nothing was recorded. Type « menu » for options or « help » "
+    "for examples whenever you're ready."
+)
+
+WELL_MESSAGE = (
+    "Tant mieux 😊 Que veux-tu enregistrer ou savoir ?\n\n"
+    "Envoie une vente ou une dépense, pose une question sur ton commerce,\n"
+    "ou écris « menu » pour les options."
+)
+
+WELL_MESSAGE_EN = (
+    "Glad to hear it 😊 What would you like to record or check? Send a sale or "
+    "an expense, ask about your business, or type « menu » for options."
+)
+
 _GREETING_WORD = r"(?:bonjour|salut|bonsoir|hello|coucou|hey|yo)"
 _BRAND_NAME = r"(?:bizsense(?:\s+ai)?)"
 
@@ -435,6 +467,35 @@ _SOCIAL_ONLY_RE = re.compile(
     r"^\s*(?:(?:bonjour|salut|bonsoir|hello|coucou|hey|yo)[\s,!.?]*\s*)?"
     r"(comment (?:tu|vous|ca|ça) va(?:s)?|comment vas[- ]tu|comment allez[- ]vous|"
     r"ca va|ça va|how are you|how's it going|tu vas bien|vous allez bien)[\s!.,?]*$",
+    re.IGNORECASE,
+)
+
+# Réponses courtes hors aperçu en attente : « oui » seul répond naturellement
+# au lieu du repli « je n'ai pas bien compris ». Ces motifs ne sont regardés
+# qu'après les gestionnaires d'aperçu/clarification : un « oui » face à un
+# aperçu continue donc de confirmer explicitement cet aperçu (_is_confirmation),
+# et un « non » face à un aperçu continue de l'annuler. Hors aperçu, ils ne
+# font qu'orienter vers la suite, sans jamais rien écrire.
+_SHORT_YES_RE = re.compile(
+    r"^\s*(?:oui(?:\s+oui)?|ouais|yes|yeah|yep|ok|okay|"
+    r"d'accord|daccord|dakor|parfait|super|volontiers|bien sûr|bien sur|"
+    r"avec plaisir|allons[- ]y|go)[\s!.,?]*$",
+    re.IGNORECASE,
+)
+
+_SHORT_NO_RE = re.compile(
+    r"^\s*(?:non(?:\s+merci)?|pas maintenant|plus tard|nope|no|later)[\s!.,?]*$",
+    re.IGNORECASE,
+)
+
+# Réponse à « comment vas-tu ? » / « et ton commerce ? » : le commerçant dit
+# que ça va, au lieu de se voir opposer le repli générique.
+_WELLBEING_ONLY_RE = re.compile(
+    r"^\s*(?:je vais\s+(?:bien|très bien|tres bien|super(?:\s+bien)?)|"
+    r"(?:ca|ça) va\s+(?:bien|très bien|tres bien)|"
+    r"très bien|tres bien|bien(?:\s+merci)?|bien je vais bien|"
+    r"comme ci comme (?:ça|ca)|normal(?:ement)?|correct(?:ement)?|"
+    r"i'?m fine|fine thanks|very well)[\s!.,?]*$",
     re.IGNORECASE,
 )
 
@@ -503,6 +564,36 @@ def _interactive_action(text: str) -> tuple[str, str] | None:
     return match.group(2), _ACTION_TO_TEXT[match.group(3).lower()]
 
 
+def _edit_distance_at_most_one(word: str, target: str) -> bool:
+    """Distance d'édition ≤ 1 : insertion, suppression, substitution ou
+    transposition de deux lettres adjacentes (« meu », « mneu » → « menu »)."""
+    if word == target:
+        return True
+    if abs(len(word) - len(target)) > 1:
+        return False
+    if len(word) == len(target):
+        diffs = [i for i, (a, b) in enumerate(zip(word, target)) if a != b]
+        if len(diffs) == 1:
+            return True
+        if len(diffs) == 2:
+            i, j = diffs
+            return j == i + 1 and word[i] == target[j] and word[j] == target[i]
+        return False
+    longer, shorter = (word, target) if len(word) > len(target) else (target, word)
+    return any(longer[:i] + longer[i + 1:] == shorter for i in range(len(longer)))
+
+
+def _is_short_typo(text: str, targets: tuple[str, ...]) -> bool:
+    """Faute de frappe sur une commande d'un seul mot (« meu » pour « menu »).
+
+    Message entier et mot unique uniquement : jamais sur une phrase, donc
+    jamais sur une opération financière en cours de saisie."""
+    word = (text or "").strip().lower().strip(" \t\r\n!.,?;:")
+    if not word or " " in word or not word.isalpha():
+        return False
+    return any(_edit_distance_at_most_one(word, target) for target in targets)
+
+
 def _small_talk_reply(text: str, *, locale: str = "fr") -> str | None:
     """Réponses conversationnelles déterministes, hors opération financière.
 
@@ -514,9 +605,9 @@ def _small_talk_reply(text: str, *, locale: str = "fr") -> str | None:
     if not cleaned:
         return None
     english = normalize_locale(locale) == "en"
-    if _MENU_ONLY_RE.fullmatch(cleaned):
+    if _MENU_ONLY_RE.fullmatch(cleaned) or _is_short_typo(cleaned, ("menu", "options")):
         return MENU_MESSAGE_EN if english else MENU_MESSAGE
-    if _HELP_ONLY_RE.fullmatch(cleaned):
+    if _HELP_ONLY_RE.fullmatch(cleaned) or _is_short_typo(cleaned, ("aide", "help")):
         return HELP_MESSAGE_EN if english else HELP_MESSAGE
     if _THANKS_ONLY_RE.fullmatch(cleaned):
         return THANKS_MESSAGE_EN if english else THANKS_MESSAGE
@@ -531,6 +622,12 @@ def _small_talk_reply(text: str, *, locale: str = "fr") -> str | None:
             "Ça va bien, merci ! Et toi, comment se passe ton commerce aujourd'hui ? "
             "Je peux t'aider à enregistrer une vente, une dépense ou consulter tes chiffres."
         )
+    if _WELLBEING_ONLY_RE.fullmatch(cleaned):
+        return WELL_MESSAGE_EN if english else WELL_MESSAGE
+    if _SHORT_YES_RE.fullmatch(cleaned):
+        return YES_MESSAGE_EN if english else YES_MESSAGE
+    if _SHORT_NO_RE.fullmatch(cleaned):
+        return NO_MESSAGE_EN if english else NO_MESSAGE
     return None
 
 
@@ -1073,19 +1170,24 @@ def _consultation_answer(
     return None
 
 
+def _short_answer_token(text: str) -> str:
+    """Mot unique normalisé (« Oui ! », « 1. ») pour les réponses d'aperçu."""
+    return (text or "").strip().lower().strip(" \t\r\n!.,?;:")
+
+
 def _is_confirmation(text: str) -> bool:
     # « yes » est ajouté pour que l'anglais de base puisse confirmer un aperçu
     # existant sans traduire implicitement une opération. « thanks » n'est
     # jamais une confirmation.
-    return text.strip().lower() in {"1", "confirmer", "confirm", "oui", "ok", "yes"}
+    return _short_answer_token(text) in {"1", "confirmer", "confirm", "oui", "ok", "yes"}
 
 
 def _is_correction(text: str) -> bool:
-    return text.strip().lower() in {"2", "modifier", "modifie", "modify"}
+    return _short_answer_token(text) in {"2", "modifier", "modifie", "modify"}
 
 
 def _is_cancellation(text: str) -> bool:
-    return text.strip().lower() in {"3", "annuler", "cancel", "non", "no"}
+    return _short_answer_token(text) in {"3", "annuler", "cancel", "non", "no"}
 
 
 CANCELLATION_PENDING_KIND = "transaction_cancellation"

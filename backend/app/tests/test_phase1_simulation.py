@@ -18,9 +18,12 @@ from app.services.message_processor import (
     MENU_INTRO,
     MENU_MESSAGE,
     MENU_QUERIES_MESSAGE,
+    NO_MESSAGE,
     THANKS_MESSAGE,
     UNSUPPORTED_AUDIO_MESSAGE,
     WELCOME_MESSAGE,
+    WELL_MESSAGE,
+    YES_MESSAGE,
     welcome_message_for,
 )
 
@@ -131,6 +134,63 @@ def test_greeting_and_thanks_are_answered(client):
 
     thanks = _send(client, number, "merci beaucoup")
     assert thanks["outbound_messages"][0]["body_text"] == THANKS_MESSAGE
+
+
+def test_short_answers_are_natural_and_write_nothing(client):
+    """« Oui », « ça va bien », « non » seuls : réponse naturelle, aucune écriture."""
+    number = "+22890000034"
+    _send(client, number, "Bonjour")
+
+    social = _send(client, number, "Comment vas-tu ?")
+    assert "Ça va bien" in social["outbound_messages"][0]["body_text"]
+
+    yes = _send(client, number, "Oui")
+    assert yes["state"] == "idle"
+    assert yes["outbound_messages"][0]["body_text"] == YES_MESSAGE
+    assert "pas bien compris" not in yes["outbound_messages"][0]["body_text"].lower()
+
+    well = _send(client, number, "ça va bien")
+    assert well["outbound_messages"][0]["body_text"] == WELL_MESSAGE
+
+    agreed = _send(client, number, "d'accord")
+    assert agreed["outbound_messages"][0]["body_text"] == YES_MESSAGE
+
+    no = _send(client, number, "Non")
+    assert no["state"] == "idle"
+    assert no["outbound_messages"][0]["body_text"] == NO_MESSAGE
+
+    # Aucun de ces échanges conversationnels ne crée d'opération.
+    assert client.get("/api/transactions").json() == []
+
+
+def test_menu_and_help_typos_open_their_screens(client):
+    """Faute de frappe sur la commande entière (« meu ») = la commande elle-même."""
+    number = "+22890000035"
+    _send(client, number, "Bonjour")
+
+    for typo in ("meu", "mneu", "men", "menus", "menu ", "Menu"):
+        data = _send(client, number, typo)
+        assert data["state"] == "idle"
+        assert data["outbound_messages"][0]["body_text"] == MENU_MESSAGE, typo
+
+    for typo in ("aid", "aides", "aidee"):
+        data = _send(client, number, typo)
+        assert data["outbound_messages"][0]["body_text"] == HELP_MESSAGE, typo
+
+    assert client.get("/api/transactions").json() == []
+
+
+def test_yes_with_punctuation_still_confirms_pending_preview(client):
+    """« Oui ! » face à un aperçu = confirmation explicite, comme « oui »."""
+    number = "+22890000036"
+    _send(client, number, "Bonjour")
+    preview = _send(client, number, "J'ai vendu 5000 cash")
+    assert preview["state"] == "awaiting_transaction_confirmation"
+
+    confirmed = _send(client, number, "Oui !")
+    assert confirmed["state"] == "idle"
+    assert "C'est enregistré" in confirmed["outbound_messages"][0]["body_text"]
+    assert len(client.get("/api/transactions").json()) == 1
 
 
 def test_menu_lists_numbered_actions(client):
