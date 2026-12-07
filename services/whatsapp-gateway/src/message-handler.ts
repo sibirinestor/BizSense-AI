@@ -9,7 +9,7 @@ import {
   allowedPrivateTextMessage,
   resolvePrivateSender,
 } from './security.js';
-import { sendBaileysReply } from './interactive.js';
+import { sendBaileysReply, sendButtonTestVariants } from './interactive.js';
 import { resolvePollVote } from './poll-votes.js';
 
 const MAX_AUDIO_BYTES = 10 * 1024 * 1024;
@@ -84,6 +84,11 @@ export async function handleIncoming(socket: WASocket, config: GatewayConfig, me
   const inbound = allowedPrivateTextMessage(message, config.allowedNumbers, config.allowAllNumbers);
   if (inbound) {
     try {
+      // Diagnostic boutons sur téléphone réel (commande explicite du commerçant).
+      if (inbound.text.trim().toLowerCase() === 'testboutons') {
+        await sendButtonTestVariants(socket, inbound.replyJid);
+        return;
+      }
       const turn = await sendTurn(config, {
         from_number: inbound.sender,
         external_message_id: inbound.id,
