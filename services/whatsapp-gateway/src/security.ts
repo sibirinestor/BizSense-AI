@@ -33,6 +33,11 @@ type InboundMessage = {
       pollCreationMessageKey?: { id?: string | null; fromMe?: boolean | null } | null;
       vote?: { encPayload?: Uint8Array | null; encIv?: Uint8Array | null } | null;
     } | null;
+    encEventResponseMessage?: {
+      eventCreationMessageKey?: { id?: string | null; fromMe?: boolean | null } | null;
+      encPayload?: Uint8Array | null;
+      encIv?: Uint8Array | null;
+    } | null;
     audioMessage?: {
       mimetype?: string | null;
       seconds?: number | null;
@@ -157,6 +162,41 @@ export function allowedPrivatePollVoteMessage(
     pollId: creationKey.id,
     vote: { encPayload: vote.encPayload, encIv: vote.encIv },
     voterJidCandidates: uniqueJidCandidates([
+      key.remoteJidAlt,
+      key.remoteJid,
+      key.participantAlt,
+      key.participant,
+    ]),
+  };
+}
+
+export type InboundPrivateEventResponse = PrivateSenderContext & {
+  eventId: string;
+  enc: { encPayload: Uint8Array; encIv: Uint8Array };
+  responderJidCandidates: string[];
+};
+
+/**
+ * Réponse à un événement créé par le bot (boutons de confirmation).
+ * Seuls nos propres événements (`eventCreationMessageKey.fromMe`) sont lus.
+ */
+export function allowedPrivateEventResponseMessage(
+  message: InboundMessage,
+  allowedNumbers: Set<string>,
+  allowAll: boolean = false,
+): InboundPrivateEventResponse | null {
+  const enc = message.message?.encEventResponseMessage;
+  const creationKey = enc?.eventCreationMessageKey;
+  if (!creationKey?.id || creationKey.fromMe === false) return null;
+  if (!enc?.encPayload || !enc?.encIv) return null;
+  const senderCtx = resolvePrivateSender(message, allowedNumbers, allowAll);
+  if (!senderCtx) return null;
+  const key = message.key ?? {};
+  return {
+    ...senderCtx,
+    eventId: creationKey.id,
+    enc: { encPayload: enc.encPayload, encIv: enc.encIv },
+    responderJidCandidates: uniqueJidCandidates([
       key.remoteJidAlt,
       key.remoteJid,
       key.participantAlt,

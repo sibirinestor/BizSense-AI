@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { allowedPrivateAudioMessage, allowedPrivatePollVoteMessage, allowedPrivateTextMessage } from '../src/security.js';
+import { allowedPrivateAudioMessage, allowedPrivateEventResponseMessage, allowedPrivatePollVoteMessage, allowedPrivateTextMessage } from '../src/security.js';
 
 const allowlist = new Set(['22890000001']);
 const event = (remoteJid: string, fromMe = false) => ({
@@ -126,4 +126,30 @@ test('accepts votes on our own polls only, with voter identity candidates', () =
     key: { remoteJid: '22890000001@s.whatsapp.net', fromMe: false, id: 'BAE5-vote-0002' },
     message: { pollUpdateMessage: { pollCreationMessageKey: { id: 'POLL-1', fromMe: true }, vote: {} } },
   }, allowlist), null);
+});
+
+test('accepts event responses to our own events only', () => {
+  const response = (fromMeCreation: boolean) => ({
+    key: {
+      remoteJid: '123456789012345@lid',
+      remoteJidAlt: '22890000001@s.whatsapp.net',
+      fromMe: false,
+      id: 'BAE5-event-0001',
+    },
+    message: {
+      encEventResponseMessage: {
+        eventCreationMessageKey: { id: 'EVT-1', fromMe: fromMeCreation },
+        encPayload: new Uint8Array([1, 2, 3]),
+        encIv: new Uint8Array([4, 5]),
+      },
+    },
+  });
+  const accepted = allowedPrivateEventResponseMessage(response(true), allowlist);
+  assert.equal(accepted?.sender, '22890000001');
+  assert.equal(accepted?.eventId, 'EVT-1');
+  assert.deepEqual(accepted?.responderJidCandidates, [
+    '22890000001@s.whatsapp.net',
+    '123456789012345@lid',
+  ]);
+  assert.equal(allowedPrivateEventResponseMessage(response(false), allowlist), null);
 });

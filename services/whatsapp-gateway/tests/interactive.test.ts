@@ -3,6 +3,7 @@ import test from 'node:test';
 import type { WASocket } from '@whiskeysockets/baileys';
 import { sendBaileysReply, sendButtonTestVariants } from '../src/interactive.js';
 import { hasPoll } from '../src/poll-votes.js';
+import { hasEventChoice } from '../src/event-choices.js';
 
 type SendCall = [string, Record<string, unknown>];
 
@@ -21,6 +22,14 @@ function makeSocket({ failPoll = false } = {}) {
           message: { messageContextInfo: { messageSecret: poll.messageSecret } },
         };
       }
+      const event = (content as { event?: { messageSecret?: Uint8Array } }).event;
+      if (event) {
+        if (failPoll) throw new Error('no');
+        return {
+          key: { id: 'EVT-1', remoteJid: jid, fromMe: true },
+          message: { messageContextInfo: { messageSecret: event.messageSecret } },
+        };
+      }
       return { key: { id: 'TXT-1', remoteJid: jid, fromMe: true } };
     },
     relayMessage: async () => { throw new Error('relay must not be used for polls'); },
@@ -28,7 +37,7 @@ function makeSocket({ failPoll = false } = {}) {
   return { socket, calls };
 }
 
-test('sends complete text first, then a poll voters can tap', async () => {
+test('sends complete text first, then event buttons for choices and a poll for lists', async () => {
   const { socket, calls } = makeSocket();
 
   await sendBaileysReply(socket, '22890000001@s.whatsapp.net', {
@@ -44,11 +53,10 @@ test('sends complete text first, then a poll voters can tap', async () => {
   });
   assert.equal(calls.length, 2);
   assert.deepEqual(calls[0][1], { text: 'Aperçu complet 1. Confirmer 2. Modifier 3. Annuler' });
-  const poll = (calls[1][1] as { poll: { name: string; values: string[]; selectableCount: number } }).poll;
-  assert.equal(poll.name, 'Aperçu de la vente');
-  assert.deepEqual(poll.values, ['Confirmer', 'Annuler']);
-  assert.equal(poll.selectableCount, 1);
-  assert.equal(hasPoll('POLL-1'), true);
+  const event = (calls[1][1] as { event: { name: string; description: string } }).event;
+  assert.equal(event.name, 'Aperçu de la vente');
+  assert.match(event.description, /premier = Confirmer, dernier = Annuler/);
+  assert.equal(hasEventChoice('EVT-1'), true);
 
   await sendBaileysReply(socket, '22890000001@s.whatsapp.net', {
     kind: 'interactive',
@@ -69,6 +77,7 @@ test('sends complete text first, then a poll voters can tap', async () => {
   const listPoll = (calls[3][1] as { poll: { name: string; values: string[] } }).poll;
   assert.equal(listPoll.name, 'Que veux-tu faire ?');
   assert.deepEqual(listPoll.values, ['Vente', 'Dépense']);
+  assert.equal(hasPoll('POLL-1'), true);
 
   await sendBaileysReply(socket, '22890000001@s.whatsapp.net', { kind: 'text', body: 'Simple' });
   assert.equal(calls.length, 5);
@@ -97,7 +106,7 @@ test('button test variants send the four labelled shapes in order', async () => 
   assert.ok(sent[0][1].event, 'D: événement');
 });
 
-test('when the poll send fails, the complete text was already sent', async () => {
+test('when the interactive send fails, the complete text was already sent', async () => {
   const { socket, calls } = makeSocket({ failPoll: true });
   await sendBaileysReply(socket, '22890000001@s.whatsapp.net', {
     kind: 'interactive',
