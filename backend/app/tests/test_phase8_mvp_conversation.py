@@ -487,3 +487,22 @@ def test_bank_account_question_never_invents_balance(client, db_session):
     assert response.status_code == 200, response.text
     body = response.json()["outbound_messages"][0]["body_text"]
     assert "pas de compte bancaire" in body
+
+
+def test_filter_period_buttons_answer_day_and_yesterday(client, db_session):
+    """Identifiants des menus interactifs : période → bilan chiffré backend."""
+    from datetime import timedelta
+    from zoneinfo import ZoneInfo
+
+    number = "+22874000035"
+    _sim(client, number, "Bonjour")
+    response = _sim(client, number, "filter:period:today")
+    assert response.status_code == 200, response.text
+    body = response.json()["outbound_messages"][0]["body_text"]
+    assert "Bilan de la journée" in body
+
+    yesterday = datetime.now(ZoneInfo("Africa/Lome")).date() - timedelta(days=1)
+    response = _sim(client, number, "Quel était mon bilan hier ?")
+    assert response.status_code == 200, response.text
+    body = response.json()["outbound_messages"][0]["body_text"]
+    assert yesterday.isoformat() in body
