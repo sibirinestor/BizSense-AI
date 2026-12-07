@@ -206,6 +206,75 @@ def test_yes_with_punctuation_still_confirms_pending_preview(client):
     assert len(client.get("/api/transactions").json()) == 1
 
 
+def test_language_and_reminders_submenus_and_buttons(client):
+    """Sous-menus Langue (9) et Rappels (10) : listes, boutons, aucun écrire financier."""
+    number = "+22890000038"
+    _send(client, number, "Bonjour")
+
+    # Mot seul et numéro de menu ouvrent les mêmes sous-menus.
+    by_word = _send(client, number, "langue")
+    lang_body = by_word["outbound_messages"][0]["body_text"]
+    assert "Quelle langue" in lang_body
+    assert "Français" in lang_body and "English" in lang_body
+    assert "Mina" in lang_body and "Éwé" in lang_body
+
+    by_number = _send(client, number, "9")
+    assert by_number["outbound_messages"][0]["body_text"] == lang_body
+
+    reminders = _send(client, number, "rappels")
+    reminders_body = reminders["outbound_messages"][0]["body_text"]
+    assert "Rappels et notifications" in reminders_body
+    assert "notifications on" in reminders_body
+
+    by_ten = _send(client, number, "10")
+    assert by_ten["outbound_messages"][0]["body_text"] == reminders_body
+
+    # Boutons de langue : même persistance que la commande textuelle.
+    english = _send(client, number, "lang:en")
+    assert "English preference saved" in english["outbound_messages"][0]["body_text"]
+    french = _send(client, number, "lang:fr")
+    assert "français" in french["outbound_messages"][0]["body_text"]
+
+    # Boutons de rappels : consentement explicite, puis état, puis désactivation.
+    on = _send(client, number, "remind:on")
+    assert "Rappels activés" in on["outbound_messages"][0]["body_text"]
+    status = _send(client, number, "remind:status")
+    assert "ACTIVÉS" in status["outbound_messages"][0]["body_text"]
+    receivables = _send(client, number, "remind:receivables")
+    assert "Créances" in receivables["outbound_messages"][0]["body_text"]
+    off = _send(client, number, "remind:off")
+    assert "Rappels désactivés" in off["outbound_messages"][0]["body_text"]
+    status_off = _send(client, number, "remind:status")
+    assert "DÉSACTIVÉS" in status_off["outbound_messages"][0]["body_text"]
+
+    # Retour au menu principal depuis un sous-menu.
+    back = _send(client, number, "menu:back")
+    assert back["outbound_messages"][0]["body_text"] == MENU_MESSAGE
+
+    # Aucun de ces échanges n'écrit d'opération financière.
+    assert client.get("/api/transactions").json() == []
+
+
+def test_submenu_buttons_do_not_touch_pending_preview(client):
+    """Un ancien bouton Langue/Rappels ne doit jamais agir sur l'aperçu courant."""
+    number = "+22890000039"
+    _send(client, number, "Bonjour")
+    preview = _send(client, number, "J'ai vendu 5000 cash")
+    assert preview["state"] == "awaiting_transaction_confirmation"
+
+    stale = _send(client, number, "lang:fr")
+    assert "menu n'est plus actif" in stale["outbound_messages"][0]["body_text"]
+    assert client.get("/api/transactions").json() == []
+
+    stale_reminder = _send(client, number, "remind:on")
+    assert "menu n'est plus actif" in stale_reminder["outbound_messages"][0]["body_text"]
+    assert client.get("/api/transactions").json() == []
+
+    confirmed = _send(client, number, "1")
+    assert confirmed["state"] == "idle"
+    assert len(client.get("/api/transactions").json()) == 1
+
+
 def test_menu_lists_numbered_actions(client):
     number = "+22890000014"
     _send(client, number, "Bonjour")
@@ -310,7 +379,8 @@ def test_menu_is_sent_as_interactive_list_on_interactive_channel(client):
     payload = provider.sent_messages[-1]["metadata"]["interactive"]
     rows = payload["sections"][0]["rows"]
     assert [row["id"] for row in rows] == [
-        "menu:1", "menu:2", "menu:3", "menu:4", "menu:5", "menu:6", "menu:7", "menu:8"
+        "menu:1", "menu:2", "menu:3", "menu:4", "menu:5",
+        "menu:6", "menu:7", "menu:8", "menu:9", "menu:10",
     ]
     assert payload["list_button"] == "Voir les options"
 
