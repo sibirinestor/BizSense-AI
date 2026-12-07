@@ -102,6 +102,73 @@ export async function sendButtonTestVariants(socket: WASocket, jid: string): Pro
         },
       });
     },
+    // E — bouton lien natif (cta_url), forme la plus répandue des bots Baileys.
+    () =>
+      relayRaw(socket, jid, {
+        interactiveMessage: proto.Message.InteractiveMessage.create({
+          header: proto.Message.InteractiveMessage.Header.create({
+            title: 'BizSense AI',
+            hasMediaAttachment: false,
+          }),
+          body: proto.Message.InteractiveMessage.Body.create({
+            text: 'Test E — bouton lien. Tape pour ouvrir le site.',
+          }),
+          footer: proto.Message.InteractiveMessage.Footer.create({ text: 'Test E' }),
+          nativeFlowMessage: proto.Message.InteractiveMessage.NativeFlowMessage.create({
+            buttons: [
+              proto.Message.InteractiveMessage.NativeFlowMessage.NativeFlowButton.create({
+                name: 'cta_url',
+                buttonParamsJson: JSON.stringify({
+                  display_text: 'Ouvrir le site BizSense',
+                  url: 'https://bizsense-ai.pages.dev',
+                }),
+              }),
+            ],
+          }),
+        }),
+      }),
+    // F — interactif enveloppé dans un modèle (façon WhatsApp Business Web).
+    () =>
+      relayRaw(socket, jid, {
+        templateMessage: proto.Message.TemplateMessage.create({
+          interactiveMessageTemplate: proto.Message.InteractiveMessage.create({
+            header: proto.Message.InteractiveMessage.Header.create({
+              title: 'BizSense AI',
+              hasMediaAttachment: false,
+            }),
+            body: proto.Message.InteractiveMessage.Body.create({
+              text: 'Test F — modèle interactif. Tape « Français ».',
+            }),
+            footer: proto.Message.InteractiveMessage.Footer.create({ text: 'Test F' }),
+            nativeFlowMessage: proto.Message.InteractiveMessage.NativeFlowMessage.create({
+              buttons: [
+                proto.Message.InteractiveMessage.NativeFlowMessage.NativeFlowButton.create({
+                  name: 'quick_reply',
+                  buttonParamsJson: JSON.stringify({ display_text: 'Français', id: 'lang:fr' }),
+                }),
+              ],
+            }),
+          }),
+        }),
+      }),
+    // G — boutons natifs SANS en-tête (forme minimale).
+    () =>
+      relayRaw(socket, jid, {
+        interactiveMessage: proto.Message.InteractiveMessage.create({
+          body: proto.Message.InteractiveMessage.Body.create({
+            text: 'Test G — boutons sans en-tête. Tape « English ».',
+          }),
+          footer: proto.Message.InteractiveMessage.Footer.create({ text: 'Test G' }),
+          nativeFlowMessage: proto.Message.InteractiveMessage.NativeFlowMessage.create({
+            buttons: [
+              proto.Message.InteractiveMessage.NativeFlowMessage.NativeFlowButton.create({
+                name: 'quick_reply',
+                buttonParamsJson: JSON.stringify({ display_text: 'English', id: 'lang:en' }),
+              }),
+            ],
+          }),
+        }),
+      }),
   ];
 
   for (const attempt of attempts) {
