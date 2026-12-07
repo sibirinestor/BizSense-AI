@@ -647,3 +647,54 @@ def test_access_exchange_rate_limit_blocks_after_ten_attempts(raw_client):
     assert all(response.status_code == 400 for response in responses)
     blocked = raw_client.post("/api/onboarding/access/exchange", json={"token": "z" * 43})
     assert blocked.status_code == 429
+
+
+DISCOVERY_GREETING = (
+    "Bonjour BizSense AI, je souhaite découvrir votre assistant "
+    "de gestion commerciale et financière."
+)
+
+
+def test_long_discovery_greeting_starts_onboarding(db_session):
+    """Salutation longue de découverte : intro + question du nom, jamais un
+    repli « je n'ai pas bien compris » ni une consommation comme nom."""
+    wa = "+22897500101"
+    result = _send(db_session, wa, DISCOVERY_GREETING)
+    bodies = " ".join(_bodies(result))
+    assert "Quel est le nom de" in bodies
+    assert "Je n'ai pas bien compris" not in bodies
+
+    # Deuxième salutation identique : la question est reposée, rien n'est consommé.
+    result = _send(db_session, wa, DISCOVERY_GREETING)
+    bodies = " ".join(_bodies(result))
+    assert "Quel est le nom de" in bodies
+    session = (
+        db_session.execute(
+            select(WhatsAppOnboardingSession).where(WhatsAppOnboardingSession.wa_id == wa)
+        )
+        .scalars()
+        .one()
+    )
+    assert session.state == OnboardingState.AWAITING_BUSINESS_NAME
+    assert session.business_name is None
+
+    # Le vrai nom avance ensuite normalement.
+    _send(db_session, wa, "Boutique Découverte")
+    db_session.expire_all()
+    session = db_session.get(WhatsAppOnboardingSession, session.id)
+    assert session.business_name == "Boutique Découverte"
+    assert session.state == OnboardingState.AWAITING_SECTOR
+
+
+def test_discovery_message_for_registered_account(db_session):
+    """Compte connu : la même salutation reçoit une présentation claire du
+    bot, pas le repli générique."""
+    wa = "+22897500102"
+    _await_confirming_session(db_session, wa)
+    _send(db_session, wa, "CONFIRMER")
+
+    result = _send(db_session, wa, DISCOVERY_GREETING)
+    bodies = " ".join(_bodies(result))
+    assert "Bienvenue sur BizSense AI" in bodies
+    assert "gestion commerciale et financière" in bodies
+    assert "Je n'ai pas bien compris" not in bodies

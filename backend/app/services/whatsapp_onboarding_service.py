@@ -195,6 +195,32 @@ def _intent(text: str | None) -> str | None:
         return "conditions"
     if key in _HELP_INTENTS:
         return "help"
+    # Salutation longue / découverte (« Bonjour BizSense AI, je souhaite
+    # découvrir votre assistant… ») : ne jamais la consommer comme un nom de
+    # commerce ou un secteur — reposer la question courante.
+    folded_spaced = re.sub(
+        r"[^a-z0-9]+",
+        " ",
+        "".join(
+            ch
+            for ch in unicodedata.normalize("NFKD", text or "")
+            if not unicodedata.combining(ch)
+        ).lower(),
+    )
+    if any(
+        marker in folded_spaced
+        for marker in (
+            "bonjour",
+            "salut",
+            "bonsoir",
+            "hello",
+            "decouvrir",
+            "comment ca marche",
+            "a quoi sert",
+            "presentez",
+        )
+    ):
+        return "help"
     return None
 
 
