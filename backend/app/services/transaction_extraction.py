@@ -730,7 +730,24 @@ def _split_operations(text: str) -> list[str]:
             continue
         current = ""
         for segment in segments:
-            if current and _extract_amounts(segment) and _extract_amounts(current):
+            seg_norm = _normalize_for_match(segment)
+            # Nouveau fragment seulement si le segment est une autre opération
+            # (poste de dépense, stock, transfert, remboursement, nouvelle
+            # vente) — jamais une simple précision de la même opération
+            # (« le client me doit encore 10 000 » reste avec la vente).
+            starts_other_op = _contains_any(
+                seg_norm,
+                ["transport", "taxi", "carburant", "essence", "loyer",
+                 "electricite", "courant", "internet", "forfait", "telephone",
+                 "fournisseur", "stock", "marchandise", "transfert", "retrait",
+                 "rembours", "achete", "vendu", "vdu", "vente"],
+            )
+            if (
+                current
+                and starts_other_op
+                and _extract_amounts(segment)
+                and _extract_amounts(current)
+            ):
                 expanded.append(current)
                 current = segment
             else:
