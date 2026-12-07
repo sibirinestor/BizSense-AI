@@ -5,7 +5,18 @@ import json
 import re
 from typing import Any
 
-from fastapi import APIRouter, Depends, File, Form, Header, HTTPException, Request, UploadFile, status
+from fastapi import (
+    APIRouter,
+    Body,
+    Depends,
+    File,
+    Form,
+    Header,
+    HTTPException,
+    Request,
+    UploadFile,
+    status,
+)
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
 from sqlalchemy.orm import Session
 
@@ -410,4 +421,60 @@ async def receive_audio_turn(
     return {
         "messages": provider.messages,
         "duplicate": bool(getattr(result, "duplicate", False)),
+    }
+
+
+class ProactiveSweepRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    force: bool = False
+
+
+@router.post("/proactive-sweep")
+async def receive_proactive_sweep(
+    request: Request,
+    db: Session = Depends(get_db),
+    internal_token: str | None = Header(default=None, alias="X-BizSense-Internal-Token"),
+    payload: ProactiveSweepRequest = Body(default_factory=ProactiveSweepRequest),
+) -> dict[str, Any]:
+    """Balayage proactif déclenché par le cron externe (Cloudflare).
+
+    Génère les relances programmées (bilans) et les alertes consenties
+    (stock faible, créances…) puis livre les notifications en attente via le
+    bot connecté. Authentifié par le jeton interne dédié, comme les tours.
+    ``force`` ignore l'heure de relance configurée (tests / rattrapage).
+    """
+    settings = _authorize_internal_request(request, internal_token)
+
+    from app.models.intelligence import BusinessNotificationPreference
+    from app.services.notification_worker import run_worker_batch
+    from app.services.whatsapp_proactive_engine import (
+        generate_scheduled_recaps,
+        notify_whatsapp_proactive,
+    )
+
+    recaps_created = 0
+    if payload.force:
+        cfg = settings.model_copy(update={"whatsapp_recap_hour": 0})
+        recaps_created += len(generate_scheduled_recaps(db, force=True, settings=cfg))
+
+    alerts_created = 0
+    limit = max(1, int(getattr(settings, "whatsapp_recap_max_businesses", 200) or 200))
+    prefs_rows = (
+        db.query(BusinessNotificationPreference)
+        .filter(BusinessNotificationPreference.whatsapp_consent.is_(True))
+        .limit(limit)
+        .all()
+    )
+    for prefs in prefs_rows:
+        alerts_created += len(notify_whatsapp_proactive(db, business_id=prefs.business_id))
+    db.commit()
+
+    result = run_worker_batch(db)
+    recaps_created += int(result.get("recaps_created", 0) or 0)
+    return {
+        "ok": True,
+        "recaps_created": recaps_created,
+        "alerts_created": alerts_created,
+        "processed": result.get("processed", 0),
+        "status_counts": result.get("status_counts", {}),
     }

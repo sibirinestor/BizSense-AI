@@ -23,6 +23,10 @@ from app.ai.sale_extraction import (
     SaleExtractionProvider,
     SaleExtractionUnavailable,
     apply_payment_semantics,
+    apply_unit_price_semantics,
+    compute_ambiguity,
+    compute_missing_fields,
+    explicit_dates_from_text,
     looks_like_sale_description,
 )
 from app.core.channels import VOICE_CHANNEL
@@ -88,6 +92,8 @@ from app.services.business_advisor import answer_business_intelligence
 from app.services.conversation_orchestrator import run_conversation_planner
 from app.services.transaction_extraction import (
     AMOUNT_TOKEN_RE,
+    _extract_amounts,
+    _split_operations,
     get_transaction_extractor,
     has_negative_amount,
     looks_like_new_transaction,
@@ -196,8 +202,8 @@ SALE_PENDING_EXPIRED_MESSAGE = (
     "Renvoie la vente pour recommencer."
 )
 SALE_AI_UNAVAILABLE_MESSAGE = (
-    "Le service de compréhension des ventes est momentanément indisponible. "
-    "Rien n'a été enregistré. Réessaie dans un instant ou envoie la vente par écrit."
+    "Je n'ai pas pu traiter ton message pour le moment. "
+    "Réessaie dans un instant — rien n'a été enregistré."
 )
 SALE_AI_INVALID_MESSAGE = (
     "Je n'ai pas réussi à comprendre cette vente. Rien n'a été enregistré. "
@@ -214,6 +220,19 @@ FALLBACK_MESSAGE = (
     "• « J'ai payé 1 500 pour le transport »\n\n"
     "Dis-moi ce que tu veux enregistrer ou savoir. Rien n'est enregistré avant confirmation.\n"
     "Écris « menu » pour les options ou « aide » pour plus d'exemples."
+)
+
+DISCOVERY_MESSAGE = (
+    "Bonjour 👋 Bienvenue sur BizSense AI, ton assistant de gestion commerciale et financière.\n\n"
+    "Je peux t'aider ici même, sur WhatsApp :\n"
+    "• enregistrer tes ventes, dépenses et crédits clients — toujours avec confirmation avant d'écrire\n"
+    "• suivre tes soldes caisse et Mobile Money, tes stocks et tes créances\n"
+    "• te donner ton bilan du jour ou de la semaine\n\n"
+    "Écris simplement, par exemple :\n"
+    "• « J'ai vendu 14 sacs de riz à 4 800 »\n"
+    "• « Kossi me doit 10 000 »\n"
+    "• « Quel est mon bilan du jour ? »\n\n"
+    "Dis-moi ce que tu veux enregistrer ou savoir."
 )
 
 MENU_MESSAGE = (
@@ -446,6 +465,17 @@ _CANCEL_ALONE_RE = re.compile(r"^\s*(annuler|annule|cancel)[\s!.,?]*$", re.IGNOR
 
 _MENU_ONLY_RE = re.compile(r"^\s*(menu principal|menu|options?|retour|back)[\s!.,?]*$", re.IGNORECASE)
 _LINK_REQUEST_RE = re.compile(r"\blien\b.*\bsite\b|\bsite\b.*\blien\b", re.IGNORECASE)
+
+# Salutation + intention de découverte (« je souhaite découvrir votre
+# assistant… ») : réponse de présentation déterministe, jamais le repli
+# « je n'ai pas bien compris ». Gardé hors des messages chiffrés (opérations).
+_DISCOVERY_RE = re.compile(
+    r"(?:d[eé]couvrir|je souhaite (?:d[eé]couvrir|conna[iî]tre|essayer)|"
+    r"je voudrais (?:d[eé]couvrir|conna[iî]tre|essayer)|"
+    r"que (?:peux|pouvez|peut)[- ](?:tu|vous) faire|comment (?:ça|ca) marche|"
+    r"[aà] quoi sert|pr[eé]sentez[- ]moi|c'est quoi bizsense)",
+    re.IGNORECASE,
+)
 
 _MENU_CHOICE_RE = re.compile(r"^\s*(?:menu:)?([1-8])[\s!.,?]*$", re.IGNORECASE)
 
@@ -1385,6 +1415,114 @@ async def _handle_clarification(
     return await _handle_extraction_result(db, provider, conversation, wa_id, extraction, inbound)
 
 
+_REPEAT_RE = re.compile(
+    r"\b(?:la\s+m[eê]me\s+chose|m[eê]me\s+chose|pareil|encore\s+une\s+fois|"
+    r"m[eê]me\s+op[eé]ration|r[eé]p[eè]te(?:[- ]?la)?)\b",
+    re.IGNORECASE,
+)
+
+
+async def _handle_repeat_last_operation(
+    db: Session,
+    provider: MessagingProvider,
+    conversation: Conversation,
+    wa_id: str,
+    text: str,
+):
+    """« La même chose » : duplique la dernière opération confirmée en aperçu.
+
+    La source est la dernière transaction confirmée du commerce (backend,
+    jamais inventée) ; un montant présent dans le message remplace celui
+    d'origine. Retourne None sans historique exploitable."""
+    from sqlalchemy import select
+
+    from app.models.enums import TransactionStatus, TransactionType
+    from app.models.finance import Customer, Transaction
+    from app.models.merchant import FinancialAccount
+    from app.schemas.transaction import (
+        PendingConfirmationPayload,
+        TransactionOperationDraft,
+    )
+
+    business_id = conversation.business_id
+    last = db.execute(
+        select(Transaction)
+        .where(
+            Transaction.business_id == business_id,
+            Transaction.status == TransactionStatus.CONFIRMED,
+            Transaction.reversal_of_id.is_(None),
+            Transaction.type.notin_(
+                [
+                    TransactionType.CASH_BALANCE_DECLARATION,
+                    TransactionType.MOBILE_MONEY_BALANCE_DECLARATION,
+                ]
+            ),
+        )
+        .order_by(Transaction.occurred_at.desc(), Transaction.created_at.desc())
+        .limit(1)
+    ).scalars().first()
+    if last is None:
+        return None
+
+    amount = int(last.amount)
+    amounts = _extract_amounts(text)
+    if len(amounts) == 1:
+        amount = amounts[0].amount
+
+    customer_name = None
+    if last.customer_id:
+        customer = db.get(Customer, last.customer_id)
+        customer_name = customer.name if customer is not None else None
+
+    source_account = destination_account = None
+    payment_method = last.payment_method
+    if last.type == TransactionType.INTERNAL_TRANSFER:
+        payment_method = PaymentMethod.UNKNOWN
+        src = db.get(FinancialAccount, last.account_id) if last.account_id else None
+        dst = (
+            db.get(FinancialAccount, last.counter_account_id)
+            if last.counter_account_id
+            else None
+        )
+        source_account = src.account_type if src is not None else None
+        destination_account = dst.account_type if dst is not None else None
+
+    draft = TransactionOperationDraft(
+        operation_index=1,
+        transaction_type=last.type,
+        amount=amount,
+        currency=last.currency or "XOF",
+        category=last.category,
+        payment_method=payment_method,
+        description=(
+            f"Répétition : {last.description}"
+            if last.description
+            else "Répétition de la dernière opération"
+        ),
+        occurred_at=datetime.now(timezone.utc),
+        customer_name=customer_name,
+        source_account=source_account,
+        destination_account=destination_account,
+    )
+    payload = PendingConfirmationPayload(
+        source_message_id=None,
+        source_text=text,
+        operations=[draft],
+        created_from="extraction",
+    )
+    pending = create_pending_confirmation(
+        db,
+        business_id=business_id,
+        conversation_id=conversation.id,
+        payload=payload,
+    )
+    db.commit()
+    msg = await _reply(
+        db, provider, conversation, wa_id, pending.confirmation_prompt or ""
+    )
+    return [msg], ConversationState.AWAITING_TRANSACTION_CONFIRMATION
+
+
 async def _handle_new_sale_attempt(
     db: Session,
     provider: MessagingProvider,
@@ -1401,6 +1539,30 @@ async def _handle_new_sale_attempt(
 
     if sale_extraction_provider is None or not looks_like_sale_description(text):
         return None
+    # Plusieurs opérations dans un même message (« vendu 2 sacs à 1500 chacun,
+    # transport 500 cash ») : le chemin générique les prévisualise toutes
+    # ensemble plutôt que d'en perdre une silencieusement. Une simple précision
+    # de paiement (« payé 36 000 en cash ») reste dans le brouillon de vente.
+    _parts = _split_operations(text)
+    if len(_parts) > 1:
+        _other_op_starters = (
+            "transport", "taxi", "carburant", "essence", "gasoil", "loyer",
+            "électricité", "electricite", "courant", "internet", "forfait",
+            "téléphone", "telephone", "fournisseur", "stock", "marchandise",
+            "transfert", "retrait", "rembours", "acheté", "achat",
+        )
+
+        def _starts_other_op(part: str) -> bool:
+            head = " ".join(part.lower().split()[:3])
+            return any(word in head for word in _other_op_starters)
+
+        if any(
+            _extract_amounts(part)
+            and not looks_like_sale_description(part)
+            and _starts_other_op(part)
+            for part in _parts
+        ):
+            return None
     if has_negative_amount(text):
         msg = await _reply(db, provider, conversation, wa_id, INVALID_AMOUNT_MESSAGE)
         return [msg], ConversationState.IDLE
@@ -1416,7 +1578,9 @@ async def _handle_new_sale_attempt(
             correlation_id=correlation_id,
             source_message_id=inbound.id,
         ):
-            extraction = await sale_extraction_provider.extract_sale(text)
+            extraction = await sale_extraction_provider.extract_sale(
+                text, now=datetime.now(timezone.utc)
+            )
     except SaleExtractionUnavailable:
         logger.warning("Sale extraction provider unavailable")
         msg = await _reply(db, provider, conversation, wa_id, SALE_AI_UNAVAILABLE_MESSAGE)
@@ -1435,7 +1599,21 @@ async def _handle_new_sale_attempt(
 
     # La lecture du règlement est décidée côté backend, pas par le modèle :
     # « vendu un sac à 30 000 en cash » est une vente soldée, pas un crédit.
+    # Idem pour le prix unitaire explicite (« l'unité est à 4000 »).
+    extraction = apply_unit_price_semantics(text, extraction)
     extraction = apply_payment_semantics(text, extraction)
+    # Dates explicites seulement, décidées côté backend (jamais inventées) ;
+    # un marqueur explicite dans le texte prime sur la date du modèle.
+    # Champs manquants/ambiguïtés recalculés ici, pas lus du modèle.
+    _tx_date, _due_date = explicit_dates_from_text(
+        text, datetime.now(timezone.utc).date()
+    )
+    if _tx_date is not None:
+        extraction.transaction_date = _tx_date
+    if _due_date is not None:
+        extraction.due_date = _due_date
+    extraction.missing_fields = compute_missing_fields(extraction)
+    extraction.ambiguity = compute_ambiguity(extraction)
 
     result = start_sale_draft(
         db,
@@ -2076,6 +2254,20 @@ async def _handle_turn(
             "Voici le lien de BizSense AI : https://bizsense-ai.pages.dev",
         )
         return [msg], ConversationState.IDLE
+
+    # Salutation avec intention de découverte : présentation courte et claire,
+    # jamais le repli générique. Les messages chiffrés restent des opérations.
+    if _DISCOVERY_RE.search(text or "") and not re.search(r"\d", text or ""):
+        msg = await _reply(db, provider, conversation, wa_id, DISCOVERY_MESSAGE)
+        return [msg], ConversationState.IDLE
+
+    # « La même chose » : nouvel aperçu depuis la dernière opération confirmée.
+    if _REPEAT_RE.search(text or ""):
+        repeat_outcome = await _handle_repeat_last_operation(
+            db, provider, conversation, wa_id, text or ""
+        )
+        if repeat_outcome is not None:
+            return repeat_outcome
 
     # Planificateur conversationnel central (Claude Haiku 5.5 via RodiumAI).
     # Désactivé par défaut. Les brouillons d'opération complets restent au flux

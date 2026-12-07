@@ -763,3 +763,27 @@ def test_production_accepts_groq_without_rodium_key():
             rodium_api_key="",
         )
     )
+
+
+def test_groq_request_includes_merchant_vocabulary_prompt(monkeypatch, gateway_sink):
+    monkeypatch.setattr(gateway, "get_settings", lambda: _settings())
+    monkeypatch.setattr(registry, "get_settings", lambda: _settings())
+
+    transport, calls = _transport(
+        lambda request: httpx.Response(200, json={"text": "Bonjour"})
+    )
+    provider = _provider(transport)
+    asyncio.run(
+        provider.transcribe(
+            audio_bytes=b"fake-mp3-bytes",
+            mime_type="audio/mpeg",
+            filename="note",
+            language="fr",
+        )
+    )
+    assert len(calls) == 1
+    body = calls[0].content
+    assert b'name="prompt"' in body
+    assert "FCFA".encode() in body
+    assert "momo".encode() in body
+    assert b'name="temperature"' in body

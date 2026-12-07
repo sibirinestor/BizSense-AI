@@ -227,8 +227,8 @@ def test_ai_intent_is_explicit_when_provider_is_disabled(client, db_session, aut
     response = _sim(client, number, "Analyse ma dernière clôture")
     assert response.status_code == 200
     body = response.json()["outbound_messages"][0]["body_text"].lower()
-    assert "analyse ia" in body
-    assert "pas configurée" in body
+    assert "je ne peux pas faire cette analyse" in body
+    assert "pas configurée" not in body
     assert len(client.get("/api/transactions").json()) == 1
 
 
@@ -343,3 +343,147 @@ def test_sale_extraction_prompt_covers_merchant_shorthand():
 
     assert "vdu" in _SYSTEM_PROMPT
     assert "5k" in _SYSTEM_PROMPT
+
+
+def test_merchant_shorthand_sale_phrase_parsed():
+    """« vdu 3 sacs de riz 1500 cash » : quantité + prix unitaire ambigu."""
+    from app.ai.sale_extraction import parse_product_phrase
+
+    line = parse_product_phrase("vdu 3 sacs de riz 1500 cash")
+    assert line is not None
+    assert float(line.quantity) == 3
+    assert line.unit_price == 1500
+    assert "riz" in line.product_text.lower()
+
+
+def test_attached_quantity_and_unit_price_phrase_parsed():
+    """« 4sacs de riz l'unité est à 4000 » : quantité accolée + prix unitaire."""
+    from app.ai.sale_extraction import parse_product_phrase
+
+    line = parse_product_phrase("J'ai vendu 4sacs de riz l'unité est à 4000F en espèces")
+    assert line is not None
+    assert float(line.quantity) == 4
+    assert line.unit_price == 4000
+    assert line.line_total is None
+    assert line.price_ambiguous is False
+    assert "riz" in line.product_text.lower()
+
+
+def test_create_product_with_initial_stock_and_patch_quantity(client):
+    """Stock initial à la création + correction de quantité via PATCH."""
+    response = client.post(
+        "/api/products",
+        json={
+            "name": "Riz stock initial",
+            "unit": "sac",
+            "track_stock": True,
+            "initial_quantity": 25,
+        },
+    )
+    assert response.status_code == 201, response.text
+    body = response.json()
+    assert body["track_stock"] is True
+    assert float(body["quantity"]) == 25
+
+    patched = client.patch(f"/api/products/{body['id']}", json={"quantity": 30})
+    assert patched.status_code == 200, patched.text
+    assert float(patched.json()["quantity"]) == 30
+
+
+def test_technical_failure_messages_are_plain_for_merchants():
+    """Aucun message technique (provider, configuration serveur…) ne doit
+    partir tel quel vers le commerçant."""
+    from app.services.message_processor import SALE_AI_UNAVAILABLE_MESSAGE
+
+    assert "service de compréhension" not in SALE_AI_UNAVAILABLE_MESSAGE
+    assert "Réessaie dans un instant" in SALE_AI_UNAVAILABLE_MESSAGE
+    assert "rien n'a été enregistré" in SALE_AI_UNAVAILABLE_MESSAGE
+
+
+def test_multi_operation_message_previews_both_operations(client, db_session):
+    """« vendu …, transport … » dans un seul message : l aperçu liste les deux
+    opérations, et l annulation n écrit rien."""
+    number = "+22874000021"
+    _sim(client, number, "Bonjour")
+    response = _sim(client, number, "j'ai vendu 2 sacs à 1500 chacun, transport 500 cash")
+    assert response.status_code == 200, response.text
+    body = response.json()["outbound_messages"][0]["body_text"]
+    assert "3 000" in body
+    assert "500" in body
+    assert client.get("/api/transactions").json() == []
+
+    _sim(client, number, "annuler")
+    assert client.get("/api/transactions").json() == []
+
+
+def test_repeat_last_operation_previews_duplicate(client, db_session):
+    """« La même chose » après confirmation : nouvel aperçu identique, rien
+    d'écrit tant que le nouvel aperçu n'est pas confirmé."""
+    number = "+22874000031"
+    _sim(client, number, "Bonjour")
+    _sim(client, number, "j'ai vendu 2 sacs de riz à 1500 chacun cash")
+    _sim(client, number, "1")
+    assert len(client.get("/api/transactions").json()) == 1
+
+    response = _sim(client, number, "la même chose")
+    assert response.status_code == 200, response.text
+    body = response.json()["outbound_messages"][0]["body_text"]
+    assert "3 000" in body
+    # Toujours un seul enregistrement tant que le nouvel aperçu n'est pas confirmé.
+    assert len(client.get("/api/transactions").json()) == 1
+
+    _sim(client, number, "annuler")
+    assert len(client.get("/api/transactions").json()) == 1
+
+
+def test_pronoun_customer_resolved_from_context(client, db_session):
+    """« il a pris… à crédit » puis « lui » : le client se résout depuis le
+    message précédent nommant Kossi, sans inventer."""
+    number = "+22874000032"
+    _sim(client, number, "Bonjour")
+    _sim(client, number, "Kossi est passé à la boutique")
+    response = _sim(client, number, "il a pris un sac de riz à 5000 à crédit")
+    assert response.status_code == 200, response.text
+    body = response.json()["outbound_messages"][0]["body_text"]
+    assert "À quel client" in body
+
+    response = _sim(client, number, "lui")
+    assert response.status_code == 200, response.text
+    body = response.json()["outbound_messages"][0]["body_text"]
+    assert "Kossi" in body
+    _sim(client, number, "annuler")
+
+
+def test_yesterday_sale_and_tomorrow_due_dates_are_stored(client, db_session):
+    from datetime import timedelta
+
+    from sqlalchemy import select
+
+    from app.models.finance import CustomerReceivable
+    from app.models.sales import Sale
+
+    number = "+22874000033"
+    _sim(client, number, "Bonjour")
+    _sim(client, number, "hier j'ai vendu 2 sacs de riz à 1500 chacun cash")
+    _sim(client, number, "1")
+    sale = db_session.execute(select(Sale)).scalars().one()
+    from zoneinfo import ZoneInfo
+
+    yesterday = datetime.now(ZoneInfo("Africa/Lome")).date() - timedelta(days=1)
+    assert sale.sale_date.date() == yesterday
+
+    _sim(client, number, "j'ai vendu 1 sac de riz à 5000 à crédit pour Kossi, il paiera demain")
+    _sim(client, number, "1")
+    receivable = db_session.execute(select(CustomerReceivable)).scalars().one()
+    tomorrow = datetime.now(ZoneInfo("Africa/Lome")).date() + timedelta(days=1)
+    assert receivable.due_date is not None
+    assert receivable.due_date.date() == tomorrow
+
+
+def test_bank_account_question_never_invents_balance(client, db_session):
+    number = "+22874000034"
+    _sim(client, number, "Bonjour")
+    response = _sim(client, number, "Combien ai-je sur mon compte bancaire ?")
+    assert response.status_code == 200, response.text
+    body = response.json()["outbound_messages"][0]["body_text"]
+    assert "pas de compte bancaire" in body

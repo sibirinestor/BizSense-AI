@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { assistantApi } from '../lib/api.js'
+import PendingPreview from '../components/PendingPreview.jsx'
 import { useUI } from '../components/modals.jsx'
 import { useStore } from '../lib/store.jsx'
 
@@ -36,6 +37,7 @@ export default function TextAssistant() {
   const [error, setError] = useState('')
   const [pendingId, setPendingId] = useState(null)
   const [pendingText, setPendingText] = useState('')
+  const [pendingPayload, setPendingPayload] = useState(null)
   const endRef = useRef(null)
 
   useEffect(() => {
@@ -76,6 +78,7 @@ export default function TextAssistant() {
         if (first && !cancelled) {
           setPendingId(first.id)
           setPendingText(first.prompt || first.text || first.message || 'Opération en attente de confirmation.')
+          setPendingPayload(first.payload || null)
         }
       } catch {
         // Aucun aperçu restauré : rien à confirmer pour le moment.
@@ -104,6 +107,16 @@ export default function TextAssistant() {
             ? result.reply || 'Opération en attente de confirmation.'
             : '',
         )
+        if (result.pending_confirmation_id) {
+          try {
+            const detail = await assistantApi.pending(result.pending_confirmation_id)
+            setPendingPayload(detail?.payload || null)
+          } catch {
+            setPendingPayload(null)
+          }
+        } else {
+          setPendingPayload(null)
+        }
         const draft = result.extraction || null
         if (result.pending_kind === 'transaction_preview' && draft?.target_form === 'transaction_modal') {
           openAddTransaction({ type: 'sale', draft, pendingId: result.pending_confirmation_id })
@@ -139,6 +152,7 @@ export default function TextAssistant() {
       }
       setPendingId(null)
       setPendingText('')
+      setPendingPayload(null)
       setTurns((prev) => [
         ...prev,
         { role: 'assistant', text: result?.message || 'Opération confirmée.' },
@@ -162,6 +176,7 @@ export default function TextAssistant() {
       }
       setPendingId(null)
       setPendingText('')
+      setPendingPayload(null)
       setTurns((prev) => [
         ...prev,
         { role: 'assistant', text: result?.message || 'Brouillon annulé.' },
@@ -216,7 +231,11 @@ export default function TextAssistant() {
       {pendingId ? (
         <div style={{ display: 'grid', gap: 8, border: '1px solid #d8e2de', borderRadius: 12, padding: 12 }}>
           <strong>À confirmer</strong>
-          {pendingText ? <span style={{ whiteSpace: 'pre-wrap' }}>{pendingText}</span> : null}
+          {pendingPayload ? (
+            <PendingPreview pending={{ payload: pendingPayload }} />
+          ) : pendingText ? (
+            <span style={{ whiteSpace: 'pre-wrap' }}>{pendingText}</span>
+          ) : null}
           <div style={{ display: 'flex', gap: 8 }}>
             <button type="button" className="btn btn--primary btn--sm" onClick={confirm} disabled={busy}>Confirmer</button>
             <button type="button" className="btn btn--ghost btn--sm" onClick={cancel} disabled={busy}>Annuler</button>

@@ -129,7 +129,17 @@ export function createSessionBackup(options: SessionBackupOptions): SessionBacku
     for (const entry of entries) {
       if (!entry.isFile() || !SESSION_FILE.test(entry.name)) continue;
       presentNames.push(entry.name);
-      const content = await readFile(join(options.sessionPath, entry.name), 'utf8');
+      let content: string;
+      try {
+        content = await readFile(join(options.sessionPath, entry.name), 'utf8');
+      } catch (error) {
+        // Fichier volatil (pré-clés) supprimé entre le listing et la lecture :
+        // on l'ignore au lieu de faire échouer tout le flush. Pour creds.json,
+        // on ne tolère pas : mieux vaut échouer que pruner la sauvegarde distante.
+        const code = (error as NodeJS.ErrnoException)?.code;
+        if (code === 'ENOENT' && entry.name !== 'creds.json') continue;
+        throw error;
+      }
       try {
         JSON.parse(content);
       } catch {

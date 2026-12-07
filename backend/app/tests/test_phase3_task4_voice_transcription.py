@@ -167,7 +167,7 @@ def test_audio_not_configured_returns_existing_message(client):
     r = _sim(client, number, message_type="audio", media_id="aud-none", media_mime_type="audio/ogg")
     assert r.status_code == 200
     body = r.json()["outbound_messages"][0]["body_text"]
-    assert "transcription vocale n'est pas encore configurée" in body
+    assert "transcription n'est pas encore disponible" in body
 
 
 def test_audio_transcription_ellipsis_is_treated_as_empty(client, with_transcription_provider):

@@ -79,49 +79,49 @@ SECTORS: tuple[str, ...] = (
 )
 
 INTRO_MESSAGE = (
-    "Bonjour 👋 Bienvenue chez BizSense AI.\n\n"
-    "Je peux créer votre compte directement ici, sur WhatsApp, en 2 minutes. "
+    "Bonjour 👋 Bienvenue sur BizSense AI.\n\n"
+    "Je peux créer ton compte ici, sur WhatsApp, en 2 minutes. "
     "Aucune donnée financière n'est demandée à cette étape.\n\n"
-    "Vous pourrez continuer à utiliser WhatsApp sans compte Web."
+    "Tu pourras continuer à utiliser WhatsApp sans compte Web."
 )
 
-BUSINESS_NAME_QUESTION = "1️⃣ Quel est le nom de votre commerce ? (ex. « Boutique Awa »)"
+BUSINESS_NAME_QUESTION = "1️⃣ Quel est le nom de ton commerce ? (ex. « Boutique Awa »)"
 
 SECTOR_QUESTION = (
-    "Dans quel secteur d'activité travaillez-vous ?\n\n"
+    "Quel est ton secteur d'activité ?\n\n"
     + "\n".join(f"{index}. {label}" for index, label in enumerate(SECTORS, start=1))
-    + "\n\nRépondez avec un numéro ou écrivez votre secteur."
+    + "\n\nRéponds avec un numéro ou écris ton secteur."
 )
-SECTOR_OTHER_QUESTION = "Écrivez votre secteur d'activité en quelques mots."
+SECTOR_OTHER_QUESTION = "Écris ton secteur d'activité en quelques mots."
 
-CITY_QUESTION = "Dans quelle ville exercez-vous ? (ex. « Lomé »)"
+CITY_QUESTION = "Dans quelle ville exerces-tu ? (ex. « Lomé »)"
 
 CONDITIONS_SUMMARY = (
     f"Conditions d'utilisation BizSense AI (version {CONSENT_VERSION}), résumé :\n\n"
-    "• BizSense enregistre les opérations que vous confirmez ; vous restez "
+    "• BizSense enregistre les opérations que tu confirmes ; tu restes "
     "responsable de leur exactitude.\n"
-    "• Vos données ne sont pas vendues. Elles servent à fournir le service et "
-    "à produire vos rapports.\n"
-    "• Vous pouvez demander la suppression de votre compte et de vos données.\n"
+    "• Tes données ne sont pas vendues. Elles servent à fournir le service et "
+    "à produire tes rapports.\n"
+    "• Tu peux demander la suppression de ton compte et de tes données.\n"
     "• WhatsApp reste utilisable sans compte Web.\n\n"
     "La version complète est fournie par l'éditeur ; celle-ci est enregistrée "
-    "avec votre consentement."
+    "avec ton consentement."
 )
 
 CONSENT_REMINDER = (
-    "Pour continuer, écrivez « j'accepte » afin d'accepter les conditions "
+    "Pour continuer, écris « j'accepte » afin d'accepter les conditions "
     "d'utilisation et la politique de confidentialité "
-    f"(version {CONSENT_VERSION}). Aucun compte n'est créé sans votre accord."
+    f"(version {CONSENT_VERSION}). Aucun compte n'est créé sans ton accord."
 )
 
 FINAL_CONFIRMATION_REMINDER = (
-    "Écrivez « CONFIRMER » pour créer votre compte, ou « annuler » pour arrêter. "
+    "Écris « CONFIRMER » pour créer ton compte, ou « annuler » pour arrêter. "
     "Aucun compte n'est créé sans cette confirmation."
 )
 
 CANCELLED_MESSAGE = (
     "Inscription annulée. Aucun compte n'a été créé et les informations saisies "
-    "ont été effacées.\n\nÉcrivez « bonjour » si vous souhaitez recommencer."
+    "ont été effacées.\n\nÉcris « bonjour » si tu veux recommencer."
 )
 
 EXPIRED_MESSAGE = (
@@ -132,8 +132,8 @@ EXPIRED_MESSAGE = (
 EXISTING_ACCOUNT_MESSAGE = (
     "Ce numéro est déjà rattaché à un compte BizSense. Aucune donnée n'a été "
     "créée, modifiée ni rattachée.\n\n"
-    "Pour vous connecter : ouvrez la page de connexion et demandez un code sur "
-    "WhatsApp. Si votre compte utilise un e-mail, utilisez « mot de passe oublié ».\n\n"
+    "Pour te connecter : ouvre la page de connexion et demande un code sur "
+    "WhatsApp. Si ton compte utilise un e-mail, utilise « mot de passe oublié ».\n\n"
     "La récupération d'un compte ne se fait jamais par la simple possession "
     "d'un numéro."
 )
@@ -141,8 +141,8 @@ EXISTING_ACCOUNT_MESSAGE = (
 ACCOUNT_EXISTS_AT_CREATION_MESSAGE = (
     "Ce numéro est déjà rattaché à un compte BizSense. Aucun nouveau compte "
     "n'a été créé et aucune donnée n'a été modifiée.\n\n"
-    "Pour vous connecter, demandez un code depuis la page de connexion : il "
-    "vous sera envoyé ici sur WhatsApp."
+    "Pour te connecter, demande un code depuis la page de connexion : il "
+    "te sera envoyé ici sur WhatsApp."
 )
 
 UNEXPECTED_SIGNUP_MESSAGE = (
@@ -194,6 +194,32 @@ def _intent(text: str | None) -> str | None:
     if key in _CONDITIONS_INTENTS:
         return "conditions"
     if key in _HELP_INTENTS:
+        return "help"
+    # Salutation longue / découverte (« Bonjour BizSense AI, je souhaite
+    # découvrir votre assistant… ») : ne jamais la consommer comme un nom de
+    # commerce ou un secteur — reposer la question courante.
+    folded_spaced = re.sub(
+        r"[^a-z0-9]+",
+        " ",
+        "".join(
+            ch
+            for ch in unicodedata.normalize("NFKD", text or "")
+            if not unicodedata.combining(ch)
+        ).lower(),
+    )
+    if any(
+        marker in folded_spaced
+        for marker in (
+            "bonjour",
+            "salut",
+            "bonsoir",
+            "hello",
+            "decouvrir",
+            "comment ca marche",
+            "a quoi sert",
+            "presentez",
+        )
+    ):
         return "help"
     return None
 
@@ -311,10 +337,10 @@ def _consent_prompt(session: WhatsAppOnboardingSession) -> str:
     return (
         "Récapitulatif :\n"
         f"{_recap(session)}\n\n"
-        "Avant de créer votre compte, vous devez accepter les conditions "
+        "Avant de créer ton compte, tu dois accepter les conditions "
         f"d'utilisation et la politique de confidentialité (version {CONSENT_VERSION}).\n"
-        "Écrivez « conditions » pour en lire le résumé.\n\n"
-        "Écrivez « j'accepte » pour accepter. Aucun compte n'est créé sans votre accord."
+        "Écris « conditions » pour en lire le résumé.\n\n"
+        "Écris « j'accepte » pour accepter. Aucun compte n'est créé sans ton accord."
     )
 
 
@@ -325,7 +351,7 @@ def _final_confirmation_prompt(session: WhatsAppOnboardingSession) -> str:
         "Merci. Dernière étape avant la création du compte.\n\n"
         f"{_recap(session)}\n"
         f"• Conditions acceptées : {accepted_label} (version {CONSENT_VERSION})\n\n"
-        "Écrivez « CONFIRMER » pour créer votre compte. "
+        "Écris « CONFIRMER » pour créer ton compte. "
         "WhatsApp reste utilisable sans compte Web."
     )
 
@@ -333,15 +359,15 @@ def _final_confirmation_prompt(session: WhatsAppOnboardingSession) -> str:
 def _access_block(url: str | None) -> str:
     if url:
         return (
-            "Pour ouvrir votre tableau de bord (facultatif) :\n"
+            "Pour ouvrir ton tableau de bord (facultatif) :\n"
             f"{url}\n\n"
             f"Ce lien personnel est valable {ACCESS_LINK_TTL_MINUTES} minutes et ne "
             "sert qu'une fois. Un code envoyé ici sur WhatsApp sera demandé : le "
             "lien seul ne connecte personne."
         )
     return (
-        "Pour ouvrir votre tableau de bord (facultatif), utilisez la page de "
-        "connexion avec ce numéro : un code vous sera envoyé ici sur WhatsApp."
+        "Pour ouvrir ton tableau de bord (facultatif), utilise la page de "
+        "connexion avec ce numéro : un code te sera envoyé ici sur WhatsApp."
     )
 
 
@@ -354,13 +380,13 @@ def _already_completed_reply(db: Session, session: WhatsAppOnboardingSession) ->
         business = db.get(Business, session.completed_business_id)
         business_name = business.name if business is not None else None
     if not business_name:
-        business_name = "votre commerce"
+        business_name = "ton commerce"
     reply = (
-        "✅ Votre compte BizSense est déjà créé.\n\n"
+        "✅ Ton compte BizSense est déjà créé.\n\n"
         f"Commerce : {business_name}\n"
-        "Votre assistant WhatsApp est prêt : vous pouvez déjà enregistrer une "
+        "Ton assistant WhatsApp est prêt : tu peux déjà enregistrer une "
         "vente, une dépense ou un crédit, sans compte Web.\n\n"
-        "Si vous avez besoin d'un lien de connexion, demandez un code depuis la page "
+        "Si tu as besoin d'un lien de connexion, demande un code depuis la page "
         "de connexion avec ce numéro."
     )
     return OnboardingTurn(replies=[reply], session_id=session.id, account_created=False)
@@ -551,12 +577,12 @@ def _complete_signup(
         raise
 
     reply = (
-        "✅ Votre compte BizSense est créé.\n\n"
+        "✅ Ton compte BizSense est créé.\n\n"
         f"Commerce : {business.name}\n"
-        "Votre assistant WhatsApp est prêt : vous pouvez déjà enregistrer une "
+        "Ton assistant WhatsApp est prêt : tu peux déjà enregistrer une "
         "vente, une dépense ou un crédit, sans compte Web.\n\n"
         f"{_access_block(access_url)}\n\n"
-        "Besoin d'aide ? Écrivez « aide »."
+        "Besoin d'aide ? Écris « aide »."
     )
     return OnboardingTurn(replies=[reply], session_id=session.id, account_created=True)
 

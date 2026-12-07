@@ -523,7 +523,8 @@ def test_ai_provider_unavailable(client, db_session, with_sale_provider):
     _sim(client, number, "Bonjour")
 
     body = _body(_sim(client, number, "J'ai vendu 2 sacs de riz à 18 000, payé 36 000 en cash."))
-    assert "indisponible" in body.lower()
+    # Message simple pour le commerçant : aucun jargon technique.
+    assert "pas pu traiter ton message" in body.lower()
     assert "rien n'a été enregistré" in body.lower()
     assert _sales(db_session) == []
     assert client.get("/api/pending-confirmations?status=pending").json() == []

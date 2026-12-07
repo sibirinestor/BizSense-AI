@@ -137,9 +137,25 @@ def _mask_dates(text: str) -> str:
 
 def _extract_amounts(text: str) -> list[_Candidate]:
     candidates: list[_Candidate] = []
-    for match in AMOUNT_TOKEN_RE.finditer(_mask_dates(text)):
+    masked = _mask_dates(text)
+    for match in AMOUNT_TOKEN_RE.finditer(masked):
         raw = match.group(1)
         amount = _parse_amount(raw)
+        # Suffixe « k » des commerçants (« 5k » = 5 000, « 2,5k » = 2 500).
+        next_char = masked[match.end(): match.end() + 1].lower()
+        after_next = masked[match.end() + 1: match.end() + 2].lower()
+        if next_char == "k" and not (after_next.isalpha()):
+            compact = raw.replace("\u00a0", " ").replace(" ", "")
+            try:
+                amount = int(round(float(compact.replace(",", ".")) * 1000))
+            except ValueError:
+                continue
+            if amount <= 0:
+                continue
+            candidates.append(
+                _Candidate(text=raw, amount=amount, start=match.start(), end=match.end() + 1)
+            )
+            continue
         if amount is None:
             continue
         # Ignore tiny bare numbers likely not money unless explicitly marked currency.
@@ -178,6 +194,10 @@ def _detect_payment_method(text: str) -> PaymentMethod:
 
 
 def _detect_category(text: str, tx_type: TransactionType) -> str | None:
+    if tx_type == TransactionType.EXPENSE and _looks_like_merchant_refund(text):
+        if _contains_any(text, ["retour", "rapport", "ramene", "repris", "reprendre"]):
+            return "retour_vente"
+        return "remboursement_sortant"
     category_map = [
         (
             "frais_mobile_money",
@@ -301,6 +321,9 @@ def _detect_customer_name(text: str, tx_type: TransactionType) -> str | None:
         # « Kossi m'a remboursé » : le pronom élidé ne doit pas cacher le nom.
         r"\b([a-z][a-z\-']+)\s+m'?a\s+rembourse\b",
         r"\b([a-z][a-z\-']+(?:\s+[a-z][a-z\-']+){0,2})\s+a\s+rembourse\b",
+        # « Kossi a payé sa dette de 5 000 » : le nom précède le verbe payer.
+        r"\b([a-z][a-z\-']+(?:\s+[a-z][a-z\-']+){0,2})\s+a\s+(?:paye|regle)\s+sa\s+dette\b",
+        r"\b([a-z][a-z\-']+)\s+m'?a\s+(?:paye|regle)\b[^.]*\bdette\b",
         r"\bremboursement\s+(?:de|du|d')\s*([a-z][a-z\-']+(?:\s+[a-z][a-z\-']+){0,2})",
         r"\bcredit\s+(?:a|au|pour)\s+([a-z][a-z\-']+(?:\s+[a-z][a-z\-']+){0,2})",
         r"\bclient\s+([a-z][a-z\-']+(?:\s+[a-z][a-z\-']+){0,2})",
@@ -329,7 +352,14 @@ def _detect_customer_name(text: str, tx_type: TransactionType) -> str | None:
             if cleaned:
                 return cleaned
     if tx_type in {TransactionType.CREDIT_SALE, TransactionType.CUSTOMER_REPAYMENT}:
-        return _extract_name_after_keywords(ntext, ["client", "de", "du"])
+        candidate = _extract_name_after_keywords(ntext, ["client", "de", "du"])
+        # Un nom de produit courant n'est jamais un client (« sac de riz »).
+        if candidate and _normalize(candidate) in {
+            "riz", "sac", "paquet", "bidon", "carton", "huile", "lait",
+            "sucre", "farine", "eau", "pain", "savon", "ciment", "bouteille",
+        }:
+            return None
+        return candidate
     return None
 
 
@@ -466,6 +496,24 @@ def _looks_like_credit_sale(text: str) -> bool:
     return _contains_any(text, ["a credit", "au credit", "credit", "dette", "me doit", "il me doit", "elle me doit"])
 
 
+def _looks_like_merchant_refund(text: str) -> bool:
+    """La boutique rembourse un client (sortie d'argent), à ne pas confondre
+    avec un remboursement reçu d'un client (entrée). Détecté avant le
+    remboursement client générique dans `_detect_transaction_type`."""
+    # Sujet commerçant explicite : « j'ai remboursé Awa », « je lui ai rendu l'argent ».
+    if re.search(
+        r"\bj'?ai\s+(?:rembours|rendu\s+l'?argent|refait\s+le\s+remboursement)",
+        text,
+    ):
+        return True
+    if re.search(r"\bje\s+(?:rembourse|rembours|refais\s+le\s+remboursement)\b", text):
+        return True
+    # Retour de marchandise + remboursement/rendu : le sens est la sortie boutique.
+    has_return = _contains_any(text, ["retour", "rapport", "ramene", "repris", "reprendre"])
+    has_refund = _contains_any(text, ["rembours", "rembourse", "rendu", "refait"])
+    return has_return and has_refund
+
+
 def _looks_like_repayment(text: str) -> bool:
     if _contains_any(text, ["rembourse", "remboursement", "a paye sa dette", "regle sa dette"]):
         return True
@@ -555,6 +603,10 @@ def _looks_like_expense(text: str) -> bool:
 def _detect_transaction_type(text: str, payment_method: PaymentMethod) -> TransactionType | None:
     if _looks_like_transfer(text):
         return TransactionType.INTERNAL_TRANSFER
+    if _looks_like_merchant_refund(text):
+        # La boutique rend de l'argent (ex. retour de marchandise) : sortie,
+        # enregistrée en dépense catégorisée — jamais comme un encaissement.
+        return TransactionType.EXPENSE
     if _looks_like_repayment(text):
         return TransactionType.CUSTOMER_REPAYMENT
     if _looks_like_credit_sale(text) and not _looks_like_repayment(text):
@@ -574,9 +626,52 @@ def _detect_transaction_type(text: str, payment_method: PaymentMethod) -> Transa
             return TransactionType.CASH_SALE
         # Ambiguous sale payment method: default to cash sale? No, ask clarification.
         return TransactionType.CASH_SALE
+    # Poste de dépense nommé seul (« transport 700 ») : le nom du poste suffit.
+    if _contains_any(
+        text,
+        ["transport", "taxi", "carburant", "essence", "gasoil", "loyer",
+         "electricite", "courant", "internet", "forfait", "telephone"],
+    ):
+        return TransactionType.EXPENSE
     if _looks_like_expense(text):
         return TransactionType.EXPENSE
     return None
+
+
+def _stock_purchase_total(normalized: str, fallback: int) -> int:
+    """« acheté 10 sacs de riz à 4000 » → total 10 × 4000 (hors total explicite)."""
+    if _contains_any(normalized, ["au total", "en tout"]):
+        return fallback
+    m = re.search(
+        r"\b(\d{1,4})\s+(?:sacs?|paquets?|cartons?|bidons?|bouteilles?|pieces?|kilos?|kg|litres?)\b[^.]*?\ba\s+(\d[\d\s.,]*\d|\d+)",
+        normalized,
+    )
+    if not m:
+        return fallback
+    qty = int(m.group(1))
+    unit = _parse_amount(m.group(2))
+    return qty * unit if unit else fallback
+
+
+def _generic_sale_total(fragment: str, fallback: int) -> int:
+    """Total d'une vente générique depuis la phrase produit, quand il est clair.
+
+    Utilisé par le chemin multi-opérations : « vendu 2 sacs à 1500 chacun »
+    vaut 3000, jamais le seul prix unitaire. Ambiguïté ou échec de lecture =
+    montant générique inchangé (l'aperçu reste à confirmer)."""
+    try:
+        from app.ai.sale_extraction import parse_product_phrase
+
+        line = parse_product_phrase(fragment)
+    except Exception:  # noqa: BLE001 - le repli générique ne doit jamais planter
+        return fallback
+    if line is None or line.price_ambiguous:
+        return fallback
+    if line.line_total is not None:
+        return line.line_total
+    if line.quantity is not None and line.unit_price is not None:
+        return int(line.quantity * line.unit_price)
+    return fallback
 
 
 def has_negative_amount(text: str | None) -> bool:
@@ -629,9 +724,48 @@ def _needs_clarification_for_type(text: str, tx_type: TransactionType, payment_m
 def _split_operations(text: str) -> list[str]:
     raw_parts = [p.strip(" .,!?:;\n\t") for p in SPLIT_RE.split(text) if p.strip(" .,!?:;\n\t")]
     if len(raw_parts) <= 1:
-        return [text.strip()]
+        raw_parts = [text.strip()]
+    # Virgules parlées (« vendu 2 sacs à 1500, transport 500 cash ») : un nouveau
+    # fragment commence quand le segment a son propre montant et que le
+    # fragment courant en a déjà un. Les virgules de montants (« 2,5k ») restent
+    # dans le fragment courant car le segment seul n'a pas de montant exploitable.
+    expanded: list[str] = []
+    for part in raw_parts:
+        segments = [s.strip() for s in part.split(",") if s.strip()]
+        if len(segments) <= 1:
+            expanded.append(part)
+            continue
+        current = ""
+        for segment in segments:
+            seg_norm = _normalize_for_match(segment)
+            # Nouveau fragment seulement si le segment COMMENCE par une autre
+            # opération (poste de dépense, stock, transfert, remboursement,
+            # nouvelle vente) — jamais une simple précision de la même
+            # opération (« le client me doit encore 10 000 », « payé 36 000 »).
+            _head_words = seg_norm.split()[:3]
+            starts_other_op = any(
+                _contains_any(" ".join(_head_words), [starter])
+                for starter in (
+                    "transport", "taxi", "carburant", "essence", "loyer",
+                    "electricite", "courant", "internet", "forfait", "telephone",
+                    "fournisseur", "stock", "marchandise", "transfert", "retrait",
+                    "rembours", "achete", "vendu", "vdu", "vente",
+                )
+            )
+            if (
+                current
+                and starts_other_op
+                and _extract_amounts(segment)
+                and _extract_amounts(current)
+            ):
+                expanded.append(current)
+                current = segment
+            else:
+                current = f"{current}, {segment}" if current else segment
+        if current:
+            expanded.append(current)
     # Keep only parts that look like operation fragments; if split is noisy, fallback to full text.
-    plausible = [p for p in raw_parts if _extract_amounts(p) or _detect_transaction_type(_normalize_for_match(p), PaymentMethod.UNKNOWN)]
+    plausible = [p for p in expanded if _extract_amounts(p) or _detect_transaction_type(_normalize_for_match(p), PaymentMethod.UNKNOWN)]
     return plausible if plausible else [text.strip()]
 
 
@@ -642,9 +776,14 @@ def _build_operation(
     now: datetime,
     *,
     tx_type: TransactionType | None = None,
+    payment_method_override: PaymentMethod | None = None,
 ) -> TransactionOperationDraft:
     normalized = _normalize_for_match(fragment)
     payment_method = _detect_payment_method(normalized)
+    if payment_method_override is not None and payment_method_override != PaymentMethod.UNKNOWN:
+        # Moyen de paiement annoncé une seule fois pour tout le message
+        # (« vendu 2 sacs à 1500 chacun, transport 500 cash »).
+        payment_method = payment_method_override
     tx_type = tx_type or _detect_transaction_type(normalized, payment_method)
     if tx_type is None:
         # Ne jamais transformer un montant isolé en dépense par défaut.
@@ -771,12 +910,12 @@ class DeterministicTransactionExtractor:
         questions: list[str] = []
         blocking_errors: set[str] = set()
 
+        whole_payment = _detect_payment_method(normalized)
         for idx, fragment in enumerate(fragments, start=1):
             amounts = _extract_amounts(fragment)
             normalized_fragment = _normalize_for_match(fragment)
-            tx_type = _detect_transaction_type(
-                normalized_fragment, _detect_payment_method(normalized_fragment)
-            )
+            fragment_payment = _detect_payment_method(normalized_fragment)
+            tx_type = _detect_transaction_type(normalized_fragment, fragment_payment)
             if not amounts:
                 # If fragment looks financial but amount missing.
                 if tx_type is not None:
@@ -803,7 +942,20 @@ class DeterministicTransactionExtractor:
                 blocking_errors.add("missing_operation_type")
                 continue
             amount = amounts[0].amount
-            op = _build_operation(fragment, amount, idx, now_dt, tx_type=tx_type)
+            if tx_type == TransactionType.STOCK_PURCHASE:
+                amount = _stock_purchase_total(normalized_fragment, amount)
+            if tx_type in {TransactionType.CASH_SALE, TransactionType.MOBILE_MONEY_SALE}:
+                amount = _generic_sale_total(fragment, amount)
+            op = _build_operation(
+                fragment,
+                amount,
+                idx,
+                now_dt,
+                tx_type=tx_type,
+                payment_method_override=(
+                    whole_payment if fragment_payment == PaymentMethod.UNKNOWN else None
+                ),
+            )
             operations.append(op)
             if op.needs_clarification and op.clarification_question:
                 questions.append(op.clarification_question)

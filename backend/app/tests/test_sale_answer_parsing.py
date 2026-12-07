@@ -122,6 +122,74 @@ def test_named_customers_still_detected():
     assert str(ops[0].transaction_type).endswith("PERSONAL_WITHDRAWAL")
 
 
+def test_merchant_refund_is_outgoing_expense_not_repayment():
+    # La boutique rembourse un client (retour de marchandise) : sortie d'argent,
+    # jamais un encaissement. « Jean m'a remboursé » reste un remboursement reçu.
+    ops = _extract_ops("J'ai remboursé 4000 à Awa en cash pour un sac rapporté")
+    assert ops and str(ops[0].transaction_type).endswith("EXPENSE")
+    assert ops[0].amount == 4000
+    assert getattr(ops[0], "category", None) == "retour_vente"
+
+    ops = _extract_ops("Jean m'a remboursé 1500 en cash")
+    assert str(ops[0].transaction_type).endswith("CUSTOMER_REPAYMENT")
+
+
+def test_expense_by_category_name_only():
+    # « transport 700 » : le nom du poste suffit, sans verbe « payer ».
+    ops = _extract_ops("transport 700")
+    assert ops and str(ops[0].transaction_type).endswith("EXPENSE")
+    assert ops[0].amount == 700
+    assert getattr(ops[0], "category", None) == "transport"
+
+
+def test_stock_purchase_total_quantity_times_unit_price():
+    ops = _extract_ops("j'ai acheté 10 sacs de riz à 4000 pour stocker, payé cash")
+    assert ops and str(ops[0].transaction_type).endswith("STOCK_PURCHASE")
+    assert ops[0].amount == 40000
+
+
+def test_customer_who_pays_his_debt_is_extracted():
+    ops = _extract_ops("Kossi a payé sa dette de 5000 en cash")
+    assert ops and str(ops[0].transaction_type).endswith("CUSTOMER_REPAYMENT")
+    assert ops[0].customer_name == "Kossi"
+    assert ops[0].amount == 5000
+
+
+def test_k_suffix_amounts():
+    ops = _extract_ops("j'ai vendu 2 sacs de riz 5k cash")
+    assert ops and ops[0].amount == 5000
+
+
+def test_structured_draft_schema_normalizes_currency_and_payment():
+    from app.schemas.sale_extraction import SaleExtractionDraft
+
+    draft = SaleExtractionDraft.model_validate(
+        {
+            "is_sale": True,
+            "intent": "sale",
+            "lines": [{"product_text": "Riz", "quantity": 2, "unit_price": 1500}],
+            "amount_paid": 3000,
+            "payment_method": "cash",
+            "currency": "FCFA",
+            "confidence": 0.9,
+        }
+    )
+    assert draft.currency == "XOF"
+    assert draft.payment_received == 3000
+    assert draft.requires_confirmation is True
+    assert draft.intent == "sale"
+
+
+def test_multi_operation_message_extracts_sale_and_expense():
+    # Deux opérations dans un même message dicté : vente (2 × 1500) + transport.
+    ops = _extract_ops("j'ai vendu 2 sacs à 1500 chacun, transport 500 cash")
+    assert len(ops) == 2
+    by_type = {str(op.transaction_type).split(".")[-1]: op for op in ops}
+    assert int(by_type["CASH_SALE"].amount) == 3000
+    assert str(by_type["EXPENSE"].transaction_type).endswith("EXPENSE")
+    assert int(by_type["EXPENSE"].amount) == 500
+
+
 def test_paid_variants_still_match():
     for text, expected in [
         ("payé 40 000 en cash", 40000),

@@ -16,7 +16,7 @@ from __future__ import annotations
 import json
 import re
 from dataclasses import dataclass
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, time, timedelta, timezone
 from decimal import Decimal
 
 from sqlalchemy import select
@@ -751,10 +751,19 @@ def start_sale_draft(
     extraction: SaleExtractionDraft,
     now: datetime | None = None,
 ) -> SaleFlowResult:
+    _base_now = now or datetime.now(timezone.utc)
+    _sale_dt = _base_now
+    if extraction.transaction_date is not None:
+        _sale_dt = datetime.combine(extraction.transaction_date, _base_now.timetz())
     payload = SaleDraftPayload(
         source_message_id=source_message_id,
         source_text=source_text[:2000],
-        sale_date=now,
+        sale_date=_sale_dt,
+        due_date=(
+            datetime.combine(extraction.due_date, time.min, tzinfo=timezone.utc)
+            if extraction.due_date is not None
+            else None
+        ),
         amount_paid=extraction.amount_paid or 0,
         paid_in_full=extraction.paid_in_full,
         payment_method=None if extraction.payment_method == "unknown" else extraction.payment_method,
@@ -791,8 +800,59 @@ def _parse_choice(text: str) -> int | None:
     return int(m.group(1))
 
 
+def _resolve_pronoun_customer(db: Session, conversation_id: str | None, answer: str) -> str | None:
+    """« Lui / elle / le même » : résout uniquement si l'historique récent de
+    la conversation désigne un seul client distinct. Sinon, ambiguïté →
+    None (la question est reposée, rien n'est inventé)."""
+    if not conversation_id:
+        return None
+    folded = normalize_text(answer or "")
+    if folded not in {
+        "lui", "elle", "le meme", "meme client", "le meme client",
+        "celui la", "celle la", "ce client", "le client",
+    }:
+        return None
+    from app.models.conversation import Message
+    from app.models.enums import TransactionType
+    from app.services.transaction_extraction import _detect_customer_name
+
+    rows = db.execute(
+        select(Message)
+        .where(Message.conversation_id == conversation_id)
+        .order_by(Message.created_at.desc())
+        .limit(12)
+    ).scalars().all()
+    # Fenêtre courte : seuls les 6 derniers messages entrants comptent, pour
+    # ne pas ressortir un client mentionné il y a longtemps dans la conversation.
+    inbound_rows = [
+        m for m in rows
+        if str(getattr(m.direction, "value", m.direction)).upper().endswith("INBOUND")
+    ][:6]
+    names: list[str] = []
+    for message in inbound_rows:
+        body = message.body_text or message.transcription_text or ""
+        detected = _detect_customer_name(body, TransactionType.CREDIT_SALE)
+        if not detected:
+            # « Kossi est passé à la boutique » : nom propre en tête de phrase.
+            m_start = re.match(
+                r"\s*([A-Z][a-zà-ÿ\-']+(?:\s+[A-Z][a-zà-ÿ\-']+)?)\s+(?:est|a)\b",
+                body,
+            )
+            if m_start and m_start.group(1).strip().lower() not in {
+                "bonjour", "salut", "bonsoir", "je", "il", "elle", "le", "la",
+            }:
+                detected = m_start.group(1).strip()
+        if detected and detected not in names:
+            names.append(detected)
+    return names[0] if len(names) == 1 else None
+
+
 def _apply_clarification_answer(
-    db: Session, payload: SaleDraftPayload, business_id: str, text: str
+    db: Session,
+    payload: SaleDraftPayload,
+    business_id: str,
+    text: str,
+    conversation_id: str | None = None,
 ) -> bool:
     if not payload.questions:
         return False
@@ -928,7 +988,16 @@ def _apply_clarification_answer(
         return False
 
     if question.kind == "customer":
-        name = _customer_name_from_answer(answer)
+        # Pronom (« lui », « le même ») d'abord : résolution contextuelle
+        # uniquement, jamais un nom inventé ni le pronom pris pour un nom.
+        _folded_answer = normalize_text(answer)
+        if _folded_answer in {
+            "lui", "elle", "le meme", "meme client", "le meme client",
+            "celui la", "celle la", "ce client", "le client",
+        }:
+            name = _resolve_pronoun_customer(db, conversation_id, answer)
+        else:
+            name = _customer_name_from_answer(answer)
         if not name:
             # Une phrase sans nom identifiable n'est pas un nom de client.
             question.text = "Quel est le nom du client ? Réponds seulement par son nom."
@@ -1030,7 +1099,9 @@ def handle_sale_clarification(
             pending=pending,
         )
 
-    _apply_clarification_answer(db, payload, business_id, text)
+    _apply_clarification_answer(
+        db, payload, business_id, text, conversation_id=pending.conversation_id
+    )
     return _refresh_and_save(db, pending, payload)
 
 
@@ -1126,6 +1197,7 @@ def _confirm_payload(
     sale_in = SaleCreate(
         customer_id=customer_id,
         sale_date=payload.sale_date,
+        due_date=payload.due_date,
         lines=[
             SaleLineCreate(
                 product_id=line.product_id,
@@ -1381,7 +1453,9 @@ def handle_sale_correction(
         )
 
     # A pending clarification question can be answered directly from correction mode.
-    if payload.questions and _apply_clarification_answer(db, payload, business_id, text):
+    if payload.questions and _apply_clarification_answer(
+        db, payload, business_id, text, conversation_id=pending.conversation_id
+    ):
         return _refresh_and_save(db, pending, payload)
 
     changed = False

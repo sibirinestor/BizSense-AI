@@ -19,7 +19,7 @@ import json
 import logging
 import re
 import unicodedata
-from datetime import datetime
+from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal, InvalidOperation
 from typing import Protocol
 
@@ -117,12 +117,19 @@ _MEASURES: dict[str, str] = {
 }
 
 _AMOUNT_RE = re.compile(
-    r"(?<!\d)(\d{1,3}(?:[ \u00a0.,]\d{3})+|\d+)(?:\s*(?:fcfa|f\s*cfa|cfa|francs?|xof|f))?(?!\d)",
+    r"(?<!\d)(\d{1,3}(?:[ \u00a0.,]\d{3})+|\d+(?:[.,]\d+)?k?)(?:\s*(?:fcfa|f\s*cfa|cfa|francs?|xof|f))?(?!\d)",
     re.IGNORECASE,
 )
 _PREFIX_RE = re.compile(
     r"^(?:j[\'’]?ai\s+vendu|jai\s+vendu|j\s+ai\s+vendu|j[\'’]?ai\s+fait\s+une\s+vente\s+de|"
-    r"une\s+vente\s+de|vente\s+de|vendu|vends|je\s+viens\s+de\s+vendre|vendre)\s+",
+    r"une\s+vente\s+de|vente\s+de|vendu|vends|vdu|je\s+viens\s+de\s+vendre|vendre)\s+",
+    re.IGNORECASE,
+)
+# Pattern court des commerçants : « 3 sacs de riz 1500 cash » — montant nu en
+# fin de ligne, lu comme prix unitaire (ambigu : à confirmer dans l'aperçu).
+_SHORTHAND_PRICE_SUFFIX_RE = re.compile(
+    r"\s+(?P<amount>\d[\d \u00a0.,]*)(?:\s*(?:fcfa|f\s*cfa|cfa|francs?|xof|f))?"
+    r"(?:\s+(?:cash|momo|flooz|t-?money|especes?|mobile\s+money))?\s*$",
     re.IGNORECASE,
 )
 _PARTITIVE_RE = re.compile(r"^(?:du|de\s+la|de\s+l[\'’]?|des|le|la|les)\s+(.+)$", re.IGNORECASE)
@@ -153,11 +160,12 @@ _UNIT_PRICE_QUALIFIER_RE = re.compile(
 _WORD_PRICE_SUFFIX_RE = re.compile(r"\s+(?:a|à)\s+(?P<price>.+)$", re.IGNORECASE)
 _CLIENT_PURCHASE_PREFIX_RE = re.compile(
     r"^(?:(?:un|une|le|la)\s+)?client\s+(?:[a-z][a-z'\-]+\s+){0,2}"
-    r"(?:vient\s+de\s+prendre|a\s+pris|prend|a\s+achete|achete|a\s+paye|paye)\s+",
+    r"(?:vient\s+de\s+prendre|a\s+pris|prend|a\s+achete|achete|a\s+paye|paye)\s+"
+    r"|^(?:il|elle)\s+(?:a\s+)?(?:pris|achete|paye)\s+",
     re.IGNORECASE,
 )
 _SALE_HINT_RE = re.compile(
-    r"\b(?:vendu|vends|vente|vendre|encaisse|encaissement)\b", re.IGNORECASE
+    r"\b(?:vendu|vends|vdu|vente|vendre|encaisse|encaissement)\b", re.IGNORECASE
 )
 _CLIENT_PURCHASE_HINT_RE = re.compile(
     r"\bclient\b.*\b(?:prend|prendre|pris|achete|paye)\b|\ba\s+credit\b",
@@ -265,7 +273,16 @@ def _normalize_name_token(token: str) -> str:
 
 
 def _parse_amount(raw: str) -> int | None:
-    cleaned = re.sub(r"[.,\s\u00a0]", "", raw or "")
+    text = (raw or "").strip()
+    # Suffixe « k » des commerçants : « 5k » = 5 000, « 2,5k » = 2 500.
+    if text.lower().endswith("k"):
+        compact = re.sub(r"[\s\u00a0]", "", text[:-1]).replace(",", ".")
+        try:
+            value = int(round(float(compact) * 1000))
+        except ValueError:
+            return None
+        return value if value > 0 else None
+    cleaned = re.sub(r"[.,\s\u00a0]", "", text)
     if not cleaned.isdigit():
         return None
     value = int(cleaned)
@@ -307,6 +324,13 @@ def parse_product_phrase(raw_clause: str) -> ExtractedSaleLine | None:
     clause = normalize_text(raw_clause)
     if not clause:
         return None
+    # Adverbe temporel en tête (« hier j'ai vendu… ») : consommé ici, la date
+    # explicite est résolue séparément (explicit_dates_from_text).
+    clause = re.sub(
+        r"^(?:avant[- ]hier|hier|aujourd'hui|aujourd’hui|demain|ce jour)\s+",
+        "",
+        clause,
+    ).strip()
     clause = _PREFIX_RE.sub("", clause).strip()
     clause = _CLIENT_PURCHASE_PREFIX_RE.sub("", clause).strip()
     if not clause:
@@ -318,6 +342,11 @@ def parse_product_phrase(raw_clause: str) -> ExtractedSaleLine | None:
     if m_qty:
         quantity = _parse_quantity(m_qty.group(1))
         remainder = m_qty.group(2).strip()
+    elif m_attached := re.match(r"^(\d+(?:[.,]\d+)?)([a-zà-ÿ].*)$", clause):
+        # Quantité accolée au produit (« 4sacs de riz … »), fréquente à l'oral
+        # tapé vite : le chiffre reste une quantité, le reste est le produit.
+        quantity = _parse_quantity(m_attached.group(1))
+        remainder = m_attached.group(2).strip()
     else:
         m_partitive = _PARTITIVE_RE.match(clause)
         if m_partitive:
@@ -361,6 +390,11 @@ def parse_product_phrase(raw_clause: str) -> ExtractedSaleLine | None:
         if m_price:
             documented_price = _parse_amount(m_price.group(1))
             remainder = remainder[: m_price.start()].strip()
+        elif quantity is not None and (
+            m_short := _SHORTHAND_PRICE_SUFFIX_RE.search(remainder)
+        ):
+            documented_price = _parse_amount(m_short.group("amount"))
+            remainder = remainder[: m_short.start()].strip()
         else:
             # « trois sacs de riz à cinq mille chacun » : le prix peut être dicté
             # en lettres. On ne consomme la queue que si elle contient un montant.
@@ -370,6 +404,10 @@ def parse_product_phrase(raw_clause: str) -> ExtractedSaleLine | None:
                 if word_price is not None:
                     documented_price = word_price
                     remainder = remainder[: m_word_price.start()].strip()
+
+    # « l'unité est à 4000 » a déjà servi de prix : ne pas le garder dans le nom.
+    remainder = re.sub(r"\s+(?:l'unite|unite)\s+(?:est\s*)?$", "", remainder).strip()
+    remainder = re.sub(r"\s+est$", "", remainder).strip()
 
     product_text = _clean_product_text(remainder)
     if not product_text or len(product_text) < 2:
@@ -514,6 +552,129 @@ def apply_payment_semantics(text: str, draft: SaleExtractionDraft) -> SaleExtrac
     return draft
 
 
+def apply_unit_price_semantics(text: str, draft: SaleExtractionDraft) -> SaleExtractionDraft:
+    """Le prix unitaire explicite ne doit jamais rester un « total » de ligne.
+
+    « 4 sacs, l'unité est à 4000 » : certains modèles renvoient
+    unit_price=4000 ET line_total=4000 (ou le montant en total seul), ce qui
+    rend le brouillon incohérent (total ≠ quantité × unitaire) et le fait
+    retomber sur un montant générique. Le backend tranche : avec un
+    qualificatif unitaire dans le texte (« l'unité », « chacun », « par … »),
+    le montant qualifié est un prix unitaire.
+    """
+    if not draft.is_sale or not draft.lines:
+        return draft
+    normalized = normalize_text(text)
+    if not _UNIT_PRICE_QUALIFIER_RE.search(normalized):
+        return draft
+    amounts = {
+        amount
+        for m in _AMOUNT_RE.finditer(normalized)
+        if (amount := _parse_amount(m.group(1))) is not None
+    }
+    for line in draft.lines:
+        if line.quantity is None or float(line.quantity) <= 1:
+            continue
+        if (
+            line.unit_price is not None
+            and line.line_total is not None
+            and line.unit_price == line.line_total
+        ):
+            line.line_total = None
+            line.price_ambiguous = False
+        elif (
+            line.unit_price is None
+            and line.line_total is not None
+            and line.line_total in amounts
+        ):
+            line.unit_price = line.line_total
+            line.line_total = None
+            line.price_ambiguous = False
+    return draft
+
+
+def explicit_dates_from_text(text: str, today) -> tuple:
+    """Dates explicites seulement (jamais inventées) : (transaction, échéance).
+
+    « hier » / « avant-hier » / date passée → transaction ; « demain » /
+    « dans X jours » / date future → échéance. Aucun marqueur = (None, None)."""
+    normalized = normalize_text(text or "")
+    transaction = None
+    due = None
+    if "avant-hier" in normalized or "avant hier" in normalized:
+        transaction = today - timedelta(days=2)
+    elif "hier" in normalized:
+        transaction = today - timedelta(days=1)
+    elif "aujourd'hui" in normalized or "aujourd’hui" in normalized or "ce jour" in normalized:
+        transaction = today
+    if "demain" in normalized:
+        due = today + timedelta(days=1)
+    m_days = re.search(r"\bdans\s+(\d{1,3})\s+jours?\b", normalized)
+    if m_days:
+        due = today + timedelta(days=int(m_days.group(1)))
+    elif "semaine prochaine" in normalized or "la semaine prochaine" in normalized:
+        due = today + timedelta(days=7)
+    _months = {
+        "janvier": 1, "fevrier": 2, "mars": 3, "avril": 4, "mai": 5, "juin": 6,
+        "juillet": 7, "aout": 8, "septembre": 9, "octobre": 10, "novembre": 11, "decembre": 12,
+    }
+    m_month = re.search(
+        r"\b(\d{1,2})(?:er)?\s+(" + "|".join(_months) + r")\b", normalized
+    )
+    m_numeric = m_month or re.search(r"\b(\d{1,2})[/-](\d{1,2})(?:[/-]\d{2,4})?\b", normalized)
+    if m_numeric and (transaction is None or due is None):
+        try:
+            if m_month:
+                cand = today.replace(
+                    month=_months[m_month.group(2).lower()], day=int(m_month.group(1))
+                )
+            else:
+                cand = today.replace(month=int(m_numeric.group(2)), day=int(m_numeric.group(1)))
+        except (ValueError, IndexError):
+            cand = None
+        if cand is not None:
+            if cand <= today and transaction is None:
+                transaction = cand.date()
+            elif cand > today and due is None:
+                due = cand.date()
+    return transaction, due
+
+
+def compute_missing_fields(draft: SaleExtractionDraft) -> list[str]:
+    """Champs indispensables absents, décidés côté backend (jamais par le modèle)."""
+    if not draft.is_sale:
+        return []
+    missing: list[str] = []
+    for line in draft.lines:
+        if not (line.product_text or "").strip():
+            missing.append("product")
+        if line.quantity is None:
+            missing.append("quantity")
+        if line.unit_price is None and line.line_total is None:
+            missing.append("unit_price")
+    if draft.payment_method == "unknown" and not draft.paid_in_full:
+        missing.append("payment_method")
+    total_due = sum(
+        (ln.line_total or ((ln.quantity or 0) * (ln.unit_price or 0)))
+        for ln in draft.lines
+    )
+    if total_due and (draft.amount_paid or 0) < total_due and not draft.customer_name:
+        missing.append("customer")
+    return sorted(set(missing))
+
+
+def compute_ambiguity(draft: SaleExtractionDraft) -> list[str]:
+    """Ambiguïtés restantes, décidées côté backend."""
+    if not draft.is_sale:
+        return []
+    ambiguity: list[str] = []
+    if any(line.price_ambiguous for line in draft.lines):
+        ambiguity.append("price_basis")
+    if draft.payment_method == "unknown":
+        ambiguity.append("payment_method")
+    return ambiguity
+
+
 class SimulatedSaleExtractionProvider:
     """Deterministic French sale parser. No API call, no cost, fully testable."""
 
@@ -589,7 +750,7 @@ class SimulatedSaleExtractionProvider:
         if amount_paid is not None:
             paid_in_full = False
 
-        return SaleExtractionDraft(
+        draft = SaleExtractionDraft(
             is_sale=bool(lines),
             lines=lines,
             amount_paid=amount_paid,
@@ -598,6 +759,13 @@ class SimulatedSaleExtractionProvider:
             customer_name=customer_name,
             confidence=0.9 if lines else 0.0,
         )
+        ref_now = now or datetime.now(timezone.utc)
+        tx_date, due_date = explicit_dates_from_text(original, ref_now.date())
+        draft.transaction_date = draft.transaction_date or tx_date
+        draft.due_date = draft.due_date or due_date
+        draft.missing_fields = compute_missing_fields(draft)
+        draft.ambiguity = compute_ambiguity(draft)
+        return draft
 
 
 _SYSTEM_PROMPT = """Tu es l'assistant commercial de BizSense AI, un outil de gestion pour de petits commerces à Lomé (Togo).
@@ -616,13 +784,17 @@ Règles:
 - « 2 sacs pour 36000 » ou « 36000 au total » : line_total=36000, unit_price=null, price_ambiguous=false.
 - Raccourcis des commerçants : « vdu » = vendu (is_sale=true) ; « momo », « flooz », « t-money » = payment_method mobile_money ; « 5k » = 5000, « 2.5k » = 2500.
 - Pattern court « vdu 3 sacs de riz 1500 cash » (quantité + produit + montant, sans « à ») : quantity=3, product_text="sacs de riz", unit_price=1500, price_ambiguous=true. Ne totalise jamais toi-même : l'aperçu confirmera.
+- « 4sacs de riz, l'unité est à 4000 » : quantity=4 (même accolée au produit), unit_price=4000, price_ambiguous=false. Ne mets JAMAIS le prix unitaire dans line_total.
 - "amount_paid": montant encaissé, seulement s'il est annoncé comme payé/versé/donné (« il a payé 5000 »), sinon null.
 - "paid_in_full": true si le commerçant dit comptant, tout payé, ou simplement « payé » (« payé en espèces ») sans montant partiel ni crédit ; sinon false.
 - "customer_name": nom du client seulement s'il est explicitement mentionné, sinon null.
 - "is_sale": true seulement si le message décrit une vente de produits identifiables.
+- "intent": "sale" si is_sale, sinon null. "currency": "XOF" seulement si FCFA/XOF est mentionné, sinon null.
+- "transaction_date" / "due_date" : dates ISO (AAAA-MM-JJ) uniquement si le message en mentionne une (« hier », « demain », « dans 3 jours », date écrite), calculées par rapport à la date du message fournie ; sinon null. N'invente jamais une date.
+- "missing_fields" : noms des champs indispensables absents parmi product, quantity, unit_price, payment_method, customer. "ambiguity" : ambiguïtés restantes parmi price_basis, payment_method, customer.
 Réponds uniquement avec un objet JSON conforme au schéma, sans texte autour.
 Schéma:
-{"is_sale": bool, "lines": [{"product_text": str, "quantity": number|null, "unit": str|null, "unit_price": int|null, "line_total": int|null, "price_ambiguous": bool, "raw_excerpt": str|null}], "amount_paid": int|null, "paid_in_full": bool, "payment_method": "cash"|"mobile_money"|"unknown", "discount_total": int, "customer_name": str|null, "notes": str|null, "confidence": number}"""
+{"is_sale": bool, "intent": "sale"|null, "lines": [{"product_text": str, "quantity": number|null, "unit": str|null, "unit_price": int|null, "line_total": int|null, "price_ambiguous": bool, "raw_excerpt": str|null}], "amount_paid": int|null, "payment_received": int|null, "paid_in_full": bool, "payment_method": "cash"|"mobile_money"|"unknown", "discount_total": int, "customer_name": str|null, "currency": "XOF"|null, "transaction_date": "AAAA-MM-JJ"|null, "due_date": "AAAA-MM-JJ"|null, "missing_fields": [str], "ambiguity": [str], "requires_confirmation": true, "notes": str|null, "confidence": number}"""
 
 
 class OpenAISaleExtractionProvider:
@@ -661,7 +833,14 @@ class OpenAISaleExtractionProvider:
             "response_format": {"type": "json_object"},
             "messages": [
                 {"role": "system", "content": _SYSTEM_PROMPT},
-                {"role": "user", "content": (text or "").strip()},
+                {
+                    "role": "user",
+                    "content": (
+                        f"Date du message : {now.date().isoformat()}\n{(text or '').strip()}"
+                        if now is not None
+                        else (text or "").strip()
+                    ),
+                },
             ],
         }
         if self.max_output_tokens:
@@ -860,4 +1039,7 @@ def looks_like_sale_description(text: str | None) -> bool:
     for match in _NUM_THEN_WORD_RE.finditer(normalized):
         if match.group(1) not in _NON_PRODUCT_WORDS:
             return True
+    # Quantité accolée au produit (« 4sacs de riz »), fréquente en saisie rapide.
+    if re.search(r"(?<!\d)\d{1,3}[a-zà-ÿ]{2,}", normalized):
+        return True
     return False

@@ -514,3 +514,143 @@ def test_internal_whatsapp_audio_turn_simulated_transcription_preview(
     from app.models.finance import Transaction
 
     assert db_session.execute(select(Transaction)).scalars().all() == []
+
+
+def test_proactive_sweep_requires_token(raw_client, monkeypatch):
+    _configure_gateway(monkeypatch)
+    assert raw_client.post("/api/internal/whatsapp/proactive-sweep", json={}).status_code == 401
+    assert raw_client.post(
+        "/api/internal/whatsapp/proactive-sweep",
+        json={},
+        headers={"X-BizSense-Internal-Token": "incorrect"},
+    ).status_code == 401
+
+
+def test_proactive_sweep_force_creates_daily_recap_once(raw_client, db_session, auth_context, monkeypatch):
+    """Balayage forcé : un seul bilan quotidien créé, le second passage déduplique."""
+    from datetime import datetime, time, timezone
+
+    from sqlalchemy import select
+
+    from app.core.config import get_settings
+    from app.models.enums import PaymentMethod, TransactionStatus, TransactionType
+    from app.models.finance import Transaction
+    from app.models.intelligence import BusinessNotification
+    from app.models.merchant import FinancialAccount
+    from app.services.whatsapp_proactive_engine import (
+        reset_recap_sweep_state,
+        set_whatsapp_proactive_consent,
+    )
+
+    settings = _configure_gateway(monkeypatch)
+    monkeypatch.setattr(settings, "whatsapp_recap_enabled", True, raising=False)
+    monkeypatch.setattr(settings, "whatsapp_recap_weekly_enabled", False, raising=False)
+    business_id = auth_context["business_id"]
+    now = datetime.now(timezone.utc)
+    # Même forme que _seed_activity (test_mission13) : le rapport lit les ventes
+    # depuis les tables Sale, pas les transactions brutes.
+    from decimal import Decimal
+
+    from app.models.enums import SaleStatus
+    from app.models.sales import Sale, SaleLine
+
+    when = datetime.combine(now.date(), time(12, 0), tzinfo=timezone.utc)
+    sale = Sale(
+        business_id=business_id,
+        status=SaleStatus.CONFIRMED,
+        sale_date=when,
+        subtotal=2000,
+        total_amount=2000,
+        amount_paid=2000,
+        amount_due=0,
+        payment_method="cash",
+    )
+    db_session.add(sale)
+    db_session.flush()
+    db_session.add(
+        SaleLine(
+            business_id=business_id,
+            sale_id=sale.id,
+            description="Sac de riz",
+            quantity=Decimal("1"),
+            unit="sac",
+            unit_price=2000,
+            line_total=2000,
+        )
+    )
+    db_session.add(
+        Transaction(
+            business_id=business_id,
+            type=TransactionType.EXPENSE,
+            status=TransactionStatus.CONFIRMED,
+            amount=500,
+            currency="XOF",
+            payment_method=PaymentMethod.CASH,
+            category="transport",
+            description="transport",
+            occurred_at=when,
+        )
+    )
+    set_whatsapp_proactive_consent(db_session, business_id, True)
+    db_session.commit()
+    reset_recap_sweep_state()
+
+    headers = {"X-BizSense-Internal-Token": "test-internal-token-long-enough-32"}
+    first = raw_client.post(
+        "/api/internal/whatsapp/proactive-sweep", json={"force": True}, headers=headers
+    )
+    assert first.status_code == 200, first.text
+    assert first.json()["recaps_created"] >= 1
+
+    daily = db_session.execute(
+        select(BusinessNotification).where(
+            BusinessNotification.business_id == business_id,
+            BusinessNotification.dedup_key.startswith("recap:daily:"),
+        )
+    ).scalars().all()
+    assert len(daily) == 1
+
+    second = raw_client.post(
+        "/api/internal/whatsapp/proactive-sweep", json={"force": True}, headers=headers
+    )
+    assert second.status_code == 200, second.text
+    assert second.json()["recaps_created"] == 0
+
+
+def test_notification_sender_prefers_baileys_gateway(monkeypatch):
+    """Gateway Baileys configurée : les notifications partent en texte libre
+    via /send, jamais via un template Meta."""
+    from types import SimpleNamespace
+
+    import app.messaging.baileys as baileys_mod
+    from app.core.config import get_settings
+    from app.services.notification_worker import build_whatsapp_sender
+
+    captured = {}
+
+    class FakeBaileysProvider:
+        def __init__(self, base_url=None, token=None, **_kwargs):
+            captured["base_url"] = base_url
+            captured["token"] = token
+
+        async def send_text(self, to, body, metadata=None):
+            captured["to"] = to
+            captured["body"] = body
+            return {"accepted": True, "external_message_id": "ext-1"}
+
+    monkeypatch.setattr(baileys_mod, "BaileysGatewayProvider", FakeBaileysProvider)
+    settings = get_settings()
+    monkeypatch.setattr(settings, "baileys_internal_enabled", True, raising=False)
+    monkeypatch.setattr(settings, "baileys_gateway_url", "https://gateway.example.com", raising=False)
+    monkeypatch.setattr(settings, "baileys_internal_token", "t" * 64, raising=False)
+
+    sender = build_whatsapp_sender()
+    notification = SimpleNamespace(
+        title="Bilan du jour",
+        body="Chiffre d'affaires : 2 000 FCFA",
+        data_json='{"whatsapp_template":"do_not_use"}',
+    )
+    result = sender(notification, "22890000000")
+    assert captured["to"] == "22890000000"
+    assert "Bilan du jour" in captured["body"]
+    assert result["external_message_id"] == "ext-1"
