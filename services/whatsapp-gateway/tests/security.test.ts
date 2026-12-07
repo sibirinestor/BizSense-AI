@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { allowedPrivateAudioMessage, allowedPrivateTextMessage } from '../src/security.js';
+import { allowedPrivateAudioMessage, allowedPrivatePollVoteMessage, allowedPrivateTextMessage } from '../src/security.js';
 
 const allowlist = new Set(['22890000001']);
 const event = (remoteJid: string, fromMe = false) => ({
@@ -94,4 +94,36 @@ test('accepts allowlisted private voice notes with descriptor only', () => {
   assert.equal(allowedPrivateAudioMessage(voice('22890000001@s.whatsapp.net', true), allowlist), null);
   // Text extraction ignores pure audio messages (no silent text path).
   assert.equal(allowedPrivateTextMessage(voice('22890000001@s.whatsapp.net'), allowlist), null);
+});
+
+test('accepts votes on our own polls only, with voter identity candidates', () => {
+  const vote = (fromMeCreation: boolean) => ({
+    key: {
+      remoteJid: '123456789012345@lid',
+      remoteJidAlt: '22890000001@s.whatsapp.net',
+      fromMe: false,
+      id: 'BAE5-vote-0001',
+    },
+    message: {
+      pollUpdateMessage: {
+        pollCreationMessageKey: { id: 'POLL-1', fromMe: fromMeCreation },
+        vote: { encPayload: new Uint8Array([1, 2, 3]), encIv: new Uint8Array([4, 5]) },
+      },
+    },
+  });
+  const accepted = allowedPrivatePollVoteMessage(vote(true), allowlist);
+  assert.equal(accepted?.sender, '22890000001');
+  assert.equal(accepted?.pollId, 'POLL-1');
+  assert.equal(accepted?.replyJid, '123456789012345@lid');
+  assert.deepEqual(accepted?.voterJidCandidates, [
+    '22890000001@s.whatsapp.net',
+    '123456789012345@lid',
+  ]);
+  // Sondage d'un autre que le bot : ignoré.
+  assert.equal(allowedPrivatePollVoteMessage(vote(false), allowlist), null);
+  // Vote sans charge utile : ignoré.
+  assert.equal(allowedPrivatePollVoteMessage({
+    key: { remoteJid: '22890000001@s.whatsapp.net', fromMe: false, id: 'BAE5-vote-0002' },
+    message: { pollUpdateMessage: { pollCreationMessageKey: { id: 'POLL-1', fromMe: true }, vote: {} } },
+  }, allowlist), null);
 });
