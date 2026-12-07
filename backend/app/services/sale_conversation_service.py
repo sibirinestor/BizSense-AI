@@ -403,6 +403,42 @@ def _clean_customer_answer(text: str) -> str:
     return cleaned.strip(" .,!?:;")
 
 
+# « Pas de dette / pas de crédit / comptant » : le commerçant dit explicitement
+# qu'il n'y a AUCUN crédit. Ces formulations ne sont jamais un nom de client.
+_NO_CREDIT_RE = re.compile(
+    r"\b(?:pas\s+de\s+(?:credit|dette)|aucun(?:e)?\s+(?:credit|dette)|"
+    r"sans\s+(?:credit|dette)|pas\s+de\s+client|aucun\s+client|"
+    r"comptant|au\s+comptant|vente\s+au\s+comptant)\b"
+)
+_MOBILE_MONEY_WORDS = ("momo", "mobile", "flooz", "tmoney", "wave", "orange")
+_CASH_WORDS = ("cash", "espece", "especes", "liquide", "caisse")
+
+
+def _payment_method_from_words(normalized: str) -> str | None:
+    if any(word in normalized for word in _MOBILE_MONEY_WORDS):
+        return "mobile_money"
+    if any(word in normalized for word in _CASH_WORDS):
+        return "cash"
+    return None
+
+
+def _apply_no_credit_answer(payload: SaleDraftPayload, answer: str) -> bool:
+    """« Pas de dette mais en espèces » : vente comptant, aucun client, aucun reste.
+
+    Vrai seulement si la réponse affirme explicitement l'absence de crédit —
+    jamais déduit d'un simple silence."""
+    normalized = normalize_text(answer)
+    if not _NO_CREDIT_RE.search(normalized):
+        return False
+    payload.paid_in_full = True
+    payload.customer_id = None
+    payload.customer_name = None
+    method = _payment_method_from_words(normalized)
+    if method is not None:
+        payload.payment_method = method
+    return True
+
+
 def _customer_name_from_answer(text: str) -> str | None:
     """Nom de client dans une réponse de clarification, même groupée.
 
@@ -411,6 +447,14 @@ def _customer_name_from_answer(text: str) -> str | None:
     est acceptée si elle ressemble à un nom ; sinon seul le premier segment
     (avant « et », virgule ou point-virgule) est retenu, jamais une phrase.
     """
+    normalized = normalize_text(text)
+    if _NO_CREDIT_RE.search(normalized):
+        return None
+    if normalized.strip(" .,!?:;") in {
+        "cash", "en cash", "espece", "especes", "en espece", "en especes",
+        "liquide", "en liquide", "momo", "mobile money", "en mobile money",
+    }:
+        return None
     name = _clean_customer_answer(text)
     if name and not re.search(r"\d", name) and len(name.split()) <= 5:
         return name
@@ -861,6 +905,12 @@ def _apply_clarification_answer(
     if not answer:
         return False
 
+    # « Pas de dette / pas de crédit / comptant » répond à n'importe quelle
+    # question de paiement/client en cours : vente payée, sans client à
+    # créditer. Les autres champs manquants seront reposés ensuite.
+    if _apply_no_credit_answer(payload, answer):
+        return True
+
     if question.kind in {"product"} and question.line_index is not None:
         line = payload.lines[question.line_index]
         if _free_product_instruction(answer):
@@ -896,11 +946,27 @@ def _apply_clarification_answer(
         return True
 
     if question.kind == "quantity" and question.line_index is not None:
+        line = payload.lines[question.line_index]
+        normalized_quantity_answer = normalize_text(answer)
+        if re.search(r"\b(?:fcfa|cfa|xof|francs?)\b", normalized_quantity_answer) or re.search(
+            r"\d\s*f\b", normalized_quantity_answer
+        ):
+            # « 5000 f » répond au prix, pas à la quantité : ne jamais en
+            # faire une quantité (5000 unités à 1 FCFA !).
+            amount = parse_amount_value(answer)
+            if amount is not None and line.unit_price is None:
+                line.unit_price = amount
+                line.price_source = "merchant"
+            question.text = (
+                "C'est le prix que je note, mais combien d'unités as-tu vendues ? "
+                "(par exemple : 4)"
+            )
+            return False
         quantity = parse_quantity_value(answer)
         if quantity is None:
             question.text = "Donne-moi la quantité en chiffres (par exemple : 2 ou 1,5)."
             return False
-        payload.lines[question.line_index].quantity = quantity
+        line.quantity = quantity
         return True
 
     if question.kind == "price_basis" and question.line_index is not None:
@@ -1006,21 +1072,19 @@ def _apply_clarification_answer(
         # La même réponse peut aussi contenir le paiement (« encaissé en
         # mobile money ») : on l'applique au lieu de le perdre.
         normalized_answer = normalize_text(answer)
-        if any(
-            word in normalized_answer
-            for word in ("momo", "mobile", "flooz", "tmoney", "wave", "orange")
-        ):
-            payload.payment_method = "mobile_money"
-        elif any(
-            word in normalized_answer for word in ("cash", "espece", "liquide", "caisse")
-        ):
-            payload.payment_method = "cash"
+        bundled_method = _payment_method_from_words(normalized_answer)
+        if bundled_method is not None:
+            payload.payment_method = bundled_method
         m_paid = _PAID_RE.search(answer)
         if m_paid:
             bundled_paid = parse_amount_value(m_paid.group("amount"))
             if bundled_paid is not None:
                 payload.amount_paid = bundled_paid
                 payload.paid_in_full = False
+        elif bundled_method is not None:
+            # « Kossi, en espèces » sans montant partiel : le moyen de
+            # paiement énoncé vaut encaissement intégral, pas un crédit.
+            payload.paid_in_full = True
         candidates = _customers_named(db, business_id=business_id, name=payload.customer_name)
         if len(candidates) == 1:
             payload.customer_id = candidates[0].id

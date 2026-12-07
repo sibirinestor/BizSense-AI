@@ -1,8 +1,6 @@
 import { randomBytes } from 'node:crypto';
 import { generateMessageIDV2, generateWAMessageFromContent, proto, type WASocket } from '@whiskeysockets/baileys';
 import type { GatewayReply } from './backend-client.js';
-import { registerPoll, uniqueJidCandidates, type PollChoice } from './poll-votes.js';
-import { registerEventChoice, type EventChoice } from './event-choices.js';
 
 function safeString(value: unknown, max: number): string {
   return typeof value === 'string' ? value.slice(0, max) : '';
@@ -115,11 +113,6 @@ export async function sendButtonTestVariants(socket: WASocket, jid: string): Pro
   }
 }
 
-function creatorJidCandidates(socket: WASocket): string[] {
-  const user = socket.user as { id?: string; lid?: string } | undefined;
-  return uniqueJidCandidates([user?.id, user?.lid]);
-}
-
 export async function sendBaileysReply(socket: WASocket, jid: string, reply: GatewayReply): Promise<void> {
   const fallback = safeString(reply.fallback_text || reply.body, 4000);
 
@@ -166,84 +159,68 @@ export async function sendBaileysReply(socket: WASocket, jid: string, reply: Gat
   // Texte complet d'abord : toujours visible, jamais de silence.
   await sendTextFallback();
 
-  const firstLine = body.split('\n')[0]?.trim() ?? '';
-
-  // Boutons de confirmation (2-3 choix) : vrais boutons via un événement
-  // WhatsApp (fonction grand public affichée par les clients, envoyée par
-  // le chemin d'envoi normal). Les trois réponses Participe/Peut-être/Non
-  // sont mappées dans l'ordre sur les choix, expliqué dans la description.
-  if (buttons.length >= 2) {
-    const choices: EventChoice[] = buttons;
-    const hint =
-      choices.length >= 3
-        ? `Boutons ci-dessous, dans l'ordre : premier = ${choices[0].title}, deuxième = ${choices[1].title}, troisième = ${choices[2].title}.`
-        : `Boutons ci-dessous : premier = ${choices[0].title}, dernier = ${choices[1].title}.`;
-    const name = safeString(header && header !== 'BizSense AI' ? header : firstLine || body, 100) || 'BizSense AI';
-    const description = safeString(`${body.slice(0, 300)}\n\n${hint}`, 500);
-    const encKey = randomBytes(32);
-    try {
-      const sent = await socket.sendMessage(jid, {
-        event: {
-          name,
-          description,
-          startDate: new Date(Date.now() + 3_600_000),
-          endDate: new Date(Date.now() + 7_200_000),
-          messageSecret: encKey,
-        },
-      });
-      const eventId = sent?.key?.id;
-      if (eventId) {
-        const sentSecret = sent?.message?.messageContextInfo?.messageSecret;
-        registerEventChoice(eventId, {
-          encKey: sentSecret ?? encKey,
-          creatorJids: creatorJidCandidates(socket),
-          choices,
-        });
-      }
-    } catch (error) {
-      console.error('WhatsApp event buttons send failed after text fallback', error instanceof Error ? error.name : 'unknown');
-    }
-    return;
-  }
-
-  // Listes longues : sondage WhatsApp (fonction grand public, même chemin
-  // d'envoi normal) : les types interactifs « business » sont acceptés par
-  // le serveur mais jamais affichés depuis ce compte personnel.
-  const rawChoices: PollChoice[] = sections.flatMap((section) =>
-    section.rows.map((row) => ({ id: row.id, title: row.title })),
-  );
-  const seenTitles = new Set<string>();
-  const choices = rawChoices
-    .filter((choice) => {
-      if (seenTitles.has(choice.title)) return false;
-      seenTitles.add(choice.title);
-      return true;
-    })
-    .slice(0, 12);
-  if (choices.length < 2) return;
-
-  const question = safeString(header && header !== 'BizSense AI' ? header : firstLine || body, 120);
-  const encKey = randomBytes(32);
+  // Boutons/listes natifs WhatsApp (compte professionnel) : quick_reply pour
+  // les confirmations, liste déroulante pour les choix longs. Le sondage et
+  // la carte événement envoyés pendant la transition sur compte personnel
+  // sont retirés — les votes/réponses sur les ANCIENNES bulles restent lus
+  // par le handler (poll-votes/event-choices), sans nouvel envoi.
+  const footer = safeString(interactive.footer ?? '', 60);
   try {
-    const sent = await socket.sendMessage(jid, {
-      poll: {
-        name: question,
-        values: choices.map((choice) => choice.title),
-        selectableCount: 1,
-        messageSecret: encKey,
-      },
-    });
-    const pollId = sent?.key?.id;
-    if (pollId) {
-      const sentSecret = sent?.message?.messageContextInfo?.messageSecret;
-      registerPoll(pollId, {
-        encKey: sentSecret ?? encKey,
-        creatorJids: creatorJidCandidates(socket),
-        choices,
+    const nativeFlow = (specs: Array<{ name: string; params: Record<string, unknown> }>) =>
+      proto.Message.InteractiveMessage.NativeFlowMessage.create({
+        buttons: specs.map(({ name, params }) =>
+          proto.Message.InteractiveMessage.NativeFlowMessage.NativeFlowButton.create({
+            name,
+            buttonParamsJson: JSON.stringify(params),
+          }),
+        ),
+      });
+    const withNativeFlow = (nfm: proto.Message.InteractiveMessage.INativeFlowMessage) =>
+      proto.Message.InteractiveMessage.create({
+        body: proto.Message.InteractiveMessage.Body.create({ text: body }),
+        ...(footer
+          ? { footer: proto.Message.InteractiveMessage.Footer.create({ text: footer }) }
+          : {}),
+        header: proto.Message.InteractiveMessage.Header.create({
+          title: header || 'BizSense AI',
+          hasMediaAttachment: false,
+        }),
+        nativeFlowMessage: nfm,
+      });
+
+    if (buttons.length > 0) {
+      await relayRaw(socket, jid, {
+        interactiveMessage: withNativeFlow(
+          nativeFlow(
+            buttons.map((b) => ({
+              name: 'quick_reply',
+              params: { display_text: b.title, id: b.id },
+            })),
+          ),
+        ),
+      });
+      return;
+    }
+
+    if (sections.length > 0) {
+      await relayRaw(socket, jid, {
+        interactiveMessage: withNativeFlow(
+          nativeFlow([
+            {
+              name: 'list_message',
+              params: {
+                title: safeString(interactive.list_button || 'Voir les options', 20),
+                sections,
+              },
+            },
+          ]),
+        ),
       });
     }
+    // Sans boutons ni sections : le texte complet ci-dessus suffit.
   } catch (error) {
-    // Le sondage a échoué mais le texte complet est déjà parti : simple trace.
-    console.error('WhatsApp poll send failed after text fallback', error instanceof Error ? error.name : 'unknown');
+    // L'interactif a échoué mais le texte complet est déjà parti : aucun
+    // contenu supplémentaire à renvoyer, juste tracer l'échec (sans données).
+    console.error('WhatsApp interactive send failed after text fallback', error instanceof Error ? error.name : 'unknown');
   }
 }
