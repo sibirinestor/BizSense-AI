@@ -1,3 +1,5 @@
+from decimal import Decimal
+
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -77,6 +79,8 @@ def create_product(
         unit=payload.unit,
         purchase_price=payload.purchase_price,
         sale_price=payload.sale_price,
+        track_stock=bool(payload.track_stock or payload.initial_quantity is not None),
+        quantity=payload.initial_quantity if payload.initial_quantity is not None else Decimal("0"),
     )
     db.add(product)
     db.commit()
@@ -124,6 +128,10 @@ def update_product(
         product.purchase_price = payload.purchase_price
     if "sale_price" in payload.model_fields_set:
         product.sale_price = payload.sale_price
+    if "track_stock" in payload.model_fields_set and payload.track_stock is not None:
+        product.track_stock = payload.track_stock
+    if "quantity" in payload.model_fields_set and payload.quantity is not None:
+        product.quantity = payload.quantity
     if payload.is_active is not None:
         product.is_active = payload.is_active
 
