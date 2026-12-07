@@ -1430,13 +1430,28 @@ async def _handle_new_sale_attempt(
         return None
     # Plusieurs opérations dans un même message (« vendu 2 sacs à 1500 chacun,
     # transport 500 cash ») : le chemin générique les prévisualise toutes
-    # ensemble plutôt que d'en perdre une silencieusement.
+    # ensemble plutôt que d'en perdre une silencieusement. Une simple précision
+    # de paiement (« payé 36 000 en cash ») reste dans le brouillon de vente.
     _parts = _split_operations(text)
-    if len(_parts) > 1 and any(
-        _extract_amounts(part) and not looks_like_sale_description(part)
-        for part in _parts
-    ):
-        return None
+    if len(_parts) > 1:
+        _other_op_starters = (
+            "transport", "taxi", "carburant", "essence", "gasoil", "loyer",
+            "électricité", "electricite", "courant", "internet", "forfait",
+            "téléphone", "telephone", "fournisseur", "stock", "marchandise",
+            "transfert", "retrait", "rembours", "acheté", "achat",
+        )
+
+        def _starts_other_op(part: str) -> bool:
+            head = " ".join(part.lower().split()[:3])
+            return any(word in head for word in _other_op_starters)
+
+        if any(
+            _extract_amounts(part)
+            and not looks_like_sale_description(part)
+            and _starts_other_op(part)
+            for part in _parts
+        ):
+            return None
     if has_negative_amount(text):
         msg = await _reply(db, provider, conversation, wa_id, INVALID_AMOUNT_MESSAGE)
         return [msg], ConversationState.IDLE
