@@ -639,6 +639,12 @@ def answer_business_question(
     if not english and re.match(r"\s*balance\b", cleaned.lower()):
         return _answer_day_summary(db, business_id=business_id, today=today)
 
+    # Compte bancaire : jamais inventé — seuls caisse et Mobile Money sont suivis.
+    if not english and ("bancaire" in cleaned.lower() or "banque" in cleaned.lower()):
+        tracked = _answer_balance(db, business_id=business_id, locale=locale)
+        intro = "Je ne suis que tes soldes caisse et Mobile Money — pas de compte bancaire."
+        return f"{intro}\n\n{tracked}" if tracked else intro
+
     if (
         balance_re.search(cleaned)
         or (not english and _EXPECTED_BALANCE.search(cleaned))

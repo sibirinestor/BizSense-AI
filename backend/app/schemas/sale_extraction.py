@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from datetime import datetime
+from datetime import date, datetime
 from decimal import Decimal
 from typing import Literal
 
@@ -39,23 +39,51 @@ class SaleExtractionDraft(StrictSchema):
     """
 
     is_sale: bool = False
+    intent: str | None = Field(default=None, max_length=32)
     lines: list[ExtractedSaleLine] = Field(default_factory=list)
     amount_paid: int | None = Field(default=None, ge=0)
+    # Alias explicite du montant encaissé (miroir de amount_paid, jamais inventé).
+    payment_received: int | None = Field(default=None, ge=0)
     paid_in_full: bool = False
     payment_method: Literal["cash", "mobile_money", "unknown"] = "unknown"
     discount_total: int = Field(default=0, ge=0)
     customer_name: str | None = Field(default=None, max_length=160)
+    currency: str | None = Field(default=None, max_length=8)
+    transaction_date: date | None = None
+    due_date: date | None = None
+    missing_fields: list[str] = Field(default_factory=list)
+    ambiguity: list[str] = Field(default_factory=list)
+    requires_confirmation: bool = True
     notes: str | None = Field(default=None, max_length=500)
     confidence: float = Field(default=0.0, ge=0.0, le=1.0)
+
+    @field_validator("currency")
+    @classmethod
+    def normalize_currency(cls, value: str | None) -> str | None:
+        # Seule la devise du système est acceptée ; toute autre valeur du
+        # modèle est rejetée en null plutôt qu'inventée.
+        if value is None:
+            return None
+        cleaned = value.strip().upper()
+        return "XOF" if cleaned in {"XOF", "FCFA"} else None
 
     @model_validator(mode="after")
     def validate_consistency(self) -> "SaleExtractionDraft":
         if self.is_sale and not self.lines:
             raise ValueError("a sale draft must contain at least one line")
+        if self.amount_paid is not None:
+            self.payment_received = self.amount_paid
+        elif self.payment_received is not None:
+            self.amount_paid = self.payment_received
+        if self.is_sale:
+            self.requires_confirmation = True
+            if self.intent is None:
+                self.intent = "sale"
         if not self.is_sale and (self.lines or self.amount_paid is not None):
             # A non-sale payload must not smuggle financial facts.
             self.lines = []
             self.amount_paid = None
+            self.payment_received = None
             self.paid_in_full = False
             self.customer_name = None
         return self
@@ -100,6 +128,7 @@ class SaleDraftPayload(StrictSchema):
     source_message_id: str | None = None
     source_text: str = ""
     sale_date: datetime | None = None
+    due_date: datetime | None = None
     lines: list[SaleDraftLine] = Field(default_factory=list)
     customer_id: str | None = None
     customer_name: str | None = None

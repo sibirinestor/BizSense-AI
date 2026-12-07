@@ -160,6 +160,26 @@ def test_k_suffix_amounts():
     assert ops and ops[0].amount == 5000
 
 
+def test_structured_draft_schema_normalizes_currency_and_payment():
+    from app.schemas.sale_extraction import SaleExtractionDraft
+
+    draft = SaleExtractionDraft.model_validate(
+        {
+            "is_sale": True,
+            "intent": "sale",
+            "lines": [{"product_text": "Riz", "quantity": 2, "unit_price": 1500}],
+            "amount_paid": 3000,
+            "payment_method": "cash",
+            "currency": "FCFA",
+            "confidence": 0.9,
+        }
+    )
+    assert draft.currency == "XOF"
+    assert draft.payment_received == 3000
+    assert draft.requires_confirmation is True
+    assert draft.intent == "sale"
+
+
 def test_multi_operation_message_extracts_sale_and_expense():
     # Deux opérations dans un même message dicté : vente (2 × 1500) + transport.
     ops = _extract_ops("j'ai vendu 2 sacs à 1500 chacun, transport 500 cash")

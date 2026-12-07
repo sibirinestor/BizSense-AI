@@ -352,7 +352,14 @@ def _detect_customer_name(text: str, tx_type: TransactionType) -> str | None:
             if cleaned:
                 return cleaned
     if tx_type in {TransactionType.CREDIT_SALE, TransactionType.CUSTOMER_REPAYMENT}:
-        return _extract_name_after_keywords(ntext, ["client", "de", "du"])
+        candidate = _extract_name_after_keywords(ntext, ["client", "de", "du"])
+        # Un nom de produit courant n'est jamais un client (« sac de riz »).
+        if candidate and _normalize(candidate) in {
+            "riz", "sac", "paquet", "bidon", "carton", "huile", "lait",
+            "sucre", "farine", "eau", "pain", "savon", "ciment", "bouteille",
+        }:
+            return None
+        return candidate
     return None
 
 
