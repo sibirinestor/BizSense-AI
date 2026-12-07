@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import type { WASocket } from '@whiskeysockets/baileys';
-import { sendBaileysReply } from '../src/interactive.js';
+import { sendBaileysReply, sendButtonTestVariants } from '../src/interactive.js';
 import { hasPoll } from '../src/poll-votes.js';
 
 type SendCall = [string, Record<string, unknown>];
@@ -73,6 +73,28 @@ test('sends complete text first, then a poll voters can tap', async () => {
   await sendBaileysReply(socket, '22890000001@s.whatsapp.net', { kind: 'text', body: 'Simple' });
   assert.equal(calls.length, 5);
   assert.deepEqual(calls[4][1], { text: 'Simple' });
+});
+
+test('button test variants send the four labelled shapes in order', async () => {
+  const relayed: Array<[string, Record<string, unknown>]> = [];
+  const sent: Array<[string, Record<string, unknown>]> = [];
+  const socket = {
+    user: { id: '22873394050:6@s.whatsapp.net' },
+    relayMessage: async (...args: unknown[]) => { relayed.push(args as [string, Record<string, unknown>]); },
+    sendMessage: async (...args: unknown[]) => {
+      sent.push(args as [string, Record<string, unknown>]);
+      return { key: { id: 'EVT-1' } };
+    },
+  } as unknown as WASocket;
+
+  await sendButtonTestVariants(socket, '22890000001@s.whatsapp.net');
+
+  assert.equal(relayed.length, 3);
+  assert.ok(relayed[0][1].buttonsMessage, 'A: boutons classiques');
+  assert.ok(relayed[1][1].templateMessage, 'B: modèle à boutons');
+  assert.ok(relayed[2][1].listMessage, 'C: liste classique');
+  assert.equal(sent.length, 1);
+  assert.ok(sent[0][1].event, 'D: événement');
 });
 
 test('when the poll send fails, the complete text was already sent', async () => {

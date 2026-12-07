@@ -1,10 +1,117 @@
 import { randomBytes } from 'node:crypto';
-import type { WASocket } from '@whiskeysockets/baileys';
+import { generateMessageIDV2, generateWAMessageFromContent, proto, type WASocket } from '@whiskeysockets/baileys';
 import type { GatewayReply } from './backend-client.js';
 import { registerPoll, uniqueJidCandidates, type PollChoice } from './poll-votes.js';
 
 function safeString(value: unknown, max: number): string {
   return typeof value === 'string' ? value.slice(0, max) : '';
+}
+
+async function relayRaw(socket: WASocket, jid: string, message: proto.IMessage): Promise<void> {
+  const messageId = generateMessageIDV2(socket.user?.id ?? '');
+  const full = generateWAMessageFromContent(jid, message, { messageId, userJid: socket.user?.id ?? '' });
+  const body = full.message ?? {};
+  (body as proto.IMessage).messageContextInfo = proto.MessageContextInfo.create({
+    messageSecret: randomBytes(32),
+  });
+  await socket.relayMessage(jid, body, { messageId });
+}
+
+/**
+ * Diagnostic boutons (commande « testboutons ») : envoie quatre variantes
+ * étiquetées A/B/C/D pour découvrir lesquelles le client du commerçant
+ * affiche réellement depuis ce compte personnel. Les identifiants tapés
+ * (lang:…, menu:back, remind:status, menu:9) sont de vrais identifiants
+ * que le backend sait traiter.
+ */
+export async function sendButtonTestVariants(socket: WASocket, jid: string): Promise<void> {
+  const attempts: Array<() => Promise<void>> = [
+    // A — boutons classiques (buttonsMessage hérité).
+    () =>
+      relayRaw(socket, jid, {
+        buttonsMessage: proto.Message.ButtonsMessage.create({
+          contentText: 'Test A — boutons classiques. Tape « Français » ou « English ».',
+          footerText: 'Test A',
+          headerType: proto.Message.ButtonsMessage.HeaderType.TEXT,
+          buttons: [
+            { id: 'lang:fr', title: 'Français' },
+            { id: 'lang:en', title: 'English' },
+          ].map((b) =>
+            proto.Message.ButtonsMessage.Button.create({
+              buttonId: b.id,
+              buttonText: { displayText: b.title },
+              type: proto.Message.ButtonsMessage.Button.Type.RESPONSE,
+            }),
+          ),
+        }),
+      }),
+    // B — modèle à boutons (templateMessage hydrated).
+    () =>
+      relayRaw(socket, jid, {
+        templateMessage: proto.Message.TemplateMessage.create({
+          hydratedFourRowTemplate: proto.Message.TemplateMessage.HydratedFourRowTemplate.create({
+            hydratedTitleText: 'Test B',
+            hydratedContentText: 'Test B — boutons modèle. Tape « English » ou « Menu ».',
+            hydratedFooterText: 'Test B',
+            hydratedButtons: [
+              proto.TemplateButton.create({
+                index: 0,
+                quickReplyButton: proto.TemplateButton.QuickReplyButton.create({
+                  displayText: 'English',
+                  id: 'lang:en',
+                } as never),
+              }),
+              proto.TemplateButton.create({
+                index: 1,
+                quickReplyButton: proto.TemplateButton.QuickReplyButton.create({
+                  displayText: 'Menu',
+                  id: 'menu:back',
+                } as never),
+              }),
+            ],
+          } as unknown as proto.Message.TemplateMessage.IHydratedFourRowTemplate),
+        }),
+      }),
+    // C — liste classique (listMessage hérité).
+    () =>
+      relayRaw(socket, jid, {
+        listMessage: proto.Message.ListMessage.create({
+          title: 'BizSense AI',
+          description: 'Test C — liste classique. Choisis une option ci-dessous.',
+          buttonText: 'Voir les options',
+          footerText: 'Test C',
+          listType: proto.Message.ListMessage.ListType.SINGLE_SELECT,
+          sections: [
+            {
+              title: 'Test C',
+              rows: [
+                { rowId: 'remind:status', title: 'Rappels', description: 'État des rappels' },
+                { rowId: 'menu:9', title: 'Langue', description: 'Choisir la langue' },
+              ],
+            },
+          ],
+        }),
+      }),
+    // D — événement avec boutons de réponse (fonction grand public).
+    async () => {
+      await socket.sendMessage(jid, {
+        event: {
+          name: 'Test D — événement',
+          description: 'Tape une des réponses ci-dessous pour tester les boutons événement.',
+          startDate: new Date(Date.now() + 3_600_000),
+          endDate: new Date(Date.now() + 7_200_000),
+        },
+      });
+    },
+  ];
+
+  for (const attempt of attempts) {
+    try {
+      await attempt();
+    } catch (error) {
+      console.error('WhatsApp button test variant failed', error instanceof Error ? error.name : 'unknown');
+    }
+  }
 }
 
 function creatorJidCandidates(socket: WASocket): string[] {
