@@ -24,7 +24,34 @@ def build_whatsapp_sender() -> Callable[[Any, str], dict[str, Any]]:
     """Construit l'expéditeur WhatsApp utilisé par le worker.
 
     Aucun envoi réseau n'a lieu si ``WHATSAPP_PROVIDER`` vaut ``simulated``.
+    Si la gateway Baileys est configurée, les notifications partent en texte
+    libre via le bot connecté (POST /send) — jamais via un template Meta.
     """
+
+    from app.core.config import get_settings
+
+    _settings = get_settings()
+    _gateway_url = (getattr(_settings, "baileys_gateway_url", "") or "").strip()
+    if (
+        getattr(_settings, "baileys_internal_enabled", False)
+        and _gateway_url
+        and (_settings.baileys_internal_token or "").strip()
+    ):
+        from app.messaging.baileys import BaileysGatewayProvider
+
+        _provider = BaileysGatewayProvider(
+            base_url=_gateway_url, token=_settings.baileys_internal_token
+        )
+
+        def _baileys_sender(notification, recipient):
+            payload = build_whatsapp_payload(notification)
+            result = asyncio.run(_provider.send_text(recipient, payload["text"]))
+            external_id = None
+            if isinstance(result, dict):
+                external_id = result.get("external_message_id") or result.get("message_id")
+            return {"external_message_id": external_id}
+
+        return _baileys_sender
 
     from app.api.deps import get_messaging_provider
 

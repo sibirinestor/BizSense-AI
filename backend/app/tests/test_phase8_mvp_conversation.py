@@ -227,8 +227,8 @@ def test_ai_intent_is_explicit_when_provider_is_disabled(client, db_session, aut
     response = _sim(client, number, "Analyse ma dernière clôture")
     assert response.status_code == 200
     body = response.json()["outbound_messages"][0]["body_text"].lower()
-    assert "analyse ia" in body
-    assert "pas configurée" in body
+    assert "je ne peux pas faire cette analyse" in body
+    assert "pas configurée" not in body
     assert len(client.get("/api/transactions").json()) == 1
 
 
@@ -388,3 +388,13 @@ def test_create_product_with_initial_stock_and_patch_quantity(client):
     patched = client.patch(f"/api/products/{body['id']}", json={"quantity": 30})
     assert patched.status_code == 200, patched.text
     assert float(patched.json()["quantity"]) == 30
+
+
+def test_technical_failure_messages_are_plain_for_merchants():
+    """Aucun message technique (provider, configuration serveur…) ne doit
+    partir tel quel vers le commerçant."""
+    from app.services.message_processor import SALE_AI_UNAVAILABLE_MESSAGE
+
+    assert "service de compréhension" not in SALE_AI_UNAVAILABLE_MESSAGE
+    assert "Réessaie dans un instant" in SALE_AI_UNAVAILABLE_MESSAGE
+    assert "rien n'a été enregistré" in SALE_AI_UNAVAILABLE_MESSAGE

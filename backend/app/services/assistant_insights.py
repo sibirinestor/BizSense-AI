@@ -477,9 +477,8 @@ async def answer_business_question_with_ai(
         if _closes or base is not None:
             return _combine_answer(
                 base,
-                "L'analyse IA n'est pas configurée sur ce serveur. "
-                "Les chiffres ci-dessus restent calculés par le backend ; "
-                "aucune hypothèse n'a été inventée.",
+                "Je ne peux pas faire cette analyse pour le moment. "
+                "Les chiffres ci-dessus sont vérifiés, rien n'est inventé.",
             )
         return None
 
@@ -506,15 +505,15 @@ async def answer_business_question_with_ai(
     except AIAnalysisServiceError as exc:
         if exc.error_code in {"provider_disabled", "configuration_error", "authentication_error"}:
             note = (
-                "L'analyse IA n'est pas configurée ou a refusé l'authentification. "
-                "Aucune analyse n'a été inventée."
+                "Je ne peux pas faire cette analyse pour le moment. "
+                "Aucun chiffre n'a été inventé."
             )
         elif exc.error_code in {"snapshot_error", "not_found"}:
             note = "La clôture n'est plus disponible pour l'analyse."
         else:
             note = (
-                "L'analyse IA est temporairement indisponible. "
-                "Les chiffres ci-dessus restent valides."
+                "Je ne peux pas faire cette analyse pour le moment. "
+                "Les chiffres ci-dessus restent vérifiés."
             )
         if base is None:
             return None
@@ -524,8 +523,8 @@ async def answer_business_question_with_ai(
             return None
         return _combine_answer(
             base,
-            "L'analyse IA est temporairement indisponible. "
-            "Les chiffres ci-dessus restent valides.",
+            "Je ne peux pas faire cette analyse pour le moment. "
+            "Les chiffres ci-dessus restent vérifiés.",
         )
 
     return _combine_answer(base, _format_ai_analysis(payload, closes[0]))
@@ -949,13 +948,13 @@ async def answer_general_question_with_ai(
     settings = get_settings()
     if (settings.financial_analysis_provider or "none").strip().lower() not in {"rodium"}:
         return (
-            "L'assistant IA n'est pas configuré sur ce serveur. "
-            "Les chiffres calculés par le backend restent disponibles."
+            "Je ne peux pas te répondre en détail pour le moment. "
+            "Demande-moi un chiffre précis, par exemple : « Quel est mon solde ? »"
         )
     if not (settings.rodium_api_key or "").strip():
         return (
-            "L'assistant IA n'est pas configuré sur ce serveur. "
-            "Les chiffres calculés par le backend restent disponibles."
+            "Je ne peux pas te répondre en détail pour le moment. "
+            "Demande-moi un chiffre précis, par exemple : « Quel est mon solde ? »"
         )
 
     period = _detect_period(cleaned)
@@ -981,15 +980,15 @@ async def answer_general_question_with_ai(
     model = resolved[1] if resolved else (settings.rodium_model or "").strip()
     if not model:
         return (
-            "L'assistant IA n'est pas configuré sur ce serveur. "
-            "Les chiffres calculés par le backend restent disponibles."
+            "Je ne peux pas te répondre en détail pour le moment. "
+            "Demande-moi un chiffre précis, par exemple : « Quel est mon solde ? »"
         )
 
     api_url = (settings.rodium_api_url or "").strip().rstrip("/")
     if not api_url:
         return (
-            "L'assistant IA n'est pas configuré sur ce serveur. "
-            "Les chiffres calculés par le backend restent disponibles."
+            "Je ne peux pas te répondre en détail pour le moment. "
+            "Demande-moi un chiffre précis, par exemple : « Quel est mon solde ? »"
         )
     endpoint = f"{api_url}/chat/completions"
 
@@ -1044,8 +1043,8 @@ async def answer_general_question_with_ai(
         )
     except Exception:
         return (
-            "L'assistant IA est temporairement indisponible. "
-            "Les chiffres calculés par le backend restent valides."
+            "Je ne peux pas te répondre en détail pour le moment. "
+            "Réessaie dans un instant, ou demande-moi un chiffre précis."
         )
 
     try:
@@ -1053,13 +1052,13 @@ async def answer_general_question_with_ai(
         content = data["choices"][0]["message"]["content"]
     except Exception:
         return (
-            "L'assistant IA est temporairement indisponible. "
-            "Les chiffres calculés par le backend restent valides."
+            "Je ne peux pas te répondre en détail pour le moment. "
+            "Réessaie dans un instant, ou demande-moi un chiffre précis."
         )
     if not isinstance(content, str) or not content.strip():
         return (
-            "L'assistant IA est temporairement indisponible. "
-            "Les chiffres calculés par le backend restent valides."
+            "Je ne peux pas te répondre en détail pour le moment. "
+            "Réessaie dans un instant, ou demande-moi un chiffre précis."
         )
     cleaned_content = content.strip()
     if not _reply_numbers_are_grounded(cleaned_content, context=context, labels=period_labels):

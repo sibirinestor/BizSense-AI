@@ -197,8 +197,8 @@ SALE_PENDING_EXPIRED_MESSAGE = (
     "Renvoie la vente pour recommencer."
 )
 SALE_AI_UNAVAILABLE_MESSAGE = (
-    "Le service de compréhension des ventes est momentanément indisponible. "
-    "Rien n'a été enregistré. Réessaie dans un instant ou envoie la vente par écrit."
+    "Je n'ai pas pu traiter ton message pour le moment. "
+    "Réessaie dans un instant — rien n'a été enregistré."
 )
 SALE_AI_INVALID_MESSAGE = (
     "Je n'ai pas réussi à comprendre cette vente. Rien n'a été enregistré. "
