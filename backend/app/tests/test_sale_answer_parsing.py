@@ -134,6 +134,32 @@ def test_merchant_refund_is_outgoing_expense_not_repayment():
     assert str(ops[0].transaction_type).endswith("CUSTOMER_REPAYMENT")
 
 
+def test_expense_by_category_name_only():
+    # « transport 700 » : le nom du poste suffit, sans verbe « payer ».
+    ops = _extract_ops("transport 700")
+    assert ops and str(ops[0].transaction_type).endswith("EXPENSE")
+    assert ops[0].amount == 700
+    assert getattr(ops[0], "category", None) == "transport"
+
+
+def test_stock_purchase_total_quantity_times_unit_price():
+    ops = _extract_ops("j'ai acheté 10 sacs de riz à 4000 pour stocker, payé cash")
+    assert ops and str(ops[0].transaction_type).endswith("STOCK_PURCHASE")
+    assert ops[0].amount == 40000
+
+
+def test_customer_who_pays_his_debt_is_extracted():
+    ops = _extract_ops("Kossi a payé sa dette de 5000 en cash")
+    assert ops and str(ops[0].transaction_type).endswith("CUSTOMER_REPAYMENT")
+    assert ops[0].customer_name == "Kossi"
+    assert ops[0].amount == 5000
+
+
+def test_k_suffix_amounts():
+    ops = _extract_ops("j'ai vendu 2 sacs de riz 5k cash")
+    assert ops and ops[0].amount == 5000
+
+
 def test_paid_variants_still_match():
     for text, expected in [
         ("payé 40 000 en cash", 40000),
