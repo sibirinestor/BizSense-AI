@@ -217,6 +217,19 @@ FALLBACK_MESSAGE = (
     "Écris « menu » pour les options ou « aide » pour plus d'exemples."
 )
 
+DISCOVERY_MESSAGE = (
+    "Bonjour 👋 Bienvenue sur BizSense AI, ton assistant de gestion commerciale et financière.\n\n"
+    "Je peux t'aider ici même, sur WhatsApp :\n"
+    "• enregistrer tes ventes, dépenses et crédits clients — toujours avec confirmation avant d'écrire\n"
+    "• suivre tes soldes caisse et Mobile Money, tes stocks et tes créances\n"
+    "• te donner ton bilan du jour ou de la semaine\n\n"
+    "Écris simplement, par exemple :\n"
+    "• « J'ai vendu 14 sacs de riz à 4 800 »\n"
+    "• « Kossi me doit 10 000 »\n"
+    "• « Quel est mon bilan du jour ? »\n\n"
+    "Dis-moi ce que tu veux enregistrer ou savoir."
+)
+
 MENU_MESSAGE = (
     "Que veux-tu faire ?\n\n"
     "1. Enregistrer une vente\n"
@@ -447,6 +460,17 @@ _CANCEL_ALONE_RE = re.compile(r"^\s*(annuler|annule|cancel)[\s!.,?]*$", re.IGNOR
 
 _MENU_ONLY_RE = re.compile(r"^\s*(menu principal|menu|options?|retour|back)[\s!.,?]*$", re.IGNORECASE)
 _LINK_REQUEST_RE = re.compile(r"\blien\b.*\bsite\b|\bsite\b.*\blien\b", re.IGNORECASE)
+
+# Salutation + intention de découverte (« je souhaite découvrir votre
+# assistant… ») : réponse de présentation déterministe, jamais le repli
+# « je n'ai pas bien compris ». Gardé hors des messages chiffrés (opérations).
+_DISCOVERY_RE = re.compile(
+    r"(?:d[eé]couvrir|je souhaite (?:d[eé]couvrir|conna[iî]tre|essayer)|"
+    r"je voudrais (?:d[eé]couvrir|conna[iî]tre|essayer)|"
+    r"que (?:peux|pouvez|peut)[- ](?:tu|vous) faire|comment (?:ça|ca) marche|"
+    r"[aà] quoi sert|pr[eé]sentez[- ]moi|c'est quoi bizsense)",
+    re.IGNORECASE,
+)
 
 _MENU_CHOICE_RE = re.compile(r"^\s*(?:menu:)?([1-8])[\s!.,?]*$", re.IGNORECASE)
 
@@ -2078,6 +2102,12 @@ async def _handle_turn(
             db, provider, conversation, wa_id,
             "Voici le lien de BizSense AI : https://bizsense-ai.pages.dev",
         )
+        return [msg], ConversationState.IDLE
+
+    # Salutation avec intention de découverte : présentation courte et claire,
+    # jamais le repli générique. Les messages chiffrés restent des opérations.
+    if _DISCOVERY_RE.search(text or "") and not re.search(r"\d", text or ""):
+        msg = await _reply(db, provider, conversation, wa_id, DISCOVERY_MESSAGE)
         return [msg], ConversationState.IDLE
 
     # Planificateur conversationnel central (Claude Haiku 5.5 via RodiumAI).
