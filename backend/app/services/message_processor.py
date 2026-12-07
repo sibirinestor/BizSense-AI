@@ -245,7 +245,9 @@ MENU_MESSAGE = (
     "5. Consulter mes chiffres\n"
     "6. Annuler la dernière opération\n"
     "7. Aide et exemples\n"
-    "8. Conseils et alertes\n\n"
+    "8. Conseils et alertes\n"
+    "9. Langue / Language\n"
+    "10. Rappels et notifications\n\n"
     "Réponds avec un numéro."
 )
 
@@ -281,7 +283,60 @@ MENU_ROWS = [
     {"id": "menu:6", "title": "Annuler la dernière", "description": "Avec confirmation avant annulation"},
     {"id": "menu:7", "title": "Aide et exemples", "description": "Ce que je sais faire"},
     {"id": "menu:8", "title": "Conseils et alertes", "description": "Stock, créances, dépenses"},
+    {"id": "menu:9", "title": "Langue / Language", "description": "Français, English, Mina, Éwé"},
+    {"id": "menu:10", "title": "Rappels et notifications", "description": "Bilan, alertes créances et stock"},
 ]
+
+# Sous-menus à boutons/listes : identifiants namespacés comme les lignes de
+# menu, jamais réutilisés pendant un aperçu (garde-fou « menu obsolète »).
+MENU_BACK_ROW = {"id": "menu:back", "title": "Retour au menu", "description": "Voir toutes les options"}
+
+LANGUAGE_MENU_ROWS = [
+    {"id": "lang:fr", "title": "Français", "description": "Répondre en français"},
+    {"id": "lang:en", "title": "English", "description": "Reply in English for help"},
+    {"id": "lang:mina", "title": "Mina (Gen)", "description": "Préférence notée — bientôt"},
+    {"id": "lang:ewe", "title": "Éwé", "description": "Préférence notée — bientôt"},
+]
+
+LANGUAGE_MENU_MESSAGE = (
+    "Quelle langue préfères-tu ?\n\n"
+    "• Français : écris « langue: français »\n"
+    "• English: type « langue: english »\n"
+    "• Mina (Gen) : écris « langue: mina »\n"
+    "• Éwé : écris « langue: éwé »\n\n"
+    "Mina et Éwé : ta préférence est notée, mais je réponds en français pour l'instant "
+    "(compréhension financière pas encore validée dans ces langues)."
+)
+
+LANGUAGE_MENU_MESSAGE_EN = (
+    "Which language do you prefer?\n\n"
+    "• Français : type « langue: français »\n"
+    "• English: type « langue: english »\n"
+    "• Mina (Gen): type « langue: mina »\n"
+    "• Éwé: type « langue: éwé »\n\n"
+    "Mina and Éwé: your preference is saved, but I reply in French for now "
+    "(financial wording not yet validated in those languages)."
+)
+
+REMINDERS_MENU_MESSAGE = (
+    "🔔 Rappels et notifications\n\n"
+    "Choisis ci-dessous, ou écris simplement :\n"
+    "• « notifications on » — activer bilans et alertes sur WhatsApp\n"
+    "• « notifications off » — tout désactiver\n"
+    "• « qui me doit encore ? » — créances ouvertes\n"
+    "• « stock » — quantités et produits à renouveler\n\n"
+    "Aucun rappel n'enregistre d'opération financière : ce sont des lectures et des alertes."
+)
+
+REMINDERS_MENU_MESSAGE_EN = (
+    "🔔 Reminders and notifications\n\n"
+    "Choose below, or simply type:\n"
+    "• « notifications on » — enable summaries and alerts on WhatsApp\n"
+    "• « notifications off » — disable everything\n"
+    "• « qui me doit encore ? » — open customer credit\n"
+    "• « stock » — quantities and restocking\n\n"
+    "No reminder ever records a financial operation: reminders are reads and alerts only."
+)
 
 # Les boutons de confirmation sont liés à l'aperçu courant. Un ancien bouton
 # resté dans l'historique WhatsApp ne doit jamais agir sur une opération plus
@@ -388,7 +443,10 @@ MENU_MESSAGE_EN = (
     "4. Record a repayment\n"
     "5. Check my figures\n"
     "6. Cancel the last transaction\n"
-    "7. Help and examples\n\n"
+    "7. Help and examples\n"
+    "8. Advice and alerts\n"
+    "9. Language / Langue\n"
+    "10. Reminders and notifications\n\n"
     "Financial previews remain in French until English is fully validated."
 )
 
@@ -539,12 +597,25 @@ _DISCOVERY_RE = re.compile(
     re.IGNORECASE,
 )
 
-_MENU_CHOICE_RE = re.compile(r"^\s*(?:menu:)?([1-8])[\s!.,?]*$", re.IGNORECASE)
+_MENU_CHOICE_RE = re.compile(r"^\s*(?:menu:)?(10|[1-9])[\s!.,?]*$", re.IGNORECASE)
 
 # Un identifiant de ligne ne peut venir que d'un menu interactif : il est
 # reconnu à part pour ne jamais être confondu avec un chiffre tapé.
 _MENU_SELECTION_RE = re.compile(
-    r"^\s*(?:menu:[1-7]|filter:[^\s]+)[\s!.,?]*$", re.IGNORECASE
+    r"^\s*(?:menu:(?:10|[1-9]|back)|filter:[^\s]+|lang:[^\s]+|remind:[^\s]+)[\s!.,?]*$",
+    re.IGNORECASE,
+)
+
+# Ouverture directe des sous-menus Langue / Rappels par un mot seul.
+_LANGUAGE_MENU_RE = re.compile(
+    r"^\s*(?:langue|language|changer de langue|change(?:\s+the)? language|"
+    r"choisir (?:ma |la )?langue)[\s!.,?]*$",
+    re.IGNORECASE,
+)
+_REMINDERS_MENU_RE = re.compile(
+    r"^\s*(?:rappels?|mes rappels|gérer mes rappels|gerer mes rappels|"
+    r"reminders?|mes notifications)[\s!.,?]*$",
+    re.IGNORECASE,
 )
 
 # Boutons liés à un pending : « prefix:pending_id:action ». L'action est
@@ -950,6 +1021,7 @@ async def _send_filter_menu(
                 {"id": "filter:stock", "title": "Stock des produits", "description": "Quantités en stock"},
                 {"id": "filter:receivables", "title": "Qui me doit encore ?", "description": "Créances clients ouvertes"},
                 {"id": "filter:top", "title": "Top produits", "description": "Meilleures ventes de la semaine"},
+                MENU_BACK_ROW,
             ],
         }
     )
@@ -964,6 +1036,169 @@ async def _send_filter_menu(
         footer="Ou écris ta question simplement",
         fallback_text=fallback,
     )
+
+
+async def _send_language_menu(
+    db: Session,
+    provider: MessagingProvider,
+    conversation: Conversation,
+    to: str,
+    *,
+    locale: str = "fr",
+) -> Message:
+    """Liste sélective de langue (Français / English / Mina / Éwé).
+
+    Mina et Éwé sont proposés en toute honnêteté : la préférence est
+    enregistrée, mais les réponses financières restent en français tant que
+    ces langues ne sont pas validées (voir assistant_language)."""
+    english = normalize_locale(locale) == "en"
+    fallback = LANGUAGE_MENU_MESSAGE_EN if english else LANGUAGE_MENU_MESSAGE
+    if not getattr(provider, "supports_interactive", False):
+        return await _reply(db, provider, conversation, to, fallback)
+    return await _reply_interactive(
+        db,
+        provider,
+        conversation,
+        to,
+        body=(
+            "Which language do you prefer? 👇"
+            if english
+            else "Quelle langue préfères-tu ? 👇"
+        ),
+        sections=[
+            {"title": "Langue / Language", "rows": [*LANGUAGE_MENU_ROWS, MENU_BACK_ROW]},
+        ],
+        list_button="Choisir la langue",
+        footer="Écris « menu » pour revenir aux options",
+        fallback_text=fallback,
+    )
+
+
+async def _send_reminders_menu(
+    db: Session,
+    provider: MessagingProvider,
+    conversation: Conversation,
+    to: str,
+    *,
+    locale: str = "fr",
+) -> Message:
+    """Sous-menu Rappels : consentement proactif + alertes immédiates à la demande.
+
+    Activer/désactiver réutilise le consentement existant
+    (`set_whatsapp_proactive_consent`) ; les alertes immédiates sont les
+    mêmes lectures chiffrées que les filtres du menu « Consulter ». Aucune
+    écriture financière ne peut sortir d'un rappel."""
+    english = normalize_locale(locale) == "en"
+    fallback = REMINDERS_MENU_MESSAGE_EN if english else REMINDERS_MENU_MESSAGE
+    if not getattr(provider, "supports_interactive", False):
+        return await _reply(db, provider, conversation, to, fallback)
+    return await _reply_interactive(
+        db,
+        provider,
+        conversation,
+        to,
+        body=(
+            "🔔 Reminders and notifications 👇"
+            if english
+            else "🔔 Rappels et notifications 👇"
+        ),
+        sections=[
+            {
+                "title": "Mes rappels",
+                "rows": [
+                    {"id": "remind:on", "title": "Activer les rappels", "description": "Bilan + alertes sur WhatsApp"},
+                    {"id": "remind:off", "title": "Désactiver les rappels", "description": "Plus de messages proactifs"},
+                    {"id": "remind:status", "title": "État de mes rappels", "description": "Activés ou désactivés ?"},
+                ],
+            },
+            {
+                "title": "Alertes immédiates",
+                "rows": [
+                    {"id": "remind:receivables", "title": "Créances en retard", "description": "Qui me doit encore ?"},
+                    {"id": "remind:stock", "title": "Stock et produits", "description": "Quantités, renouvellements"},
+                    {"id": "remind:today", "title": "Bilan du jour", "description": "Résumé d'aujourd'hui"},
+                ],
+            },
+            {"title": "Menu", "rows": [MENU_BACK_ROW]},
+        ],
+        list_button="Rappels",
+        footer="Aucun rappel n'enregistre d'opération",
+        fallback_text=fallback,
+    )
+
+
+_LANGUAGE_SELECTION_COMMANDS = {
+    "lang:fr": "langue: français",
+    "lang:en": "langue: english",
+    "lang:mina": "langue: mina",
+    "lang:ewe": "langue: éwé",
+}
+
+
+def _parse_language_selection(db: Session, *, user, text: str) -> str | None:
+    """Identifiants `lang:…` → commande de langue existante (même persistance)."""
+    raw = (text or "").strip().lower().strip("!.,? ")
+    command = _LANGUAGE_SELECTION_COMMANDS.get(raw)
+    if command is None:
+        return None
+    reply = handle_language_command(db, user=user, text=command)
+    if reply is None:
+        return "Je n'ai pas pu enregistrer ce choix de langue."
+    suffix = (
+        "\nType « menu » for options."
+        if raw == "lang:en"
+        else "\nÉcris « menu » pour les options."
+    )
+    return reply + suffix
+
+
+def _parse_reminder_action(db: Session, *, business_id: str, text: str) -> str | None:
+    """Identifiants `remind:…` → consentement proactif ou alerte immédiate.
+
+    Lecture seule, hors activation du consentement explicite demandé par le
+    bouton lui-même : jamais d'écriture financière depuis un rappel."""
+    raw = (text or "").strip().lower().strip("!.,? ")
+    if not raw.startswith("remind:"):
+        return None
+    action = raw.split(":", 1)[1].strip()
+    try:
+        from app.services.whatsapp_proactive_engine import (
+            get_whatsapp_proactive_consent,
+            set_whatsapp_proactive_consent,
+        )
+
+        if action == "on":
+            set_whatsapp_proactive_consent(db, business_id, True)
+            return (
+                "🔔 Rappels activés avec ton consentement. Tu recevras tes bilans "
+                "et alertes ici. Écris « notifications off » ou passe par le menu "
+                "« Rappels » pour désactiver à tout moment.\n"
+                "Aucune écriture financière n'est créée par un rappel."
+            )
+        if action == "off":
+            set_whatsapp_proactive_consent(db, business_id, False)
+            return (
+                "🔔 Rappels désactivés. Tu ne recevras plus de bilans ni d'alertes "
+                "proactives ici. Tu peux toujours me poser des questions et demander "
+                "« conseils » quand tu veux."
+            )
+        if action == "status":
+            enabled = get_whatsapp_proactive_consent(db, business_id)
+            state = (
+                "ACTIVÉS ✅ — bilans et alertes peuvent arriver ici sur WhatsApp."
+                if enabled
+                else "DÉSACTIVÉS — aucun bilan ni alerte proactif ne sera envoyé ici."
+            )
+            return f"🔔 État de tes rappels : {state}\nChange via « menu » → « Rappels et notifications »."
+        if action in {"receivables", "stock"}:
+            return answer_filtered_consultation(db, business_id=business_id, kind=action)
+        if action == "today":
+            return answer_filtered_consultation(
+                db, business_id=business_id, kind="period", value="today"
+            )
+    except Exception:  # noqa: BLE001 - un bouton cassé ne doit rien inventer
+        return "Je n'ai pas pu traiter ce rappel. Réessaie ou écris ta demande simplement."
+    return "Ce bouton n'est plus valide. Écris « menu » pour voir les options à jour."
 
 
 def _parse_filter_answer(db: Session, business_id: str, text: str) -> str | None:
@@ -2383,6 +2618,24 @@ async def _handle_turn(
             msg = await _reply(db, provider, conversation, wa_id, small_talk)
         return [msg], ConversationState.IDLE
 
+    # Sous-menus directs par mot seul (« langue », « rappels ») et retour au
+    # menu principal depuis les sous-menus interactifs.
+    if _LANGUAGE_MENU_RE.fullmatch(text or ""):
+        msg = await _send_language_menu(
+            db, provider, conversation, wa_id, locale=response_locale
+        )
+        return [msg], ConversationState.IDLE
+    if _REMINDERS_MENU_RE.fullmatch(text or ""):
+        msg = await _send_reminders_menu(
+            db, provider, conversation, wa_id, locale=response_locale
+        )
+        return [msg], ConversationState.IDLE
+    if (text or "").strip().lower().strip("!.,? ") == "menu:back":
+        msg = await _send_menu(
+            db, provider, conversation, wa_id, locale=response_locale
+        )
+        return [msg], ConversationState.IDLE
+
     # Menu numéroté : hors opération en attente, un chiffre seul choisit une
     # action guidée. Les réponses 1/2/3 d'une confirmation restent traitées
     # plus haut, donc aucun risque de confirmer par erreur via le menu.
@@ -2410,10 +2663,34 @@ async def _handle_turn(
                 MENU_ADVICE_MESSAGE,
             )
             return [msg], ConversationState.IDLE
+        if digit == "9":
+            msg = await _send_language_menu(
+                db, provider, conversation, wa_id, locale=response_locale
+            )
+            return [msg], ConversationState.IDLE
+        if digit == "10":
+            msg = await _send_reminders_menu(
+                db, provider, conversation, wa_id, locale=response_locale
+            )
+            return [msg], ConversationState.IDLE
         guide = MENU_CHOICE_GUIDES.get(digit)
         if guide is not None:
             msg = await _reply(db, provider, conversation, wa_id, guide)
             return [msg], ConversationState.IDLE
+
+    # Liste sélective de langue : même commande/persistance que « langue: … ».
+    language_selection_reply = _parse_language_selection(db, user=user, text=text or "")
+    if language_selection_reply is not None:
+        msg = await _reply(db, provider, conversation, wa_id, language_selection_reply)
+        return [msg], ConversationState.IDLE
+
+    # Boutons du sous-menu Rappels : consentement proactif ou alerte immédiate.
+    reminder_reply = _parse_reminder_action(
+        db, business_id=conversation.business_id, text=text or ""
+    )
+    if reminder_reply is not None:
+        msg = await _reply(db, provider, conversation, wa_id, reminder_reply)
+        return [msg], ConversationState.IDLE
 
     # Filtres interactifs (période / produit / stock / créances) du menu
     # « Consulter mes chiffres » : lecture seule, chiffres backend uniquement.

@@ -20,6 +20,8 @@ const FILTER_CHIPS = [
   { label: 'Ce mois-ci', text: "Combien ai-je vendu ce mois-ci ?" },
   { label: 'Stock', text: 'Quel est le stock de mes produits ?' },
   { label: 'Qui me doit', text: 'Qui me doit encore ?' },
+  { label: 'Rappels', text: 'rappels' },
+  { label: 'Langue', text: 'langue' },
 ]
 
 const bubbleStyle = {
