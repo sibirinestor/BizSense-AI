@@ -2,6 +2,7 @@ import { randomBytes } from 'node:crypto';
 import { generateMessageIDV2, generateWAMessageFromContent, proto, type WASocket } from '@whiskeysockets/baileys';
 import type { GatewayReply } from './backend-client.js';
 import { registerPoll, uniqueJidCandidates, type PollChoice } from './poll-votes.js';
+import { registerEventChoice, type EventChoice } from './event-choices.js';
 
 function safeString(value: unknown, max: number): string {
   return typeof value === 'string' ? value.slice(0, max) : '';
@@ -165,14 +166,52 @@ export async function sendBaileysReply(socket: WASocket, jid: string, reply: Gat
   // Texte complet d'abord : toujours visible, jamais de silence.
   await sendTextFallback();
 
-  // Choix interactif via un sondage WhatsApp (fonction grand public, envoyée
-  // par le chemin d'envoi normal) : les types interactifs « business »
-  // (listes/boutons natifs, hérités ou modernes) sont acceptés par le
-  // serveur mais jamais affichés quand ils viennent de ce compte personnel.
-  const rawChoices: PollChoice[] =
-    buttons.length > 0
-      ? buttons
-      : sections.flatMap((section) => section.rows.map((row) => ({ id: row.id, title: row.title })));
+  const firstLine = body.split('\n')[0]?.trim() ?? '';
+
+  // Boutons de confirmation (2-3 choix) : vrais boutons via un événement
+  // WhatsApp (fonction grand public affichée par les clients, envoyée par
+  // le chemin d'envoi normal). Les trois réponses Participe/Peut-être/Non
+  // sont mappées dans l'ordre sur les choix, expliqué dans la description.
+  if (buttons.length >= 2) {
+    const choices: EventChoice[] = buttons;
+    const hint =
+      choices.length >= 3
+        ? `Boutons ci-dessous, dans l'ordre : premier = ${choices[0].title}, deuxième = ${choices[1].title}, troisième = ${choices[2].title}.`
+        : `Boutons ci-dessous : premier = ${choices[0].title}, dernier = ${choices[1].title}.`;
+    const name = safeString(header && header !== 'BizSense AI' ? header : firstLine || body, 100) || 'BizSense AI';
+    const description = safeString(`${body.slice(0, 300)}\n\n${hint}`, 500);
+    const encKey = randomBytes(32);
+    try {
+      const sent = await socket.sendMessage(jid, {
+        event: {
+          name,
+          description,
+          startDate: new Date(Date.now() + 3_600_000),
+          endDate: new Date(Date.now() + 7_200_000),
+          messageSecret: encKey,
+        },
+      });
+      const eventId = sent?.key?.id;
+      if (eventId) {
+        const sentSecret = sent?.message?.messageContextInfo?.messageSecret;
+        registerEventChoice(eventId, {
+          encKey: sentSecret ?? encKey,
+          creatorJids: creatorJidCandidates(socket),
+          choices,
+        });
+      }
+    } catch (error) {
+      console.error('WhatsApp event buttons send failed after text fallback', error instanceof Error ? error.name : 'unknown');
+    }
+    return;
+  }
+
+  // Listes longues : sondage WhatsApp (fonction grand public, même chemin
+  // d'envoi normal) : les types interactifs « business » sont acceptés par
+  // le serveur mais jamais affichés depuis ce compte personnel.
+  const rawChoices: PollChoice[] = sections.flatMap((section) =>
+    section.rows.map((row) => ({ id: row.id, title: row.title })),
+  );
   const seenTitles = new Set<string>();
   const choices = rawChoices
     .filter((choice) => {
@@ -183,7 +222,6 @@ export async function sendBaileysReply(socket: WASocket, jid: string, reply: Gat
     .slice(0, 12);
   if (choices.length < 2) return;
 
-  const firstLine = body.split('\n')[0]?.trim() ?? '';
   const question = safeString(header && header !== 'BizSense AI' ? header : firstLine || body, 120);
   const encKey = randomBytes(32);
   try {

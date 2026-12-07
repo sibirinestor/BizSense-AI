@@ -5,12 +5,14 @@ import type { WASocket, WAMessage } from '@whiskeysockets/baileys';
 import { downloadContentFromMessage } from '@whiskeysockets/baileys';
 import {
   allowedPrivateAudioMessage,
+  allowedPrivateEventResponseMessage,
   allowedPrivatePollVoteMessage,
   allowedPrivateTextMessage,
   resolvePrivateSender,
 } from './security.js';
 import { sendBaileysReply, sendButtonTestVariants } from './interactive.js';
 import { resolvePollVote } from './poll-votes.js';
+import { resolveEventResponse } from './event-choices.js';
 
 const MAX_AUDIO_BYTES = 10 * 1024 * 1024;
 const UNSUPPORTED_MEDIA_KEYS = ['imageMessage', 'documentMessage', 'videoMessage', 'stickerMessage'] as const;
@@ -143,6 +145,48 @@ export async function handleIncoming(socket: WASocket, config: GatewayConfig, me
       console.error('WhatsApp poll vote turn failed; inspect FastAPI and gateway health logs.', error instanceof Error ? error.name : 'unknown');
       try {
         await sendBaileysReply(socket, pollVote.replyJid, {
+          body: "Une erreur technique est survenue. Réessaie dans un instant.",
+          kind: 'text',
+        });
+      } catch {
+        // Best-effort: don't crash the handler.
+      }
+    }
+    return;
+  }
+
+  // Réponse aux boutons d'un événement de confirmation : déchiffrée
+  // localement, puis traduite en identifiant d'action du backend.
+  const eventResponse = allowedPrivateEventResponseMessage(message, config.allowedNumbers, config.allowAllNumbers);
+  if (eventResponse) {
+    try {
+      const choice = resolveEventResponse(
+        eventResponse.eventId,
+        eventResponse.enc,
+        eventResponse.responderJidCandidates,
+      );
+      if (!choice) {
+        await sendBaileysReply(socket, eventResponse.replyJid, {
+          body: "Je n'ai pas pu lire ton choix. Réponds avec 1 (confirmer), 2 (modifier) ou 3 (annuler), comme indiqué dans l'aperçu.",
+          kind: 'text',
+        });
+        return;
+      }
+      const turn = await sendTurn(config, {
+        from_number: eventResponse.sender,
+        external_message_id: eventResponse.id,
+        text: choice.id,
+      });
+      await replyToTurn(
+        socket,
+        eventResponse.replyJid,
+        turn,
+        "Je n'ai pas pu traiter ton choix. Réessaie dans un instant.",
+      );
+    } catch (error) {
+      console.error('WhatsApp event response turn failed; inspect FastAPI and gateway health logs.', error instanceof Error ? error.name : 'unknown');
+      try {
+        await sendBaileysReply(socket, eventResponse.replyJid, {
           body: "Une erreur technique est survenue. Réessaie dans un instant.",
           kind: 'text',
         });
