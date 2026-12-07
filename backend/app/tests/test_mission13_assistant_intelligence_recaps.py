@@ -400,7 +400,9 @@ def test_daily_recap_is_created_once_and_never_duplicated(
         settings=Settings(
             _env_file=None,
             whatsapp_recap_enabled=True,
-            whatsapp_recap_weekly_enabled=True,
+            # Hebdo désactivé ici : le lundi, il se déclencherait aussi et
+            # fausserait le comptage « une seule relance quotidienne ».
+            whatsapp_recap_weekly_enabled=False,
         ),
     )
     assert len(created) == 1
@@ -424,7 +426,7 @@ def test_daily_recap_is_created_once_and_never_duplicated(
         settings=Settings(
             _env_file=None,
             whatsapp_recap_enabled=True,
-            whatsapp_recap_weekly_enabled=True,
+            whatsapp_recap_weekly_enabled=False,
         ),
     )
     assert again == []
