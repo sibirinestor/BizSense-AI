@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Icon, Logo } from '../components/Icon.jsx'
 import { ModeSwitch } from '../components/ModeSwitch.jsx'
 import { Modal } from '../components/ui.jsx'
+import PendingPreview from '../components/PendingPreview.jsx'
 import { assistantApi } from '../lib/api.js'
 import { formatFCFA } from '../lib/format.js'
 import { readLastClassicPath } from '../lib/interfaceMode.js'
@@ -825,62 +826,16 @@ export default function VoiceAssistant() {
                     <h2 className="card-title" id="voice-pending-title">
                       À confirmer
                     </h2>
-                    <span className="badge badge--outline">Aperçu</span>
+                    <span className="badge badge--outline">
+                      {pendingLines.length
+                        ? 'Vente'
+                        : `${pendingOperations.length} opération${pendingOperations.length > 1 ? 's' : ''}`}
+                    </span>
                   </div>
-                  {pending.prompt ? (
+                  {pending.prompt && !pendingLines.length && !pendingOperations.length ? (
                     <p className="voice-pending__prompt">{pending.prompt}</p>
                   ) : null}
-                  {pendingOperations.length ? (
-                    <ul className="voice-pending__ops">
-                      {pendingOperations.map((operation) => (
-                        <li key={operation.id || operation.client_id}>
-                          <span className="voice-pending__type">
-                            {OPERATION_LABELS[operation.type] ||
-                              (operation.type === 'income'
-                                ? 'Encaissement'
-                                : operation.type === 'expense'
-                                  ? 'Dépense'
-                                  : operation.type)}
-                          </span>
-                          <strong className="voice-pending__amount">
-                            {formatFCFA(operation.amount)}
-                          </strong>
-                          {operation.description ? (
-                            <span className="voice-pending__desc">{operation.description}</span>
-                          ) : null}
-                        </li>
-                      ))}
-                    </ul>
-                  ) : null}
-                  {pendingLines.length ? (
-                    <ul className="voice-pending__ops">
-                      {pendingLines.map((line, index) => (
-                        <li key={`${line.description || 'ligne'}-${index}`}>
-                          <span className="voice-pending__type">
-                            {line.description || 'Produit'}
-                          </span>
-                          <strong className="voice-pending__amount">
-                            {line.price_ambiguous || line.unit_price == null
-                              ? 'À préciser'
-                              : formatFCFA(
-                                  Number(line.quantity || 1) * Number(line.unit_price),
-                                )}
-                          </strong>
-                          {line.quantity ? (
-                            <span className="voice-pending__desc">
-                              {line.quantity} {line.unit || ''}
-                              {line.unit_price ? ` × ${formatFCFA(line.unit_price)}` : ''}
-                            </span>
-                          ) : null}
-                          {line.catalog_status === 'free' ? (
-                            <span className="voice-pending__flag">
-                              Produit libre · stock non suivi
-                            </span>
-                          ) : null}
-                        </li>
-                      ))}
-                    </ul>
-                  ) : null}
+                  <PendingPreview pending={pending} />
                   <p className="voice-pending__expiry">
                     Rien n’est enregistré tant que vous n’avez pas confirmé.
                     {pending.expiresAt ? ` Valable jusqu’à ${formatStamp(pending.expiresAt)}.` : ''}

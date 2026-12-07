@@ -89,6 +89,8 @@ from app.services.business_advisor import answer_business_intelligence
 from app.services.conversation_orchestrator import run_conversation_planner
 from app.services.transaction_extraction import (
     AMOUNT_TOKEN_RE,
+    _extract_amounts,
+    _split_operations,
     get_transaction_extractor,
     has_negative_amount,
     looks_like_new_transaction,
@@ -1425,6 +1427,15 @@ async def _handle_new_sale_attempt(
     """Try the conversational sale draft. Returns None when this is not a sale."""
 
     if sale_extraction_provider is None or not looks_like_sale_description(text):
+        return None
+    # Plusieurs opérations dans un même message (« vendu 2 sacs à 1500 chacun,
+    # transport 500 cash ») : le chemin générique les prévisualise toutes
+    # ensemble plutôt que d'en perdre une silencieusement.
+    _parts = _split_operations(text)
+    if len(_parts) > 1 and any(
+        _extract_amounts(part) and not looks_like_sale_description(part)
+        for part in _parts
+    ):
         return None
     if has_negative_amount(text):
         msg = await _reply(db, provider, conversation, wa_id, INVALID_AMOUNT_MESSAGE)

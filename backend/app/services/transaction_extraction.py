@@ -646,6 +646,27 @@ def _stock_purchase_total(normalized: str, fallback: int) -> int:
     return qty * unit if unit else fallback
 
 
+def _generic_sale_total(fragment: str, fallback: int) -> int:
+    """Total d'une vente générique depuis la phrase produit, quand il est clair.
+
+    Utilisé par le chemin multi-opérations : « vendu 2 sacs à 1500 chacun »
+    vaut 3000, jamais le seul prix unitaire. Ambiguïté ou échec de lecture =
+    montant générique inchangé (l'aperçu reste à confirmer)."""
+    try:
+        from app.ai.sale_extraction import parse_product_phrase
+
+        line = parse_product_phrase(fragment)
+    except Exception:  # noqa: BLE001 - le repli générique ne doit jamais planter
+        return fallback
+    if line is None or line.price_ambiguous:
+        return fallback
+    if line.line_total is not None:
+        return line.line_total
+    if line.quantity is not None and line.unit_price is not None:
+        return int(line.quantity * line.unit_price)
+    return fallback
+
+
 def has_negative_amount(text: str | None) -> bool:
     return bool(_NEGATIVE_AMOUNT_RE.search(text or ""))
 
@@ -696,9 +717,28 @@ def _needs_clarification_for_type(text: str, tx_type: TransactionType, payment_m
 def _split_operations(text: str) -> list[str]:
     raw_parts = [p.strip(" .,!?:;\n\t") for p in SPLIT_RE.split(text) if p.strip(" .,!?:;\n\t")]
     if len(raw_parts) <= 1:
-        return [text.strip()]
+        raw_parts = [text.strip()]
+    # Virgules parlées (« vendu 2 sacs à 1500, transport 500 cash ») : un nouveau
+    # fragment commence quand le segment a son propre montant et que le
+    # fragment courant en a déjà un. Les virgules de montants (« 2,5k ») restent
+    # dans le fragment courant car le segment seul n'a pas de montant exploitable.
+    expanded: list[str] = []
+    for part in raw_parts:
+        segments = [s.strip() for s in part.split(",") if s.strip()]
+        if len(segments) <= 1:
+            expanded.append(part)
+            continue
+        current = ""
+        for segment in segments:
+            if current and _extract_amounts(segment) and _extract_amounts(current):
+                expanded.append(current)
+                current = segment
+            else:
+                current = f"{current}, {segment}" if current else segment
+        if current:
+            expanded.append(current)
     # Keep only parts that look like operation fragments; if split is noisy, fallback to full text.
-    plausible = [p for p in raw_parts if _extract_amounts(p) or _detect_transaction_type(_normalize_for_match(p), PaymentMethod.UNKNOWN)]
+    plausible = [p for p in expanded if _extract_amounts(p) or _detect_transaction_type(_normalize_for_match(p), PaymentMethod.UNKNOWN)]
     return plausible if plausible else [text.strip()]
 
 
@@ -709,9 +749,14 @@ def _build_operation(
     now: datetime,
     *,
     tx_type: TransactionType | None = None,
+    payment_method_override: PaymentMethod | None = None,
 ) -> TransactionOperationDraft:
     normalized = _normalize_for_match(fragment)
     payment_method = _detect_payment_method(normalized)
+    if payment_method_override is not None and payment_method_override != PaymentMethod.UNKNOWN:
+        # Moyen de paiement annoncé une seule fois pour tout le message
+        # (« vendu 2 sacs à 1500 chacun, transport 500 cash »).
+        payment_method = payment_method_override
     tx_type = tx_type or _detect_transaction_type(normalized, payment_method)
     if tx_type is None:
         # Ne jamais transformer un montant isolé en dépense par défaut.
@@ -838,12 +883,12 @@ class DeterministicTransactionExtractor:
         questions: list[str] = []
         blocking_errors: set[str] = set()
 
+        whole_payment = _detect_payment_method(normalized)
         for idx, fragment in enumerate(fragments, start=1):
             amounts = _extract_amounts(fragment)
             normalized_fragment = _normalize_for_match(fragment)
-            tx_type = _detect_transaction_type(
-                normalized_fragment, _detect_payment_method(normalized_fragment)
-            )
+            fragment_payment = _detect_payment_method(normalized_fragment)
+            tx_type = _detect_transaction_type(normalized_fragment, fragment_payment)
             if not amounts:
                 # If fragment looks financial but amount missing.
                 if tx_type is not None:
@@ -872,7 +917,18 @@ class DeterministicTransactionExtractor:
             amount = amounts[0].amount
             if tx_type == TransactionType.STOCK_PURCHASE:
                 amount = _stock_purchase_total(normalized_fragment, amount)
-            op = _build_operation(fragment, amount, idx, now_dt, tx_type=tx_type)
+            if tx_type in {TransactionType.CASH_SALE, TransactionType.MOBILE_MONEY_SALE}:
+                amount = _generic_sale_total(fragment, amount)
+            op = _build_operation(
+                fragment,
+                amount,
+                idx,
+                now_dt,
+                tx_type=tx_type,
+                payment_method_override=(
+                    whole_payment if fragment_payment == PaymentMethod.UNKNOWN else None
+                ),
+            )
             operations.append(op)
             if op.needs_clarification and op.clarification_question:
                 questions.append(op.clarification_question)
