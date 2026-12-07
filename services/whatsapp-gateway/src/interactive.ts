@@ -1,3 +1,4 @@
+import { randomBytes } from 'node:crypto';
 import { generateMessageIDV2, generateWAMessageFromContent, proto, type WASocket } from '@whiskeysockets/baileys';
 import type { GatewayReply } from './backend-client.js';
 
@@ -8,7 +9,14 @@ function safeString(value: unknown, max: number): string {
 async function relayRaw(socket: WASocket, jid: string, message: proto.IMessage): Promise<void> {
   const messageId = generateMessageIDV2(socket.user?.id ?? '');
   const full = generateWAMessageFromContent(jid, message, { messageId, userJid: socket.user?.id ?? '' });
-  await socket.relayMessage(jid, full.message ?? {}, { messageId });
+  const body = full.message ?? {};
+  // Les messages générés par Baileys portent toujours un messageSecret ; sans
+  // lui, les clients WhatsApp récents ignorent silencieusement nos messages
+  // interactifs (le serveur les accepte, rien ne s'affiche côté commerçant).
+  (body as proto.IMessage).messageContextInfo = proto.MessageContextInfo.create({
+    messageSecret: randomBytes(32),
+  });
+  await socket.relayMessage(jid, body, { messageId });
 }
 
 export async function sendBaileysReply(socket: WASocket, jid: string, reply: GatewayReply): Promise<void> {
