@@ -86,6 +86,7 @@ from app.services.assistant_insights import (
     answer_balance_declaration,
     answer_business_question,
     answer_business_question_with_ai,
+    answer_filtered_consultation,
     answer_general_question_with_ai,
 )
 from app.services.business_advisor import answer_business_intelligence
@@ -481,7 +482,9 @@ _MENU_CHOICE_RE = re.compile(r"^\s*(?:menu:)?([1-8])[\s!.,?]*$", re.IGNORECASE)
 
 # Un identifiant de ligne ne peut venir que d'un menu interactif : il est
 # reconnu à part pour ne jamais être confondu avec un chiffre tapé.
-_MENU_SELECTION_RE = re.compile(r"^\s*menu:[1-7][\s!.,?]*$", re.IGNORECASE)
+_MENU_SELECTION_RE = re.compile(
+    r"^\s*(?:menu:[1-7]|filter:[^\s]+)[\s!.,?]*$", re.IGNORECASE
+)
 
 # Boutons liés à un pending : « prefix:pending_id:action ». L'action est
 # ramenée aux chiffres historiques 1/2/3 une fois l'appartenance vérifiée.
@@ -772,6 +775,111 @@ async def _send_menu(
         footer="Écris « aide » pour les exemples",
         fallback_text=MENU_MESSAGE,
     )
+
+
+async def _send_filter_menu(
+    db: Session,
+    provider: MessagingProvider,
+    conversation: Conversation,
+    to: str,
+    *,
+    locale: str = "fr",
+) -> Message:
+    """Menu de consultation filtrable : période, produit, stock, créances.
+
+    Listes interactives sur WhatsApp quand le canal le permet ; sinon le même
+    contenu en texte complet (aucune perte)."""
+    fallback = (
+        MENU_QUERIES_MESSAGE
+        + "\n\nFiltres rapides : écris « bilan d'aujourd'hui », « bilan d'hier »,"
+        " « bilan de la semaine », « bilan du mois », « stock » ou "
+        "« qui me doit encore ? »."
+    )
+    if not getattr(provider, "supports_interactive", False) or normalize_locale(locale) == "en":
+        return await _reply(db, provider, conversation, to, fallback)
+
+    from sqlalchemy import select
+
+    from app.models.catalog import Product
+
+    products = db.execute(
+        select(Product)
+        .where(
+            Product.business_id == conversation.business_id,
+            Product.is_active.is_(True),
+        )
+        .order_by(Product.name)
+        .limit(6)
+    ).scalars().all()
+
+    sections: list[dict] = [
+        {
+            "title": "Période",
+            "rows": [
+                {"id": "filter:period:today", "title": "Aujourd'hui", "description": "Bilan du jour"},
+                {"id": "filter:period:yesterday", "title": "Hier", "description": "Bilan d'hier"},
+                {"id": "filter:period:week", "title": "Cette semaine", "description": "Résumé hebdomadaire"},
+                {"id": "filter:period:month", "title": "Ce mois-ci", "description": "Depuis le 1er du mois"},
+            ],
+        }
+    ]
+    if products:
+        sections.append(
+            {
+                "title": "Par produit",
+                "rows": [
+                    {
+                        "id": f"filter:product:{product.id}",
+                        "title": product.name[:24],
+                        "description": (
+                            f"Stock : {product.quantity} {product.unit}"
+                            if product.track_stock
+                            else "Ventes de la semaine"
+                        )[:72],
+                    }
+                    for product in products
+                ],
+            }
+        )
+    sections.append(
+        {
+            "title": "Autres consultations",
+            "rows": [
+                {"id": "filter:stock", "title": "Stock des produits", "description": "Quantités en stock"},
+                {"id": "filter:receivables", "title": "Qui me doit encore ?", "description": "Créances clients ouvertes"},
+                {"id": "filter:top", "title": "Top produits", "description": "Meilleures ventes de la semaine"},
+            ],
+        }
+    )
+    return await _reply_interactive(
+        db,
+        provider,
+        conversation,
+        to,
+        body="Quel chiffre veux-tu voir ? 👇 Choisis une période, un produit ou un sujet.",
+        sections=sections,
+        list_button="Filtrer",
+        footer="Ou écris ta question simplement",
+        fallback_text=fallback,
+    )
+
+
+def _parse_filter_answer(db: Session, business_id: str, text: str) -> str | None:
+    """Identifiants `filter:…` des menus interactifs → réponse chiffrée backend."""
+    raw = (text or "").strip()
+    if not raw.lower().startswith("filter:"):
+        return None
+    parts = raw.split(":")
+    if len(parts) < 2:
+        return None
+    kind = parts[1].strip().lower()
+    value = parts[2].strip() if len(parts) > 2 else None
+    try:
+        return answer_filtered_consultation(
+            db, business_id=business_id, kind=kind, value=value
+        )
+    except Exception:  # noqa: BLE001 - un filtre cassé ne doit rien inventer
+        return "Je n'ai pas pu afficher ce filtre. Réessaie ou écris ta question simplement."
 
 
 _NAME_ANSWER_RE = re.compile(r"[A-Za-zÀ-ÿ'’\-]+(?:\s+[A-Za-zÀ-ÿ'’\-]+){0,2}")
@@ -2175,7 +2283,9 @@ async def _handle_turn(
     if choice:
         digit = choice.group(1)
         if digit == "5":
-            msg = await _reply(db, provider, conversation, wa_id, MENU_QUERIES_MESSAGE)
+            msg = await _send_filter_menu(
+                db, provider, conversation, wa_id, locale=response_locale
+            )
             return [msg], ConversationState.IDLE
         if digit == "6":
             return await _start_cancellation_confirmation(
@@ -2197,6 +2307,13 @@ async def _handle_turn(
         if guide is not None:
             msg = await _reply(db, provider, conversation, wa_id, guide)
             return [msg], ConversationState.IDLE
+
+    # Filtres interactifs (période / produit / stock / créances) du menu
+    # « Consulter mes chiffres » : lecture seule, chiffres backend uniquement.
+    filter_answer = _parse_filter_answer(db, conversation.business_id, text or "")
+    if filter_answer is not None:
+        msg = await _reply(db, provider, conversation, wa_id, filter_answer)
+        return [msg], ConversationState.IDLE
 
     # Une déclaration de solde est un acte de rapprochement, jamais une dépense.
     declaration_answer = answer_balance_declaration(

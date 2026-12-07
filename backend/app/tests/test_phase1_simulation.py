@@ -155,7 +155,9 @@ def test_menu_choices_guide_without_writing(client):
     assert expense["outbound_messages"][0]["body_text"] == MENU_CHOICE_GUIDES["2"]
 
     queries = _send(client, number, "5")
-    assert queries["outbound_messages"][0]["body_text"] == MENU_QUERIES_MESSAGE
+    # Sous-menu filtrable : le texte de repli contient les exemples + les filtres rapides.
+    assert queries["outbound_messages"][0]["body_text"].startswith(MENU_QUERIES_MESSAGE)
+    assert "Filtres rapides" in queries["outbound_messages"][0]["body_text"]
 
     help_reply = _send(client, number, "7")
     assert help_reply["outbound_messages"][0]["body_text"] == HELP_MESSAGE
