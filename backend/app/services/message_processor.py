@@ -607,6 +607,11 @@ def _small_talk_reply(text: str, *, locale: str = "fr") -> str | None:
     english = normalize_locale(locale) == "en"
     if _MENU_ONLY_RE.fullmatch(cleaned) or _is_short_typo(cleaned, ("menu", "options")):
         return MENU_MESSAGE_EN if english else MENU_MESSAGE
+    # Salutation approximative (« helo », « hallo », « bonjou ») AVANT le
+    # raccourci d'aide : « helo » est à distance 1 de « help » comme de
+    # « hello » — c'est une salutation, pas une demande d'aide.
+    if _is_short_typo(cleaned, ("hello", "salut", "bonjour", "bonsoir", "coucou")):
+        return GREETING_MESSAGE_EN if english else GREETING_MESSAGE
     if _HELP_ONLY_RE.fullmatch(cleaned) or _is_short_typo(cleaned, ("aide", "help")):
         return HELP_MESSAGE_EN if english else HELP_MESSAGE
     if _THANKS_ONLY_RE.fullmatch(cleaned):
