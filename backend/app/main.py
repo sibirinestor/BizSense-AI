@@ -554,6 +554,7 @@ BAILEYS_INTERNAL_PATHS = frozenset(
     {
         "/api/internal/whatsapp/turn",
         "/api/internal/whatsapp/audio-turn",
+        "/api/internal/whatsapp/proactive-sweep",
     }
 )
 
