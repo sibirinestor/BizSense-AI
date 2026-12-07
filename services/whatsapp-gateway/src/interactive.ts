@@ -55,42 +55,69 @@ export async function sendBaileysReply(socket: WASocket, jid: string, reply: Gat
   const header = safeString(interactive.header ?? '', 60);
   const body = safeString(reply.body, 1024) || fallback;
 
+  // Texte complet d'abord : les clients WhatsApp récents ignorent les types
+  // hérités (listMessage/buttonsMessage) envoyés par un compte personnel —
+  // le commerçant ne voyait alors aucun menu. Le texte (menu numéroté,
+  // aperçu avec 1/2/3) garantit une réponse visible ; l'interactif moderne
+  // (nativeFlow) s'ajoute ensuite pour ceux qui peuvent taper les boutons.
+  await sendTextFallback();
+
   try {
+    const nativeFlow = (specs: Array<{ name: string; params: Record<string, unknown> }>) =>
+      proto.Message.InteractiveMessage.NativeFlowMessage.create({
+        buttons: specs.map(({ name, params }) =>
+          proto.Message.InteractiveMessage.NativeFlowMessage.NativeFlowButton.create({
+            name,
+            buttonParamsJson: JSON.stringify(params),
+          }),
+        ),
+      });
+    const withNativeFlow = (nfm: proto.Message.InteractiveMessage.INativeFlowMessage) =>
+      proto.Message.InteractiveMessage.create({
+        body: proto.Message.InteractiveMessage.Body.create({ text: body }),
+        ...(footer
+          ? { footer: proto.Message.InteractiveMessage.Footer.create({ text: footer }) }
+          : {}),
+        header: proto.Message.InteractiveMessage.Header.create({
+          title: header || 'BizSense AI',
+          hasMediaAttachment: false,
+        }),
+        nativeFlowMessage: nfm,
+      });
+
     if (buttons.length > 0) {
       await relayRaw(socket, jid, {
-        buttonsMessage: proto.Message.ButtonsMessage.create({
-          contentText: body,
-          text: body,
-          footerText: footer || undefined,
-          buttons: buttons.map((b: { id: string; title: string }) => proto.Message.ButtonsMessage.Button.create({
-            buttonId: b.id,
-            buttonText: { displayText: b.title },
-            type: proto.Message.ButtonsMessage.Button.Type.RESPONSE,
-          })),
-          headerType: proto.Message.ButtonsMessage.HeaderType.TEXT,
-        }),
+        interactiveMessage: withNativeFlow(
+          nativeFlow(
+            buttons.map((b) => ({
+              name: 'quick_reply',
+              params: { display_text: b.title, id: b.id },
+            })),
+          ),
+        ),
       });
       return;
     }
 
     if (sections.length > 0) {
       await relayRaw(socket, jid, {
-        listMessage: proto.Message.ListMessage.create({
-          title: header || 'BizSense AI',
-          description: body,
-          buttonText: safeString(interactive.list_button || 'Voir les options', 20),
-          footerText: footer || undefined,
-          listType: proto.Message.ListMessage.ListType.SINGLE_SELECT,
-          sections,
-        }),
+        interactiveMessage: withNativeFlow(
+          nativeFlow([
+            {
+              name: 'list_message',
+              params: {
+                title: safeString(interactive.list_button || 'Voir les options', 20),
+                sections,
+              },
+            },
+          ]),
+        ),
       });
-      return;
     }
-
-    await sendTextFallback();
+    // Sans boutons ni sections : le texte complet ci-dessus suffit.
   } catch (error) {
-    // Interactif indisponible: on renvoie quand même tout en texte.
-    console.error('WhatsApp interactive send failed; falling back to text', error instanceof Error ? error.name : 'unknown');
-    await sendTextFallback();
+    // L'interactif a échoué mais le texte complet est déjà parti : aucun
+    // contenu supplémentaire à renvoyer, juste tracer l'échec (sans données).
+    console.error('WhatsApp interactive send failed after text fallback', error instanceof Error ? error.name : 'unknown');
   }
 }

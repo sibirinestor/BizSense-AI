@@ -180,6 +180,19 @@ def test_menu_and_help_typos_open_their_screens(client):
     assert client.get("/api/transactions").json() == []
 
 
+def test_greeting_typo_is_not_help(client):
+    """« Helo » (salutation) ne doit pas déclencher l'aide, malgré la proximité avec « help »."""
+    number = "+22890000037"
+    _send(client, number, "Bonjour")
+
+    for typo in ("Helo", "hallo", "bonjou"):
+        data = _send(client, number, typo)
+        assert data["state"] == "idle"
+        assert data["outbound_messages"][0]["body_text"] == GREETING_MESSAGE, typo
+
+    assert client.get("/api/transactions").json() == []
+
+
 def test_yes_with_punctuation_still_confirms_pending_preview(client):
     """« Oui ! » face à un aperçu = confirmation explicite, comme « oui »."""
     number = "+22890000036"
