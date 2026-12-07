@@ -160,6 +160,16 @@ def test_k_suffix_amounts():
     assert ops and ops[0].amount == 5000
 
 
+def test_multi_operation_message_extracts_sale_and_expense():
+    # Deux opérations dans un même message dicté : vente (2 × 1500) + transport.
+    ops = _extract_ops("j'ai vendu 2 sacs à 1500 chacun, transport 500 cash")
+    assert len(ops) == 2
+    by_type = {str(op.transaction_type).split(".")[-1]: op for op in ops}
+    assert int(by_type["CASH_SALE"].amount) == 3000
+    assert str(by_type["EXPENSE"].transaction_type).endswith("EXPENSE")
+    assert int(by_type["EXPENSE"].amount) == 500
+
+
 def test_paid_variants_still_match():
     for text, expected in [
         ("payé 40 000 en cash", 40000),

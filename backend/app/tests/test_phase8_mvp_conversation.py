@@ -398,3 +398,19 @@ def test_technical_failure_messages_are_plain_for_merchants():
     assert "service de compréhension" not in SALE_AI_UNAVAILABLE_MESSAGE
     assert "Réessaie dans un instant" in SALE_AI_UNAVAILABLE_MESSAGE
     assert "rien n'a été enregistré" in SALE_AI_UNAVAILABLE_MESSAGE
+
+
+def test_multi_operation_message_previews_both_operations(client, db_session):
+    """« vendu …, transport … » dans un seul message : l aperçu liste les deux
+    opérations, et l annulation n écrit rien."""
+    number = "+22874000021"
+    _sim(client, number, "Bonjour")
+    response = _sim(client, number, "j'ai vendu 2 sacs à 1500 chacun, transport 500 cash")
+    assert response.status_code == 200, response.text
+    body = response.json()["outbound_messages"][0]["body_text"]
+    assert "3 000" in body
+    assert "500" in body
+    assert client.get("/api/transactions").json() == []
+
+    _sim(client, number, "annuler")
+    assert client.get("/api/transactions").json() == []
