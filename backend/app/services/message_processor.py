@@ -1603,13 +1603,15 @@ async def _handle_new_sale_attempt(
     extraction = apply_unit_price_semantics(text, extraction)
     extraction = apply_payment_semantics(text, extraction)
     # Dates explicites seulement, décidées côté backend (jamais inventées) ;
-    # champs manquants/ambiguïtés recalculés ici, pas lus du modèle.
-    if extraction.transaction_date is None or extraction.due_date is None:
-        _tx_date, _due_date = explicit_dates_from_text(
-            text, datetime.now(timezone.utc).date()
-        )
-        extraction.transaction_date = extraction.transaction_date or _tx_date
-        extraction.due_date = extraction.due_date or _due_date
+    # un marqueur explicite dans le texte prime sur la date du modèle.
+    # Champs manquants/ambiguïtés recalculés ici, pas lus du modèle.
+    _tx_date, _due_date = explicit_dates_from_text(
+        text, datetime.now(timezone.utc).date()
+    )
+    if _tx_date is not None:
+        extraction.transaction_date = _tx_date
+    if _due_date is not None:
+        extraction.due_date = _due_date
     extraction.missing_fields = compute_missing_fields(extraction)
     extraction.ambiguity = compute_ambiguity(extraction)
 

@@ -820,12 +820,16 @@ def _resolve_pronoun_customer(db: Session, conversation_id: str | None, answer: 
         select(Message)
         .where(Message.conversation_id == conversation_id)
         .order_by(Message.created_at.desc())
-        .limit(20)
+        .limit(12)
     ).scalars().all()
+    # Fenêtre courte : seuls les 6 derniers messages entrants comptent, pour
+    # ne pas ressortir un client mentionné il y a longtemps dans la conversation.
+    inbound_rows = [
+        m for m in rows
+        if str(getattr(m.direction, "value", m.direction)).upper().endswith("INBOUND")
+    ][:6]
     names: list[str] = []
-    for message in rows:
-        if not str(getattr(message.direction, "value", message.direction)).upper().endswith("INBOUND"):
-            continue
+    for message in inbound_rows:
         body = message.body_text or message.transcription_text or ""
         detected = _detect_customer_name(body, TransactionType.CREDIT_SALE)
         if not detected:
