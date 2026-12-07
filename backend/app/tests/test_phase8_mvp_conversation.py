@@ -414,3 +414,76 @@ def test_multi_operation_message_previews_both_operations(client, db_session):
 
     _sim(client, number, "annuler")
     assert client.get("/api/transactions").json() == []
+
+
+def test_repeat_last_operation_previews_duplicate(client, db_session):
+    """« La même chose » après confirmation : nouvel aperçu identique, rien
+    d'écrit tant que le nouvel aperçu n'est pas confirmé."""
+    number = "+22874000031"
+    _sim(client, number, "Bonjour")
+    _sim(client, number, "j'ai vendu 2 sacs de riz à 1500 chacun cash")
+    _sim(client, number, "1")
+    assert len(client.get("/api/transactions").json()) == 1
+
+    response = _sim(client, number, "la même chose")
+    assert response.status_code == 200, response.text
+    body = response.json()["outbound_messages"][0]["body_text"]
+    assert "3 000" in body
+    # Toujours un seul enregistrement tant que le nouvel aperçu n'est pas confirmé.
+    assert len(client.get("/api/transactions").json()) == 1
+
+    _sim(client, number, "annuler")
+    assert len(client.get("/api/transactions").json()) == 1
+
+
+def test_pronoun_customer_resolved_from_context(client, db_session):
+    """« il a pris… à crédit » puis « lui » : le client se résout depuis le
+    message précédent nommant Kossi, sans inventer."""
+    number = "+22874000032"
+    _sim(client, number, "Bonjour")
+    _sim(client, number, "Kossi est passé à la boutique")
+    response = _sim(client, number, "il a pris un sac de riz à 5000 à crédit")
+    assert response.status_code == 200, response.text
+    body = response.json()["outbound_messages"][0]["body_text"]
+    assert "À quel client" in body
+
+    response = _sim(client, number, "lui")
+    assert response.status_code == 200, response.text
+    body = response.json()["outbound_messages"][0]["body_text"]
+    assert "Kossi" in body
+    _sim(client, number, "annuler")
+
+
+def test_yesterday_sale_and_tomorrow_due_dates_are_stored(client, db_session):
+    from datetime import timedelta
+
+    from sqlalchemy import select
+
+    from app.models.finance import CustomerReceivable
+    from app.models.sales import Sale
+
+    number = "+22874000033"
+    _sim(client, number, "Bonjour")
+    _sim(client, number, "hier j'ai vendu 2 sacs de riz à 1500 chacun cash")
+    _sim(client, number, "1")
+    sale = db_session.execute(select(Sale)).scalars().one()
+    from zoneinfo import ZoneInfo
+
+    yesterday = datetime.now(ZoneInfo("Africa/Lome")).date() - timedelta(days=1)
+    assert sale.sale_date.date() == yesterday
+
+    _sim(client, number, "j'ai vendu 1 sac de riz à 5000 à crédit pour Kossi, il paiera demain")
+    _sim(client, number, "1")
+    receivable = db_session.execute(select(CustomerReceivable)).scalars().one()
+    tomorrow = datetime.now(ZoneInfo("Africa/Lome")).date() + timedelta(days=1)
+    assert receivable.due_date is not None
+    assert receivable.due_date.date() == tomorrow
+
+
+def test_bank_account_question_never_invents_balance(client, db_session):
+    number = "+22874000034"
+    _sim(client, number, "Bonjour")
+    response = _sim(client, number, "Combien ai-je sur mon compte bancaire ?")
+    assert response.status_code == 200, response.text
+    body = response.json()["outbound_messages"][0]["body_text"]
+    assert "pas de compte bancaire" in body

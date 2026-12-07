@@ -19,7 +19,7 @@ import json
 import logging
 import re
 import unicodedata
-from datetime import datetime
+from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal, InvalidOperation
 from typing import Protocol
 
@@ -160,7 +160,8 @@ _UNIT_PRICE_QUALIFIER_RE = re.compile(
 _WORD_PRICE_SUFFIX_RE = re.compile(r"\s+(?:a|à)\s+(?P<price>.+)$", re.IGNORECASE)
 _CLIENT_PURCHASE_PREFIX_RE = re.compile(
     r"^(?:(?:un|une|le|la)\s+)?client\s+(?:[a-z][a-z'\-]+\s+){0,2}"
-    r"(?:vient\s+de\s+prendre|a\s+pris|prend|a\s+achete|achete|a\s+paye|paye)\s+",
+    r"(?:vient\s+de\s+prendre|a\s+pris|prend|a\s+achete|achete|a\s+paye|paye)\s+"
+    r"|^(?:il|elle)\s+(?:a\s+)?(?:pris|achete|paye)\s+",
     re.IGNORECASE,
 )
 _SALE_HINT_RE = re.compile(
@@ -323,6 +324,13 @@ def parse_product_phrase(raw_clause: str) -> ExtractedSaleLine | None:
     clause = normalize_text(raw_clause)
     if not clause:
         return None
+    # Adverbe temporel en tête (« hier j'ai vendu… ») : consommé ici, la date
+    # explicite est résolue séparément (explicit_dates_from_text).
+    clause = re.sub(
+        r"^(?:avant[- ]hier|hier|aujourd'hui|aujourd’hui|demain|ce jour)\s+",
+        "",
+        clause,
+    ).strip()
     clause = _PREFIX_RE.sub("", clause).strip()
     clause = _CLIENT_PURCHASE_PREFIX_RE.sub("", clause).strip()
     if not clause:
@@ -585,6 +593,88 @@ def apply_unit_price_semantics(text: str, draft: SaleExtractionDraft) -> SaleExt
     return draft
 
 
+def explicit_dates_from_text(text: str, today) -> tuple:
+    """Dates explicites seulement (jamais inventées) : (transaction, échéance).
+
+    « hier » / « avant-hier » / date passée → transaction ; « demain » /
+    « dans X jours » / date future → échéance. Aucun marqueur = (None, None)."""
+    normalized = normalize_text(text or "")
+    transaction = None
+    due = None
+    if "avant-hier" in normalized or "avant hier" in normalized:
+        transaction = today - timedelta(days=2)
+    elif "hier" in normalized:
+        transaction = today - timedelta(days=1)
+    elif "aujourd'hui" in normalized or "aujourd’hui" in normalized or "ce jour" in normalized:
+        transaction = today
+    if "demain" in normalized:
+        due = today + timedelta(days=1)
+    m_days = re.search(r"\bdans\s+(\d{1,3})\s+jours?\b", normalized)
+    if m_days:
+        due = today + timedelta(days=int(m_days.group(1)))
+    elif "semaine prochaine" in normalized or "la semaine prochaine" in normalized:
+        due = today + timedelta(days=7)
+    _months = {
+        "janvier": 1, "fevrier": 2, "mars": 3, "avril": 4, "mai": 5, "juin": 6,
+        "juillet": 7, "aout": 8, "septembre": 9, "octobre": 10, "novembre": 11, "decembre": 12,
+    }
+    m_month = re.search(
+        r"\b(\d{1,2})(?:er)?\s+(" + "|".join(_months) + r")\b", normalized
+    )
+    m_numeric = m_month or re.search(r"\b(\d{1,2})[/-](\d{1,2})(?:[/-]\d{2,4})?\b", normalized)
+    if m_numeric and (transaction is None or due is None):
+        try:
+            if m_month:
+                cand = today.replace(
+                    month=_months[m_month.group(2).lower()], day=int(m_month.group(1))
+                )
+            else:
+                cand = today.replace(month=int(m_numeric.group(2)), day=int(m_numeric.group(1)))
+        except (ValueError, IndexError):
+            cand = None
+        if cand is not None:
+            if cand <= today and transaction is None:
+                transaction = cand.date()
+            elif cand > today and due is None:
+                due = cand.date()
+    return transaction, due
+
+
+def compute_missing_fields(draft: SaleExtractionDraft) -> list[str]:
+    """Champs indispensables absents, décidés côté backend (jamais par le modèle)."""
+    if not draft.is_sale:
+        return []
+    missing: list[str] = []
+    for line in draft.lines:
+        if not (line.product_text or "").strip():
+            missing.append("product")
+        if line.quantity is None:
+            missing.append("quantity")
+        if line.unit_price is None and line.line_total is None:
+            missing.append("unit_price")
+    if draft.payment_method == "unknown" and not draft.paid_in_full:
+        missing.append("payment_method")
+    total_due = sum(
+        (ln.line_total or ((ln.quantity or 0) * (ln.unit_price or 0)))
+        for ln in draft.lines
+    )
+    if total_due and (draft.amount_paid or 0) < total_due and not draft.customer_name:
+        missing.append("customer")
+    return sorted(set(missing))
+
+
+def compute_ambiguity(draft: SaleExtractionDraft) -> list[str]:
+    """Ambiguïtés restantes, décidées côté backend."""
+    if not draft.is_sale:
+        return []
+    ambiguity: list[str] = []
+    if any(line.price_ambiguous for line in draft.lines):
+        ambiguity.append("price_basis")
+    if draft.payment_method == "unknown":
+        ambiguity.append("payment_method")
+    return ambiguity
+
+
 class SimulatedSaleExtractionProvider:
     """Deterministic French sale parser. No API call, no cost, fully testable."""
 
@@ -660,7 +750,7 @@ class SimulatedSaleExtractionProvider:
         if amount_paid is not None:
             paid_in_full = False
 
-        return SaleExtractionDraft(
+        draft = SaleExtractionDraft(
             is_sale=bool(lines),
             lines=lines,
             amount_paid=amount_paid,
@@ -669,6 +759,13 @@ class SimulatedSaleExtractionProvider:
             customer_name=customer_name,
             confidence=0.9 if lines else 0.0,
         )
+        ref_now = now or datetime.now(timezone.utc)
+        tx_date, due_date = explicit_dates_from_text(original, ref_now.date())
+        draft.transaction_date = draft.transaction_date or tx_date
+        draft.due_date = draft.due_date or due_date
+        draft.missing_fields = compute_missing_fields(draft)
+        draft.ambiguity = compute_ambiguity(draft)
+        return draft
 
 
 _SYSTEM_PROMPT = """Tu es l'assistant commercial de BizSense AI, un outil de gestion pour de petits commerces à Lomé (Togo).
@@ -692,9 +789,12 @@ Règles:
 - "paid_in_full": true si le commerçant dit comptant, tout payé, ou simplement « payé » (« payé en espèces ») sans montant partiel ni crédit ; sinon false.
 - "customer_name": nom du client seulement s'il est explicitement mentionné, sinon null.
 - "is_sale": true seulement si le message décrit une vente de produits identifiables.
+- "intent": "sale" si is_sale, sinon null. "currency": "XOF" seulement si FCFA/XOF est mentionné, sinon null.
+- "transaction_date" / "due_date" : dates ISO (AAAA-MM-JJ) uniquement si le message en mentionne une (« hier », « demain », « dans 3 jours », date écrite), calculées par rapport à la date du message fournie ; sinon null. N'invente jamais une date.
+- "missing_fields" : noms des champs indispensables absents parmi product, quantity, unit_price, payment_method, customer. "ambiguity" : ambiguïtés restantes parmi price_basis, payment_method, customer.
 Réponds uniquement avec un objet JSON conforme au schéma, sans texte autour.
 Schéma:
-{"is_sale": bool, "lines": [{"product_text": str, "quantity": number|null, "unit": str|null, "unit_price": int|null, "line_total": int|null, "price_ambiguous": bool, "raw_excerpt": str|null}], "amount_paid": int|null, "paid_in_full": bool, "payment_method": "cash"|"mobile_money"|"unknown", "discount_total": int, "customer_name": str|null, "notes": str|null, "confidence": number}"""
+{"is_sale": bool, "intent": "sale"|null, "lines": [{"product_text": str, "quantity": number|null, "unit": str|null, "unit_price": int|null, "line_total": int|null, "price_ambiguous": bool, "raw_excerpt": str|null}], "amount_paid": int|null, "payment_received": int|null, "paid_in_full": bool, "payment_method": "cash"|"mobile_money"|"unknown", "discount_total": int, "customer_name": str|null, "currency": "XOF"|null, "transaction_date": "AAAA-MM-JJ"|null, "due_date": "AAAA-MM-JJ"|null, "missing_fields": [str], "ambiguity": [str], "requires_confirmation": true, "notes": str|null, "confidence": number}"""
 
 
 class OpenAISaleExtractionProvider:
@@ -733,7 +833,14 @@ class OpenAISaleExtractionProvider:
             "response_format": {"type": "json_object"},
             "messages": [
                 {"role": "system", "content": _SYSTEM_PROMPT},
-                {"role": "user", "content": (text or "").strip()},
+                {
+                    "role": "user",
+                    "content": (
+                        f"Date du message : {now.date().isoformat()}\n{(text or '').strip()}"
+                        if now is not None
+                        else (text or "").strip()
+                    ),
+                },
             ],
         }
         if self.max_output_tokens:
