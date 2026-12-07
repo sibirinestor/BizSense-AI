@@ -13,6 +13,17 @@ const SUGGESTIONS = [
   'Quels produits dois-je renouveler ?',
 ]
 
+const FILTER_CHIPS = [
+  { label: "Aujourd'hui", text: 'Quel est mon bilan du jour ?' },
+  { label: 'Hier', text: 'Quel était mon bilan hier ?' },
+  { label: 'Cette semaine', text: 'Quel est mon bilan de cette semaine ?' },
+  { label: 'Ce mois-ci', text: "Combien ai-je vendu ce mois-ci ?" },
+  { label: 'Stock', text: 'Quel est le stock de mes produits ?' },
+  { label: 'Qui me doit', text: 'Qui me doit encore ?' },
+  { label: 'Rappels', text: 'rappels' },
+  { label: 'Langue', text: 'langue' },
+]
+
 const bubbleStyle = {
   user: {
     alignSelf: 'flex-end',
@@ -242,6 +253,20 @@ export default function TextAssistant() {
           </div>
         </div>
       ) : null}
+
+      <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }} aria-label="Filtres rapides">
+        {FILTER_CHIPS.map((chip) => (
+          <button
+            key={chip.label}
+            type="button"
+            className="btn btn--ghost btn--sm"
+            onClick={() => submitText(chip.text)}
+            disabled={busy}
+          >
+            {chip.label}
+          </button>
+        ))}
+      </div>
 
       <form
         onSubmit={(event) => {

@@ -354,7 +354,7 @@ def format_proactive_suggestions(report: ProactiveReport, *, business_name: str 
     title = "📊 *Suggestions BizSense AI*"
     if business_name:
         title = f"📊 *{business_name}*"
-    lines = [title, "", "Faits calculés par le backend. Rien n'est inventé."]
+    lines = [title, "", "Des chiffres vérifiés dans tes comptes. Rien n'est inventé."]
     for s in report.suggestions:
         basis_label = {"fact": "fait", "estimate": "estimation", "hypothesis": "hypothèse"}.get(s.basis, s.basis)
         lines.append("")
@@ -458,7 +458,7 @@ def build_daily_recap(
     if solde is not None:
         lines.append(
             f"• Solde théorique des comptes : {_money(solde, report.currency)} "
-            "(calcul backend, pas un comptage physique)."
+            "(calculé depuis tes opérations enregistrées, pas un comptage physique)."
         )
     lines.append("")
     lines.append(
@@ -497,7 +497,7 @@ def build_weekly_recap(
     if not activity:
         return (
             f"{header}\n\n"
-            "Aucune opération enregistrée sur cette semaine dans le backend. "
+            "Aucune opération enregistrée cette semaine dans ton commerce. "
             "Je ne fabrique pas de tendance sans faits.\n\n"
             "Enregistre tes ventes et dépenses, je préparerai le bilan suivant."
         ), False
@@ -506,7 +506,7 @@ def build_weekly_recap(
     if solde_semaine is not None:
         lines.append(
             f"• Solde théorique des comptes : "
-            f"{_money(solde_semaine, period.currency)} (calcul backend)."
+            f"{_money(solde_semaine, period.currency)} (calculé depuis tes opérations enregistrées)."
         )
     lines.append("")
     lines.append(

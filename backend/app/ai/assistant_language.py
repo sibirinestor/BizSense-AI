@@ -149,7 +149,8 @@ def language_change_reply(command: LanguageCommand) -> str:
     if command.locale == FRENCH:
         return (
             "D'accord, je te réponds en français. "
-            "Les montants et les confirmations viennent toujours du moteur financier."
+            "Tes montants restent ceux de tes opérations enregistrées, "
+            "et rien n'est enregistré sans ta confirmation."
         )
     if command.locale == ENGLISH:
         return (

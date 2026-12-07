@@ -1,3 +1,5 @@
+import { uniqueJidCandidates } from './poll-votes.js';
+
 const PHONE_JID = /^([1-9][0-9]{7,14})@s\.whatsapp\.net$/;
 // Private chat destinations we are willing to reply to. LID chats are the
 // canonical addressing mode for recent WhatsApp accounts; replying to the
@@ -14,6 +16,8 @@ type InboundMessage = {
   key?: {
     remoteJid?: string | null;
     remoteJidAlt?: string | null;
+    participant?: string | null;
+    participantAlt?: string | null;
     fromMe?: boolean | null;
     id?: string | null;
   };
@@ -25,6 +29,15 @@ type InboundMessage = {
     listResponseMessage?: { singleSelectReply?: { selectedRowId?: string | null } | null; title?: string | null; description?: string | null } | null;
     interactiveResponseMessage?: { nativeFlowResponseMessage?: { name?: string | null; paramsJson?: string | null } | null } | null;
     nativeFlowResponseMessage?: { name?: string | null; paramsJson?: string | null } | null;
+    pollUpdateMessage?: {
+      pollCreationMessageKey?: { id?: string | null; fromMe?: boolean | null } | null;
+      vote?: { encPayload?: Uint8Array | null; encIv?: Uint8Array | null } | null;
+    } | null;
+    encEventResponseMessage?: {
+      eventCreationMessageKey?: { id?: string | null; fromMe?: boolean | null } | null;
+      encPayload?: Uint8Array | null;
+      encIv?: Uint8Array | null;
+    } | null;
     audioMessage?: {
       mimetype?: string | null;
       seconds?: number | null;
@@ -118,6 +131,78 @@ export function allowedPrivateTextMessage(message: InboundMessage, allowedNumber
   const text = inboundText(message);
   if (!text) return null;
   return { ...senderCtx, text };
+}
+
+export type InboundPrivatePollVote = PrivateSenderContext & {
+  pollId: string;
+  vote: { encPayload: Uint8Array; encIv: Uint8Array };
+  voterJidCandidates: string[];
+};
+
+/**
+ * Vote sur un sondage que NOUS avons créé (choix interactif de la gateway).
+ * Seuls les sondages du bot (`pollCreationMessageKey.fromMe`) sont lus ;
+ * tout le reste est ignoré silencieusement.
+ */
+export function allowedPrivatePollVoteMessage(
+  message: InboundMessage,
+  allowedNumbers: Set<string>,
+  allowAll: boolean = false,
+): InboundPrivatePollVote | null {
+  const update = message.message?.pollUpdateMessage;
+  const creationKey = update?.pollCreationMessageKey;
+  const vote = update?.vote;
+  if (!creationKey?.id || creationKey.fromMe === false) return null;
+  if (!vote?.encPayload || !vote?.encIv) return null;
+  const senderCtx = resolvePrivateSender(message, allowedNumbers, allowAll);
+  if (!senderCtx) return null;
+  const key = message.key ?? {};
+  return {
+    ...senderCtx,
+    pollId: creationKey.id,
+    vote: { encPayload: vote.encPayload, encIv: vote.encIv },
+    voterJidCandidates: uniqueJidCandidates([
+      key.remoteJidAlt,
+      key.remoteJid,
+      key.participantAlt,
+      key.participant,
+    ]),
+  };
+}
+
+export type InboundPrivateEventResponse = PrivateSenderContext & {
+  eventId: string;
+  enc: { encPayload: Uint8Array; encIv: Uint8Array };
+  responderJidCandidates: string[];
+};
+
+/**
+ * Réponse à un événement créé par le bot (boutons de confirmation).
+ * Seuls nos propres événements (`eventCreationMessageKey.fromMe`) sont lus.
+ */
+export function allowedPrivateEventResponseMessage(
+  message: InboundMessage,
+  allowedNumbers: Set<string>,
+  allowAll: boolean = false,
+): InboundPrivateEventResponse | null {
+  const enc = message.message?.encEventResponseMessage;
+  const creationKey = enc?.eventCreationMessageKey;
+  if (!creationKey?.id || creationKey.fromMe === false) return null;
+  if (!enc?.encPayload || !enc?.encIv) return null;
+  const senderCtx = resolvePrivateSender(message, allowedNumbers, allowAll);
+  if (!senderCtx) return null;
+  const key = message.key ?? {};
+  return {
+    ...senderCtx,
+    eventId: creationKey.id,
+    enc: { encPayload: enc.encPayload, encIv: enc.encIv },
+    responderJidCandidates: uniqueJidCandidates([
+      key.remoteJidAlt,
+      key.remoteJid,
+      key.participantAlt,
+      key.participant,
+    ]),
+  };
 }
 
 export type InboundPrivateAudio = PrivateSenderContext & {

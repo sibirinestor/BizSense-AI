@@ -1,3 +1,4 @@
+import { randomBytes } from 'node:crypto';
 import { generateMessageIDV2, generateWAMessageFromContent, proto, type WASocket } from '@whiskeysockets/baileys';
 import type { GatewayReply } from './backend-client.js';
 
@@ -8,7 +9,108 @@ function safeString(value: unknown, max: number): string {
 async function relayRaw(socket: WASocket, jid: string, message: proto.IMessage): Promise<void> {
   const messageId = generateMessageIDV2(socket.user?.id ?? '');
   const full = generateWAMessageFromContent(jid, message, { messageId, userJid: socket.user?.id ?? '' });
-  await socket.relayMessage(jid, full.message ?? {}, { messageId });
+  const body = full.message ?? {};
+  (body as proto.IMessage).messageContextInfo = proto.MessageContextInfo.create({
+    messageSecret: randomBytes(32),
+  });
+  await socket.relayMessage(jid, body, { messageId });
+}
+
+/**
+ * Diagnostic boutons (commande « testboutons ») : envoie quatre variantes
+ * étiquetées A/B/C/D pour découvrir lesquelles le client du commerçant
+ * affiche réellement depuis ce compte personnel. Les identifiants tapés
+ * (lang:…, menu:back, remind:status, menu:9) sont de vrais identifiants
+ * que le backend sait traiter.
+ */
+export async function sendButtonTestVariants(socket: WASocket, jid: string): Promise<void> {
+  const attempts: Array<() => Promise<void>> = [
+    // A — boutons classiques (buttonsMessage hérité).
+    () =>
+      relayRaw(socket, jid, {
+        buttonsMessage: proto.Message.ButtonsMessage.create({
+          contentText: 'Test A — boutons classiques. Tape « Français » ou « English ».',
+          footerText: 'Test A',
+          headerType: proto.Message.ButtonsMessage.HeaderType.TEXT,
+          buttons: [
+            { id: 'lang:fr', title: 'Français' },
+            { id: 'lang:en', title: 'English' },
+          ].map((b) =>
+            proto.Message.ButtonsMessage.Button.create({
+              buttonId: b.id,
+              buttonText: { displayText: b.title },
+              type: proto.Message.ButtonsMessage.Button.Type.RESPONSE,
+            }),
+          ),
+        }),
+      }),
+    // B — modèle à boutons (templateMessage hydrated).
+    () =>
+      relayRaw(socket, jid, {
+        templateMessage: proto.Message.TemplateMessage.create({
+          hydratedFourRowTemplate: proto.Message.TemplateMessage.HydratedFourRowTemplate.create({
+            hydratedTitleText: 'Test B',
+            hydratedContentText: 'Test B — boutons modèle. Tape « English » ou « Menu ».',
+            hydratedFooterText: 'Test B',
+            hydratedButtons: [
+              proto.TemplateButton.create({
+                index: 0,
+                quickReplyButton: proto.TemplateButton.QuickReplyButton.create({
+                  displayText: 'English',
+                  id: 'lang:en',
+                } as never),
+              }),
+              proto.TemplateButton.create({
+                index: 1,
+                quickReplyButton: proto.TemplateButton.QuickReplyButton.create({
+                  displayText: 'Menu',
+                  id: 'menu:back',
+                } as never),
+              }),
+            ],
+          } as unknown as proto.Message.TemplateMessage.IHydratedFourRowTemplate),
+        }),
+      }),
+    // C — liste classique (listMessage hérité).
+    () =>
+      relayRaw(socket, jid, {
+        listMessage: proto.Message.ListMessage.create({
+          title: 'BizSense AI',
+          description: 'Test C — liste classique. Choisis une option ci-dessous.',
+          buttonText: 'Voir les options',
+          footerText: 'Test C',
+          listType: proto.Message.ListMessage.ListType.SINGLE_SELECT,
+          sections: [
+            {
+              title: 'Test C',
+              rows: [
+                { rowId: 'remind:status', title: 'Rappels', description: 'État des rappels' },
+                { rowId: 'menu:9', title: 'Langue', description: 'Choisir la langue' },
+              ],
+            },
+          ],
+        }),
+      }),
+    // D — événement avec boutons de réponse (fonction grand public).
+    async () => {
+      await socket.sendMessage(jid, {
+        event: {
+          name: 'Test D — événement',
+          description: 'Tape une des réponses ci-dessous pour tester les boutons événement.',
+          startDate: new Date(Date.now() + 3_600_000),
+          endDate: new Date(Date.now() + 7_200_000),
+        },
+      });
+    },
+  ];
+
+  for (const attempt of attempts) {
+    try {
+      await attempt();
+    } catch (error) {
+      console.error('WhatsApp button test variant failed', error instanceof Error ? error.name : 'unknown');
+    }
+  }
 }
 
 export async function sendBaileysReply(socket: WASocket, jid: string, reply: GatewayReply): Promise<void> {
@@ -51,46 +153,74 @@ export async function sendBaileysReply(socket: WASocket, jid: string, reply: Gat
     }))
     .filter((section) => section.rows.length > 0)
     .slice(0, 10);
-  const footer = safeString(interactive.footer ?? '', 60);
   const header = safeString(interactive.header ?? '', 60);
   const body = safeString(reply.body, 1024) || fallback;
 
+  // Texte complet d'abord : toujours visible, jamais de silence.
+  await sendTextFallback();
+
+  // Boutons/listes natifs WhatsApp (compte professionnel) : quick_reply pour
+  // les confirmations, liste déroulante pour les choix longs. Le sondage et
+  // la carte événement envoyés pendant la transition sur compte personnel
+  // sont retirés — les votes/réponses sur les ANCIENNES bulles restent lus
+  // par le handler (poll-votes/event-choices), sans nouvel envoi.
+  const footer = safeString(interactive.footer ?? '', 60);
   try {
+    const nativeFlow = (specs: Array<{ name: string; params: Record<string, unknown> }>) =>
+      proto.Message.InteractiveMessage.NativeFlowMessage.create({
+        buttons: specs.map(({ name, params }) =>
+          proto.Message.InteractiveMessage.NativeFlowMessage.NativeFlowButton.create({
+            name,
+            buttonParamsJson: JSON.stringify(params),
+          }),
+        ),
+      });
+    const withNativeFlow = (nfm: proto.Message.InteractiveMessage.INativeFlowMessage) =>
+      proto.Message.InteractiveMessage.create({
+        body: proto.Message.InteractiveMessage.Body.create({ text: body }),
+        ...(footer
+          ? { footer: proto.Message.InteractiveMessage.Footer.create({ text: footer }) }
+          : {}),
+        header: proto.Message.InteractiveMessage.Header.create({
+          title: header || 'BizSense AI',
+          hasMediaAttachment: false,
+        }),
+        nativeFlowMessage: nfm,
+      });
+
     if (buttons.length > 0) {
       await relayRaw(socket, jid, {
-        buttonsMessage: proto.Message.ButtonsMessage.create({
-          contentText: body,
-          text: body,
-          footerText: footer || undefined,
-          buttons: buttons.map((b: { id: string; title: string }) => proto.Message.ButtonsMessage.Button.create({
-            buttonId: b.id,
-            buttonText: { displayText: b.title },
-            type: proto.Message.ButtonsMessage.Button.Type.RESPONSE,
-          })),
-          headerType: proto.Message.ButtonsMessage.HeaderType.TEXT,
-        }),
+        interactiveMessage: withNativeFlow(
+          nativeFlow(
+            buttons.map((b) => ({
+              name: 'quick_reply',
+              params: { display_text: b.title, id: b.id },
+            })),
+          ),
+        ),
       });
       return;
     }
 
     if (sections.length > 0) {
       await relayRaw(socket, jid, {
-        listMessage: proto.Message.ListMessage.create({
-          title: header || 'BizSense AI',
-          description: body,
-          buttonText: safeString(interactive.list_button || 'Voir les options', 20),
-          footerText: footer || undefined,
-          listType: proto.Message.ListMessage.ListType.SINGLE_SELECT,
-          sections,
-        }),
+        interactiveMessage: withNativeFlow(
+          nativeFlow([
+            {
+              name: 'list_message',
+              params: {
+                title: safeString(interactive.list_button || 'Voir les options', 20),
+                sections,
+              },
+            },
+          ]),
+        ),
       });
-      return;
     }
-
-    await sendTextFallback();
+    // Sans boutons ni sections : le texte complet ci-dessus suffit.
   } catch (error) {
-    // Interactif indisponible: on renvoie quand même tout en texte.
-    console.error('WhatsApp interactive send failed; falling back to text', error instanceof Error ? error.name : 'unknown');
-    await sendTextFallback();
+    // L'interactif a échoué mais le texte complet est déjà parti : aucun
+    // contenu supplémentaire à renvoyer, juste tracer l'échec (sans données).
+    console.error('WhatsApp interactive send failed after text fallback', error instanceof Error ? error.name : 'unknown');
   }
 }

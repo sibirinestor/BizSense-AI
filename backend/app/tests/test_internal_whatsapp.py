@@ -654,3 +654,110 @@ def test_notification_sender_prefers_baileys_gateway(monkeypatch):
     assert captured["to"] == "22890000000"
     assert "Bilan du jour" in captured["body"]
     assert result["external_message_id"] == "ext-1"
+
+
+def test_filter_menu_is_interactive_with_period_and_product_rows(
+    raw_client, auth_context, db_session, monkeypatch
+):
+    """Menu « Consulter mes chiffres » : liste interactive avec filtres période/produit."""
+    from app.core.config import get_settings
+
+    settings = _configure_gateway(monkeypatch)
+    user = db_session.get(User, auth_context["user"]["id"])
+    business = db_session.get(Business, auth_context["business_id"])
+    monkeypatch.setattr(
+        settings,
+        "baileys_demo_mappings_json",
+        json.dumps({"22890000001": {"user_id": user.id, "business_id": business.id}}),
+    )
+    response = raw_client.post(
+        "/api/internal/whatsapp/turn",
+        json={
+            "from_number": "22890000001",
+            "external_message_id": "BAE5-filter-menu-01",
+            "text": "menu:5",
+        },
+        headers={"X-BizSense-Internal-Token": "test-internal-token-long-enough-32"},
+    )
+    assert response.status_code == 200, response.text
+    messages = response.json()["messages"]
+    interactive = next((m for m in messages if m.get("kind") == "interactive"), None)
+    assert interactive is not None
+    row_ids = [
+        row["id"]
+        for section in interactive["interactive"]["sections"]
+        for row in section["rows"]
+    ]
+    assert "filter:period:today" in row_ids
+    assert "filter:period:week" in row_ids
+    assert "filter:stock" in row_ids
+
+    follow = raw_client.post(
+        "/api/internal/whatsapp/turn",
+        json={
+            "from_number": "22890000001",
+            "external_message_id": "BAE5-filter-week-01",
+            "text": "filter:period:week",
+        },
+        headers={"X-BizSense-Internal-Token": "test-internal-token-long-enough-32"},
+    )
+    assert follow.status_code == 200, follow.text
+    joined = "\n".join(m.get("body", "") for m in follow.json()["messages"])
+    assert "semaine" in joined.lower()
+
+
+def test_language_and_reminders_menus_are_interactive(
+    raw_client, auth_context, db_session, monkeypatch
+):
+    """Menu 9 = liste sélective de langue ; menu 10 = rappels à boutons."""
+    from app.api.routes import internal_whatsapp
+
+    # Quatre tours dans la même minute : on isole du limiteur (testé ailleurs).
+    monkeypatch.setattr(internal_whatsapp._ip_limiter, "consume", lambda *a, **k: False)
+    monkeypatch.setattr(internal_whatsapp._rate_limiter, "consume", lambda *a, **k: False)
+    settings = _configure_gateway(monkeypatch)
+    user = db_session.get(User, auth_context["user"]["id"])
+    business = db_session.get(Business, auth_context["business_id"])
+    monkeypatch.setattr(
+        settings,
+        "baileys_demo_mappings_json",
+        json.dumps({"22890000001": {"user_id": user.id, "business_id": business.id}}),
+    )
+
+    def turn(text, external_id):
+        response = raw_client.post(
+            "/api/internal/whatsapp/turn",
+            json={"from_number": "22890000001", "external_message_id": external_id, "text": text},
+            headers={"X-BizSense-Internal-Token": "test-internal-token-long-enough-32"},
+        )
+        assert response.status_code == 200, response.text
+        return response.json()["messages"]
+
+    def row_ids(messages):
+        interactive = next((m for m in messages if m.get("kind") == "interactive"), None)
+        assert interactive is not None
+        return [
+            row["id"]
+            for section in interactive["interactive"]["sections"]
+            for row in section["rows"]
+        ]
+
+    lang_ids = row_ids(turn("menu:9", "BAE6-lang-menu-01"))
+    assert "lang:fr" in lang_ids
+    assert "lang:en" in lang_ids
+    assert "lang:mina" in lang_ids
+    assert "menu:back" in lang_ids
+
+    lang_follow = turn("lang:fr", "BAE6-lang-fr-01")
+    joined_fr = "\n".join(m.get("body", "") for m in lang_follow)
+    assert "français" in joined_fr
+
+    remind_ids = row_ids(turn("menu:10", "BAE6-remind-menu-01"))
+    assert "remind:on" in remind_ids
+    assert "remind:off" in remind_ids
+    assert "remind:status" in remind_ids
+    assert "remind:receivables" in remind_ids
+
+    remind_follow = turn("remind:on", "BAE6-remind-on-01")
+    joined_on = "\n".join(m.get("body", "") for m in remind_follow)
+    assert "Rappels activés" in joined_on

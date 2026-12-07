@@ -18,9 +18,12 @@ from app.services.message_processor import (
     MENU_INTRO,
     MENU_MESSAGE,
     MENU_QUERIES_MESSAGE,
+    NO_MESSAGE,
     THANKS_MESSAGE,
     UNSUPPORTED_AUDIO_MESSAGE,
     WELCOME_MESSAGE,
+    WELL_MESSAGE,
+    YES_MESSAGE,
     welcome_message_for,
 )
 
@@ -133,6 +136,155 @@ def test_greeting_and_thanks_are_answered(client):
     assert thanks["outbound_messages"][0]["body_text"] == THANKS_MESSAGE
 
 
+def test_short_answers_are_natural_and_write_nothing(client):
+    """« Oui », « ça va bien », « non » seuls : réponse naturelle, aucune écriture."""
+    number = "+22890000034"
+    _send(client, number, "Bonjour")
+
+    social = _send(client, number, "Comment vas-tu ?")
+    assert "Ça va bien" in social["outbound_messages"][0]["body_text"]
+
+    yes = _send(client, number, "Oui")
+    assert yes["state"] == "idle"
+    assert yes["outbound_messages"][0]["body_text"] == YES_MESSAGE
+    assert "pas bien compris" not in yes["outbound_messages"][0]["body_text"].lower()
+
+    well = _send(client, number, "ça va bien")
+    assert well["outbound_messages"][0]["body_text"] == WELL_MESSAGE
+
+    agreed = _send(client, number, "d'accord")
+    assert agreed["outbound_messages"][0]["body_text"] == YES_MESSAGE
+
+    no = _send(client, number, "Non")
+    assert no["state"] == "idle"
+    assert no["outbound_messages"][0]["body_text"] == NO_MESSAGE
+
+    # Aucun de ces échanges conversationnels ne crée d'opération.
+    assert client.get("/api/transactions").json() == []
+
+
+def test_menu_and_help_typos_open_their_screens(client):
+    """Faute de frappe sur la commande entière (« meu ») = la commande elle-même."""
+    number = "+22890000035"
+    _send(client, number, "Bonjour")
+
+    for typo in ("meu", "mneu", "men", "menus", "menu ", "Menu"):
+        data = _send(client, number, typo)
+        assert data["state"] == "idle"
+        assert data["outbound_messages"][0]["body_text"] == MENU_MESSAGE, typo
+
+    for typo in ("aid", "aides", "aidee"):
+        data = _send(client, number, typo)
+        assert data["outbound_messages"][0]["body_text"] == HELP_MESSAGE, typo
+
+    assert client.get("/api/transactions").json() == []
+
+
+def test_greeting_typo_is_not_help(client):
+    """« Helo » (salutation) ne doit pas déclencher l'aide, malgré la proximité avec « help »."""
+    number = "+22890000037"
+    _send(client, number, "Bonjour")
+
+    for typo in ("Helo", "hallo", "bonjou"):
+        data = _send(client, number, typo)
+        assert data["state"] == "idle"
+        assert data["outbound_messages"][0]["body_text"] == GREETING_MESSAGE, typo
+
+    assert client.get("/api/transactions").json() == []
+
+
+def test_yes_with_punctuation_still_confirms_pending_preview(client):
+    """« Oui ! » face à un aperçu = confirmation explicite, comme « oui »."""
+    number = "+22890000036"
+    _send(client, number, "Bonjour")
+    preview = _send(client, number, "J'ai vendu 5000 cash")
+    assert preview["state"] == "awaiting_transaction_confirmation"
+
+    confirmed = _send(client, number, "Oui !")
+    assert confirmed["state"] == "idle"
+    assert "C'est enregistré" in confirmed["outbound_messages"][0]["body_text"]
+    assert len(client.get("/api/transactions").json()) == 1
+
+
+def test_language_and_reminders_submenus_and_buttons(client):
+    """Sous-menus Langue (9) et Rappels (10) : listes, boutons, aucun écrire financier."""
+    number = "+22890000038"
+    _send(client, number, "Bonjour")
+
+    # Mot seul et numéro de menu ouvrent les mêmes sous-menus.
+    by_word = _send(client, number, "langue")
+    lang_body = by_word["outbound_messages"][0]["body_text"]
+    assert "Quelle langue" in lang_body
+    assert "Français" in lang_body and "English" in lang_body
+    assert "Mina" in lang_body and "Éwé" in lang_body
+
+    by_number = _send(client, number, "9")
+    assert by_number["outbound_messages"][0]["body_text"] == lang_body
+
+    reminders = _send(client, number, "rappels")
+    reminders_body = reminders["outbound_messages"][0]["body_text"]
+    assert "Rappels et notifications" in reminders_body
+    assert "notifications on" in reminders_body
+
+    by_ten = _send(client, number, "10")
+    assert by_ten["outbound_messages"][0]["body_text"] == reminders_body
+
+    # Boutons de langue : même persistance que la commande textuelle.
+    english = _send(client, number, "lang:en")
+    assert "English preference saved" in english["outbound_messages"][0]["body_text"]
+    french = _send(client, number, "lang:fr")
+    assert "français" in french["outbound_messages"][0]["body_text"]
+
+    # Nom de langue tapé seul (sans appui sur la liste) = même sélection.
+    english_by_name = _send(client, number, "English")
+    assert "English preference saved" in english_by_name["outbound_messages"][0]["body_text"]
+    french_by_name = _send(client, number, "Français")
+    french_reply = french_by_name["outbound_messages"][0]["body_text"]
+    assert "je te réponds en français" in french_reply
+    # Langage simple pour le commerçant : aucun jargon technique.
+    assert "backend" not in french_reply.lower()
+    assert "moteur" not in french_reply.lower()
+
+    # Boutons de rappels : consentement explicite, puis état, puis désactivation.
+    on = _send(client, number, "remind:on")
+    assert "Rappels activés" in on["outbound_messages"][0]["body_text"]
+    status = _send(client, number, "remind:status")
+    assert "ACTIVÉS" in status["outbound_messages"][0]["body_text"]
+    receivables = _send(client, number, "remind:receivables")
+    assert "Créances" in receivables["outbound_messages"][0]["body_text"]
+    off = _send(client, number, "remind:off")
+    assert "Rappels désactivés" in off["outbound_messages"][0]["body_text"]
+    status_off = _send(client, number, "remind:status")
+    assert "DÉSACTIVÉS" in status_off["outbound_messages"][0]["body_text"]
+
+    # Retour au menu principal depuis un sous-menu.
+    back = _send(client, number, "menu:back")
+    assert back["outbound_messages"][0]["body_text"] == MENU_MESSAGE
+
+    # Aucun de ces échanges n'écrit d'opération financière.
+    assert client.get("/api/transactions").json() == []
+
+
+def test_submenu_buttons_do_not_touch_pending_preview(client):
+    """Un ancien bouton Langue/Rappels ne doit jamais agir sur l'aperçu courant."""
+    number = "+22890000039"
+    _send(client, number, "Bonjour")
+    preview = _send(client, number, "J'ai vendu 5000 cash")
+    assert preview["state"] == "awaiting_transaction_confirmation"
+
+    stale = _send(client, number, "lang:fr")
+    assert "menu n'est plus actif" in stale["outbound_messages"][0]["body_text"]
+    assert client.get("/api/transactions").json() == []
+
+    stale_reminder = _send(client, number, "remind:on")
+    assert "menu n'est plus actif" in stale_reminder["outbound_messages"][0]["body_text"]
+    assert client.get("/api/transactions").json() == []
+
+    confirmed = _send(client, number, "1")
+    assert confirmed["state"] == "idle"
+    assert len(client.get("/api/transactions").json()) == 1
+
+
 def test_menu_lists_numbered_actions(client):
     number = "+22890000014"
     _send(client, number, "Bonjour")
@@ -155,7 +307,9 @@ def test_menu_choices_guide_without_writing(client):
     assert expense["outbound_messages"][0]["body_text"] == MENU_CHOICE_GUIDES["2"]
 
     queries = _send(client, number, "5")
-    assert queries["outbound_messages"][0]["body_text"] == MENU_QUERIES_MESSAGE
+    # Sous-menu filtrable : le texte de repli contient les exemples + les filtres rapides.
+    assert queries["outbound_messages"][0]["body_text"].startswith(MENU_QUERIES_MESSAGE)
+    assert "Filtres rapides" in queries["outbound_messages"][0]["body_text"]
 
     help_reply = _send(client, number, "7")
     assert help_reply["outbound_messages"][0]["body_text"] == HELP_MESSAGE
@@ -235,7 +389,8 @@ def test_menu_is_sent_as_interactive_list_on_interactive_channel(client):
     payload = provider.sent_messages[-1]["metadata"]["interactive"]
     rows = payload["sections"][0]["rows"]
     assert [row["id"] for row in rows] == [
-        "menu:1", "menu:2", "menu:3", "menu:4", "menu:5", "menu:6", "menu:7", "menu:8"
+        "menu:1", "menu:2", "menu:3", "menu:4", "menu:5",
+        "menu:6", "menu:7", "menu:8", "menu:9", "menu:10",
     ]
     assert payload["list_button"] == "Voir les options"
 
