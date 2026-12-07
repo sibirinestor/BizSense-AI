@@ -343,3 +343,48 @@ def test_sale_extraction_prompt_covers_merchant_shorthand():
 
     assert "vdu" in _SYSTEM_PROMPT
     assert "5k" in _SYSTEM_PROMPT
+
+
+def test_merchant_shorthand_sale_phrase_parsed():
+    """« vdu 3 sacs de riz 1500 cash » : quantité + prix unitaire ambigu."""
+    from app.ai.sale_extraction import parse_product_phrase
+
+    line = parse_product_phrase("vdu 3 sacs de riz 1500 cash")
+    assert line is not None
+    assert float(line.quantity) == 3
+    assert line.unit_price == 1500
+    assert "riz" in line.product_text.lower()
+
+
+def test_attached_quantity_and_unit_price_phrase_parsed():
+    """« 4sacs de riz l'unité est à 4000 » : quantité accolée + prix unitaire."""
+    from app.ai.sale_extraction import parse_product_phrase
+
+    line = parse_product_phrase("J'ai vendu 4sacs de riz l'unité est à 4000F en espèces")
+    assert line is not None
+    assert float(line.quantity) == 4
+    assert line.unit_price == 4000
+    assert line.line_total is None
+    assert line.price_ambiguous is False
+    assert "riz" in line.product_text.lower()
+
+
+def test_create_product_with_initial_stock_and_patch_quantity(client):
+    """Stock initial à la création + correction de quantité via PATCH."""
+    response = client.post(
+        "/api/products",
+        json={
+            "name": "Riz stock initial",
+            "unit": "sac",
+            "track_stock": True,
+            "initial_quantity": 25,
+        },
+    )
+    assert response.status_code == 201, response.text
+    body = response.json()
+    assert body["track_stock"] is True
+    assert float(body["quantity"]) == 25
+
+    patched = client.patch(f"/api/products/{body['id']}", json={"quantity": 30})
+    assert patched.status_code == 200, patched.text
+    assert float(patched.json()["quantity"]) == 30

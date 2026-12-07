@@ -122,7 +122,14 @@ _AMOUNT_RE = re.compile(
 )
 _PREFIX_RE = re.compile(
     r"^(?:j[\'’]?ai\s+vendu|jai\s+vendu|j\s+ai\s+vendu|j[\'’]?ai\s+fait\s+une\s+vente\s+de|"
-    r"une\s+vente\s+de|vente\s+de|vendu|vends|je\s+viens\s+de\s+vendre|vendre)\s+",
+    r"une\s+vente\s+de|vente\s+de|vendu|vends|vdu|je\s+viens\s+de\s+vendre|vendre)\s+",
+    re.IGNORECASE,
+)
+# Pattern court des commerçants : « 3 sacs de riz 1500 cash » — montant nu en
+# fin de ligne, lu comme prix unitaire (ambigu : à confirmer dans l'aperçu).
+_SHORTHAND_PRICE_SUFFIX_RE = re.compile(
+    r"\s+(?P<amount>\d[\d \u00a0.,]*)(?:\s*(?:fcfa|f\s*cfa|cfa|francs?|xof|f))?"
+    r"(?:\s+(?:cash|momo|flooz|t-?money|especes?|mobile\s+money))?\s*$",
     re.IGNORECASE,
 )
 _PARTITIVE_RE = re.compile(r"^(?:du|de\s+la|de\s+l[\'’]?|des|le|la|les)\s+(.+)$", re.IGNORECASE)
@@ -157,7 +164,7 @@ _CLIENT_PURCHASE_PREFIX_RE = re.compile(
     re.IGNORECASE,
 )
 _SALE_HINT_RE = re.compile(
-    r"\b(?:vendu|vends|vente|vendre|encaisse|encaissement)\b", re.IGNORECASE
+    r"\b(?:vendu|vends|vdu|vente|vendre|encaisse|encaissement)\b", re.IGNORECASE
 )
 _CLIENT_PURCHASE_HINT_RE = re.compile(
     r"\bclient\b.*\b(?:prend|prendre|pris|achete|paye)\b|\ba\s+credit\b",
@@ -318,6 +325,11 @@ def parse_product_phrase(raw_clause: str) -> ExtractedSaleLine | None:
     if m_qty:
         quantity = _parse_quantity(m_qty.group(1))
         remainder = m_qty.group(2).strip()
+    elif m_attached := re.match(r"^(\d+(?:[.,]\d+)?)([a-zà-ÿ].*)$", clause):
+        # Quantité accolée au produit (« 4sacs de riz … »), fréquente à l'oral
+        # tapé vite : le chiffre reste une quantité, le reste est le produit.
+        quantity = _parse_quantity(m_attached.group(1))
+        remainder = m_attached.group(2).strip()
     else:
         m_partitive = _PARTITIVE_RE.match(clause)
         if m_partitive:
@@ -361,6 +373,11 @@ def parse_product_phrase(raw_clause: str) -> ExtractedSaleLine | None:
         if m_price:
             documented_price = _parse_amount(m_price.group(1))
             remainder = remainder[: m_price.start()].strip()
+        elif quantity is not None and (
+            m_short := _SHORTHAND_PRICE_SUFFIX_RE.search(remainder)
+        ):
+            documented_price = _parse_amount(m_short.group("amount"))
+            remainder = remainder[: m_short.start()].strip()
         else:
             # « trois sacs de riz à cinq mille chacun » : le prix peut être dicté
             # en lettres. On ne consomme la queue que si elle contient un montant.
@@ -370,6 +387,10 @@ def parse_product_phrase(raw_clause: str) -> ExtractedSaleLine | None:
                 if word_price is not None:
                     documented_price = word_price
                     remainder = remainder[: m_word_price.start()].strip()
+
+    # « l'unité est à 4000 » a déjà servi de prix : ne pas le garder dans le nom.
+    remainder = re.sub(r"\s+(?:l'unite|unite)\s+(?:est\s*)?$", "", remainder).strip()
+    remainder = re.sub(r"\s+est$", "", remainder).strip()
 
     product_text = _clean_product_text(remainder)
     if not product_text or len(product_text) < 2:
@@ -514,6 +535,47 @@ def apply_payment_semantics(text: str, draft: SaleExtractionDraft) -> SaleExtrac
     return draft
 
 
+def apply_unit_price_semantics(text: str, draft: SaleExtractionDraft) -> SaleExtractionDraft:
+    """Le prix unitaire explicite ne doit jamais rester un « total » de ligne.
+
+    « 4 sacs, l'unité est à 4000 » : certains modèles renvoient
+    unit_price=4000 ET line_total=4000 (ou le montant en total seul), ce qui
+    rend le brouillon incohérent (total ≠ quantité × unitaire) et le fait
+    retomber sur un montant générique. Le backend tranche : avec un
+    qualificatif unitaire dans le texte (« l'unité », « chacun », « par … »),
+    le montant qualifié est un prix unitaire.
+    """
+    if not draft.is_sale or not draft.lines:
+        return draft
+    normalized = normalize_text(text)
+    if not _UNIT_PRICE_QUALIFIER_RE.search(normalized):
+        return draft
+    amounts = {
+        amount
+        for m in _AMOUNT_RE.finditer(normalized)
+        if (amount := _parse_amount(m.group(1))) is not None
+    }
+    for line in draft.lines:
+        if line.quantity is None or float(line.quantity) <= 1:
+            continue
+        if (
+            line.unit_price is not None
+            and line.line_total is not None
+            and line.unit_price == line.line_total
+        ):
+            line.line_total = None
+            line.price_ambiguous = False
+        elif (
+            line.unit_price is None
+            and line.line_total is not None
+            and line.line_total in amounts
+        ):
+            line.unit_price = line.line_total
+            line.line_total = None
+            line.price_ambiguous = False
+    return draft
+
+
 class SimulatedSaleExtractionProvider:
     """Deterministic French sale parser. No API call, no cost, fully testable."""
 
@@ -616,6 +678,7 @@ Règles:
 - « 2 sacs pour 36000 » ou « 36000 au total » : line_total=36000, unit_price=null, price_ambiguous=false.
 - Raccourcis des commerçants : « vdu » = vendu (is_sale=true) ; « momo », « flooz », « t-money » = payment_method mobile_money ; « 5k » = 5000, « 2.5k » = 2500.
 - Pattern court « vdu 3 sacs de riz 1500 cash » (quantité + produit + montant, sans « à ») : quantity=3, product_text="sacs de riz", unit_price=1500, price_ambiguous=true. Ne totalise jamais toi-même : l'aperçu confirmera.
+- « 4sacs de riz, l'unité est à 4000 » : quantity=4 (même accolée au produit), unit_price=4000, price_ambiguous=false. Ne mets JAMAIS le prix unitaire dans line_total.
 - "amount_paid": montant encaissé, seulement s'il est annoncé comme payé/versé/donné (« il a payé 5000 »), sinon null.
 - "paid_in_full": true si le commerçant dit comptant, tout payé, ou simplement « payé » (« payé en espèces ») sans montant partiel ni crédit ; sinon false.
 - "customer_name": nom du client seulement s'il est explicitement mentionné, sinon null.
@@ -860,4 +923,7 @@ def looks_like_sale_description(text: str | None) -> bool:
     for match in _NUM_THEN_WORD_RE.finditer(normalized):
         if match.group(1) not in _NON_PRODUCT_WORDS:
             return True
+    # Quantité accolée au produit (« 4sacs de riz »), fréquente en saisie rapide.
+    if re.search(r"(?<!\d)\d{1,3}[a-zà-ÿ]{2,}", normalized):
+        return True
     return False
