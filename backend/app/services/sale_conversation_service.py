@@ -708,7 +708,7 @@ def _recap_text(payload: SaleDraftPayload, sale: Sale) -> str:
             stock = "stock suivi" if draft_line.stock_tracked else "stock non suivi"
             lines.append(f"  Catalogue : relié ({stock})")
         else:
-            lines.append("  Produit libre : stock non mis à jour")
+            lines.append("  Produit libre")
     lines.append("")
     if sale.discount_total:
         lines.append(f"Sous-total : {format_amount(sale.subtotal)}")
