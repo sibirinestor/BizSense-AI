@@ -696,5 +696,5 @@ def test_discovery_message_for_registered_account(db_session):
     result = _send(db_session, wa, DISCOVERY_GREETING)
     bodies = " ".join(_bodies(result))
     assert "Bienvenue sur BizSense AI" in bodies
-    assert "gestion commerciale et financière" in bodies
+    assert "Je t'aide à suivre ton argent" in bodies
     assert "Je n'ai pas bien compris" not in bodies

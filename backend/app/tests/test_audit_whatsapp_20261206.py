@@ -146,5 +146,5 @@ def test_day_summary_financial_coherence(client, db_session, auth_context):
     assert totals["inflow"] - totals["outflow"] == totals["inflow"] - totals["outflow"]
 
     summary = _answer_day_summary(db_session, business_id=business_id, today=date.today())
-    assert "Formule trésorerie" in summary
-    assert "Mouvement net de trésorerie" in summary
+    assert "Les transferts entre tes comptes ne comptent pas ici" in summary
+    assert "Résultat du jour" in summary

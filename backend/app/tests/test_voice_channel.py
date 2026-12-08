@@ -338,13 +338,13 @@ def test_voice_free_product_sale_full_pipeline(client, voice, db_session):
 
     third = post_turn(client, key="voice-free-customer")
     assert third.status_code == 200, third.text
-    assert "RÉCAPITULATIF DE LA VENTE" in third.json()["reply"]
+    assert "Voici ta vente" in third.json()["reply"]
     assert "produit libre" in third.json()["reply"].lower()
     assert db_session.query(Sale).count() == 0
 
     fourth = post_turn(client, key="voice-free-confirm")
     assert fourth.status_code == 200, fourth.text
-    assert "Vente enregistrée avec succès" in fourth.json()["reply"]
+    assert "Vente enregistrée ✅" in fourth.json()["reply"]
     db_session.expire_all()
     sales = db_session.query(Sale).all()
     assert len(sales) == 1

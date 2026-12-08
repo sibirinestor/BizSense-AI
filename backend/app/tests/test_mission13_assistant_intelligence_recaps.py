@@ -343,7 +343,7 @@ def test_daily_recap_is_honest_without_activity(client, db_session, auth_context
         db_session, business_id=auth_context["business_id"]
     )
     assert activity is False
-    assert "Aucune vente" in text
+    assert "aucune vente" in text
     assert "Rien n'est inventé" in text
 
 

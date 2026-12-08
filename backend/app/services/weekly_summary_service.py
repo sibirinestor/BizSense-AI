@@ -132,8 +132,8 @@ class WeeklySummary(BaseModel):
     possible_causes: list[str] = Field(default_factory=list)
     control_questions: list[str] = Field(default_factory=list)
     statement: str = (
-        "Le chiffre d'affaires (ventes, y compris à crédit) n'est pas la trésorerie "
-        "encaissée, ni le bénéfice."
+        "Rappel : les ventes à crédit ne sont pas de l'argent reçu, "
+        "et ce n'est pas un bénéfice."
     )
 
 
@@ -164,16 +164,13 @@ COMPLETENESS_LABELS = {
 
 COMPLETENESS_EXPLANATIONS = {
     "COMPLET": (
-        "Ton bilan est complet : les opérations confirmées, les comptes et les soldes "
-        "déclarés permettent un rapprochement fiable pour la période."
+        "Tout est là pour comparer : opérations, comptes et soldes déclarés sont complets sur la période."
     ),
     "PARTIEL": (
-        "Ton bilan est partiel : certaines opérations ou déclarations manquent. "
-        "L'écart calculé peut donc ne pas représenter ta situation réelle."
+        "Bilan partiel : il manque des opérations ou des déclarations ; l'écart ci-dessous peut ne pas refléter ta situation réelle."
     ),
     "INSUFFISANT": (
-        "Ton bilan est insuffisant : il manque des opérations ou des soldes réels déclarés. "
-        "Le rapprochement ne peut pas être considéré comme fiable."
+        "Il manque trop d'opérations ou de soldes réels déclarés pour fiabiliser l'écart."
     ),
 }
 
@@ -251,42 +248,40 @@ def _possible_causes_and_questions(
         # pas le présenter comme une « vente négative ».
         causes.insert(
             0,
-            "Une annulation enregistrée sur la période porte sur une opération "
-            "antérieure : un total peut donc être négatif, sans qu'il s'agisse "
-            "d'une vente ou d'une dépense négative.",
+            "Une annulation de cette période concerne une opération antérieure : "
+            "un total peut donc passer en négatif, ce n'est pas une vente négative.",
         )
         questions.insert(
             0,
-            "Une opération d'une période précédente a-t-elle été annulée sur "
-            "cette période ?",
+            "Une opération antérieure a-t-elle été annulée cette semaine ?",
         )
 
     if completeness != "COMPLET":
-        causes.append("Des opérations ou déclarations peuvent manquer sur la période.")
-        questions.append("As-tu enregistré toutes les opérations de chaque jour de la période ?")
+        causes.append("Des opérations ou des déclarations peuvent manquer sur la période.")
+        questions.append("As-tu bien enregistré les opérations de chaque jour ?")
     if gap_total is None:
-        questions.append("Peux-tu déclarer le solde réel de chaque compte pour calculer l'écart ?")
+        questions.append("Peux-tu déclarer le solde réel de chaque compte pour calculer la différence ?")
     elif gap_total < 0:
-        causes.append("Une dépense, un retrait personnel ou des frais Mobile Money n'ont peut-être pas été enregistrés.")
-        causes.append("Une vente encaissée a peut-être été oubliée ou mal saisie.")
-        questions.append("As-tu oublié d'enregistrer une dépense, un retrait ou des frais Mobile Money ?")
-        questions.append("Toutes les ventes encaissées en espèces et Mobile Money ont-elles été saisies ?")
+        causes.append("Une dépense, un retrait pour toi ou des frais Mobile Money n'ont peut-être pas été enregistrés.")
+        causes.append("Une vente payée a peut-être été oubliée ou mal saisie.")
+        questions.append("As-tu oublié une dépense, un retrait ou des frais Mobile Money ?")
+        questions.append("Toutes les ventes payées en espèces et en Mobile Money sont-elles saisies ?")
     elif gap_total > 0:
-        causes.append("Une vente ou un remboursement encaissé a peut-être été omis.")
-        causes.append("Une erreur de saisie pourrait avoir augmenté le solde réel déclaré.")
-        questions.append("As-tu reçu un paiement ou un remboursement non enregistré ?")
-        questions.append("Le montant déclaré correspond-il bien au comptage réel du compte ?")
+        causes.append("Une vente ou un remboursement reçu a peut-être été omis.")
+        causes.append("Le solde déclaré pourrait aussi comporter une erreur de saisie.")
+        questions.append("As-tu reçu un paiement non enregistré ?")
+        questions.append("Le montant déclaré correspond-il bien à ton comptage réel ?")
     else:
         causes.append(
             "Les soldes déclarés correspondent aux mouvements enregistrés sur la période, "
             "mais cela ne garantit pas que toutes les opérations ont été saisies."
         )
-        questions.append("Souhaites-tu vérifier les crédits clients encore en attente ?")
+        questions.append("Veux-tu vérifier les crédits clients encore en attente ?")
 
     if mobile_money_fee_total > 0 and gap_total is not None and gap_total < 0:
         questions.append("As-tu enregistré tous les frais Mobile Money prélevés par l'opérateur ?")
     if uncategorized > 0:
-        questions.append("Peux-tu préciser la catégorie des opérations non catégorisées ?")
+        questions.append("Peux-tu préciser la catégorie des opérations sans catégorie ?")
 
     # Garder 1-2 éléments, comme demandé par la spec.
     dedup_causes = list(dict.fromkeys(causes))
@@ -583,37 +578,37 @@ def format_fcfa(amount: int) -> str:
 def summary_as_text(summary: WeeklySummary) -> str:
     a = summary.activity
     lines = [
-        f"Résumé de la semaine du {summary.week_start.isoformat()} au {summary.week_end.isoformat()} :",
-        f"• Statut : {summary.quality.status}. {summary.quality.explanation}",
-        f"• Solde de départ : {format_fcfa(summary.opening_balance_total)}.",
-        f"• Ventes encaissées : {format_fcfa(summary.collected_sales_total)} ; ventes à crédit : {format_fcfa(a.credit_sales_total)}.",
+        f"📅 *Ta semaine du {summary.week_start.isoformat()} au {summary.week_end.isoformat()}*",
+        f"• Complet ? {summary.quality.status}. {summary.quality.explanation}",
+        f"• Argent de départ : {format_fcfa(summary.opening_balance_total)}.",
+        f"• Ventes payées : {format_fcfa(summary.collected_sales_total)} ; ventes à crédit (pas encore reçues) : {format_fcfa(a.credit_sales_total)}.",
         f"• Remboursements reçus : {format_fcfa(summary.repayments_received_total)}.",
-        f"• Dépenses : {format_fcfa(summary.expenses_total)} ; frais Mobile Money : {format_fcfa(summary.mobile_money_fees_total)} ; retraits personnels : {format_fcfa(summary.personal_withdrawals_total)}.",
-        f"• Argent attendu : {format_fcfa(summary.expected_cash_total)}.",
+        f"• Dépenses : {format_fcfa(summary.expenses_total)} ; frais Mobile Money : {format_fcfa(summary.mobile_money_fees_total)} ; retraits pour toi : {format_fcfa(summary.personal_withdrawals_total)}.",
+        f"• Argent que tu devrais avoir : {format_fcfa(summary.expected_cash_total)}.",
     ]
     if summary.declared_cash_total is not None and summary.gap_total is not None:
         lines.append(
-            f"• Soldes réels déclarés : {format_fcfa(summary.declared_cash_total)} ; écart total : {format_fcfa(summary.gap_total)}."
+            f"• Argent réel déclaré : {format_fcfa(summary.declared_cash_total)} ; différence : {format_fcfa(summary.gap_total)}."
         )
     else:
-        lines.append("• Soldes réels déclarés : incomplets ; écart total non calculable de façon fiable.")
+        lines.append("• Argent réel déclaré : incomplet ; différence impossible à calculer proprement.")
     lines.append(
-        f"• Créances clients restantes : {format_fcfa(summary.receivables.total_outstanding)} "
-        f"({summary.receivables.open_count} client(s), dont {summary.receivables.overdue_count} en retard)."
+        f"• Clients qui te doivent encore : {format_fcfa(summary.receivables.total_outstanding)} "
+        f"({summary.receivables.open_count} créance(s), dont {summary.receivables.overdue_count} en retard)."
     )
     for gap in summary.account_gaps:
         if gap.declared_balance is None or gap.gap is None:
             lines.append(
-                f"• {gap.account_name} : attendu {format_fcfa(gap.expected_balance)}, solde réel non déclaré."
+                f"• {gap.account_name} : attendu {format_fcfa(gap.expected_balance)}, réel non déclaré."
             )
         else:
             lines.append(
                 f"• {gap.account_name} : attendu {format_fcfa(gap.expected_balance)}, "
-                f"déclaré {format_fcfa(gap.declared_balance)}, écart {format_fcfa(gap.gap)}."
+                f"déclaré {format_fcfa(gap.declared_balance)}, différence {format_fcfa(gap.gap)}."
             )
     if summary.possible_causes:
-        lines.append("• Causes possibles : " + " ; ".join(summary.possible_causes) + ".")
+        lines.append("• Pistes à vérifier : " + " ; ".join(summary.possible_causes) + ".")
     if summary.control_questions:
-        lines.append("• Questions de contrôle : " + " ; ".join(summary.control_questions) + ".")
+        lines.append("• À vérifier : " + " ; ".join(summary.control_questions) + ".")
     lines.append(summary.statement)
     return "\n".join(lines)

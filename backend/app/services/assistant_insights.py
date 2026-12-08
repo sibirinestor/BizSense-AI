@@ -141,11 +141,11 @@ def _answer_day_summary(db: Session, *, business_id: str, today: date) -> str:
     outflow = totals["outflow"]
     net = inflow - outflow
     lines = [
-        f"Bilan de la journée du {today.isoformat()} :",
-        f"• Chiffre d'affaires (ventes) : {format_fcfa(totals['sales'])}",
-        f"• Encaissements réels (ventes payées + remboursements) : {format_fcfa(totals['collected'])}",
-        f"• Dépenses et achats confirmés : {format_fcfa(totals['expenses'] + totals['stock'])}",
-        f"• Mouvement net de trésorerie : {format_fcfa(net)}",
+        f"📊 *Bilan du jour — {today.isoformat()}*",
+        f"• Ventes : {format_fcfa(totals['sales'])}",
+        f"• Argent reçu (ventes payées + remboursements) : {format_fcfa(totals['collected'])}",
+        f"• Dépenses et achats : {format_fcfa(totals['expenses'] + totals['stock'])}",
+        f"• Résultat du jour : {format_fcfa(net)}",
     ]
     if totals["credit_sales"]:
         lines.append(
@@ -154,11 +154,10 @@ def _answer_day_summary(db: Session, *, business_id: str, today: date) -> str:
         )
     if totals["withdrawals"]:
         lines.append(f"• Retraits personnels : {format_fcfa(totals['withdrawals'])}")
-    # Explication de la formule pour éviter toute lecture contradictoire.
+    # Explication courte de la formule pour éviter toute lecture contradictoire.
     lines.append(
-        "Formule trésorerie : entrées confirmées "
-        f"({format_fcfa(inflow)}) - sorties confirmées ({format_fcfa(outflow)}) = {format_fcfa(net)}. "
-        "Les transferts internes ne comptent ni en entrée ni en sortie."
+        f"Entrées {format_fcfa(inflow)} − sorties {format_fcfa(outflow)} = {format_fcfa(net)}. "
+        "Les transferts entre tes comptes ne comptent pas ici."
     )
     if top:
         lines.append(
@@ -175,11 +174,11 @@ def _answer_month_summary(db: Session, *, business_id: str, today: date) -> str:
     start = today.replace(day=1)
     totals = _period_totals(db, business_id=business_id, start=start, end=today)
     lines = [
-        f"Bilan du mois ({start.isoformat()} → {today.isoformat()}) :",
-        f"• Chiffre d'affaires (ventes) : {format_fcfa(totals['sales'])}",
-        f"• Encaissements réels (ventes payées + remboursements) : {format_fcfa(totals['collected'])}",
-        f"• Dépenses et achats confirmés : {format_fcfa(totals['expenses'] + totals['stock'])}",
-        f"• Mouvement net de trésorerie : {format_fcfa(totals['inflow'] - totals['outflow'])}",
+        f"📊 *Bilan du mois ({start.isoformat()} → {today.isoformat()})*",
+        f"• Ventes : {format_fcfa(totals['sales'])}",
+        f"• Argent reçu (ventes payées + remboursements) : {format_fcfa(totals['collected'])}",
+        f"• Dépenses et achats : {format_fcfa(totals['expenses'] + totals['stock'])}",
+        f"• Résultat du mois : {format_fcfa(totals['inflow'] - totals['outflow'])}",
     ]
     if totals["credit_sales"]:
         lines.append(
@@ -255,7 +254,7 @@ def answer_filtered_consultation(
         report = build_daily_report(db, business_id=business_id, report_date=local_today)
         r = report.receivables
         return (
-            "Créances clients :\n"
+            "👥 *Qui te doit encore ?*\n"
             f"• Reste à recouvrer : {format_fcfa(r.outstanding)}\n"
             f"• Nouveau crédit aujourd'hui : {format_fcfa(r.new_credit)}\n"
             f"• Remboursements reçus aujourd'hui : {format_fcfa(r.repayments_received)}\n"
@@ -378,7 +377,7 @@ def _answer_balance(db: Session, *, business_id: str, locale: str = "fr") -> str
     if _is_english(locale):
         lines = ["Here are your theoretical balances (calculated from confirmed transactions):"]
     else:
-        lines = ["Voici tes soldes théoriques (calculés depuis les opérations confirmées) :"]
+        lines = ["💰 Ton argent attendu (d'après tes opérations enregistrées) :"]
     total = 0
     for account in accounts:
         amount = int(balances.get(account.id, account.opening_balance))
@@ -390,7 +389,7 @@ def _answer_balance(db: Session, *, business_id: str, locale: str = "fr") -> str
     lines.append(
         "These are theoretical balances: the actual balance remains the one in your reconciliation."
         if _is_english(locale)
-        else "Ce sont des soldes théoriques : le solde réellement constaté reste celui de ta clôture."
+        else "C'est le montant calculé depuis tes opérations confirmées. Ton solde réel, c'est celui que tu comptes lors de ta clôture."
     )
     return "\n".join(lines)
 
@@ -421,8 +420,8 @@ def _answer_why(db: Session, *, business_id: str, today: date) -> str:
             f"• Créances encore ouvertes : {format_fcfa(summary.receivables.total_outstanding)}."
         )
     lines.append(
-        "Je ne peux pas affirmer une cause unique : ces chiffres montrent les mouvements, "
-        "pas leur motif. Vérifie les dépenses et les crédits ci-dessus."
+        "Je ne peux pas affirmer une seule cause avec ces seuls chiffres. "
+        "Vérifie les dépenses et les crédits ci-dessus."
     )
     return "\n".join(lines)
 
@@ -723,6 +722,14 @@ def answer_business_question(
         or bool(re.search(r"\bcombien\b", cleaned, re.IGNORECASE))
         # « balance moi le business » : verbe oral pour « donne-moi le bilan ».
         or bool(re.match(r"\s*balance\b", cleaned.lower()))
+        # Mots courts seuls (« Bilan », « Journée », « Solde ») : demandes
+        # de consultation évidentes, sans ponctuation interrogative.
+        or bool(
+            re.fullmatch(
+                r"(bilan(\s+du\s+jour|\s+de\s+la\s+journ[ée]e)?|journ[ée]e|mon\s+solde|solde)",
+                cleaned.strip(" ?.!\n").lower(),
+            )
+        )
     )
     if not is_question:
         return None
@@ -816,8 +823,8 @@ def answer_business_question(
             f"• Espèces : {format_fcfa(totals['cash_sales'])}\n"
             f"• Mobile Money : {format_fcfa(totals['mobile_sales'])}\n"
             f"• À crédit : {format_fcfa(totals['credit_sales'])}\n"
-            f"Encaissements réels (ventes payées + remboursements) : {format_fcfa(totals['collected'])}.\n"
-            "Le chiffre d'affaires inclut les ventes à crédit, qui ne sont pas encore de l'argent reçu."
+            f"Argent reçu (ventes payées + remboursements) : {format_fcfa(totals['collected'])}.\n"
+            "Les ventes à crédit comptent dans les ventes, mais l'argent n'est pas encore reçu."
         )
 
     if expenses_re.search(cleaned):
@@ -898,7 +905,7 @@ def answer_business_question(
         report = build_daily_report(db, business_id=business_id, report_date=today)
         r = report.receivables
         return (
-            f"Créances clients :\n"
+            "👥 *Qui te doit encore ?*\n"
             f"• Reste à recouvrer : {format_fcfa(r.outstanding)}\n"
             f"• Nouveau crédit aujourd'hui : {format_fcfa(r.new_credit)}\n"
             f"• Remboursements reçus aujourd'hui : {format_fcfa(r.repayments_received)}\n"
@@ -918,7 +925,7 @@ def answer_business_question(
             "Ce n'est pas le bénéfice net : les charges fixes, impôts et amortissements ne sont pas inclus."
         )
 
-    if not english and _DAY_SUMMARY.search(cleaned) is None and cleaned.lower() in {"bilan", "bilan du jour", "bilan aujourd'hui"}:
+    if not english and _DAY_SUMMARY.search(cleaned) is None and cleaned.strip(" ?.!\n").lower() in {"bilan", "bilan du jour", "bilan aujourd'hui", "journée", "journee"}:
         report = build_daily_report(db, business_id=business_id, report_date=today)
         return report.text
 

@@ -105,7 +105,7 @@ def test_single_product_sale_flow(client, db_session, auth_context):
 
     r = _sim(client, number, "J'ai vendu 2 sacs de riz à 18 000, payé 36 000 en espèces.")
     recap = _body(r)
-    assert "RÉCAPITULATIF DE LA VENTE" in recap
+    assert "Voici ta vente" in recap
     assert "Riz : 2 × 18 000 FCFA = 36 000 FCFA" in recap
     assert "Total : 36 000 FCFA" in recap
     assert "Reste à payer : 0 FCFA" in recap
@@ -114,7 +114,7 @@ def test_single_product_sale_flow(client, db_session, auth_context):
     assert _sales(db_session) == []
 
     confirmed = _body(_sim(client, number, "1"))
-    assert "Vente enregistrée avec succès" in confirmed
+    assert "Vente enregistrée ✅" in confirmed
     assert "Total : 36 000 FCFA" in confirmed
 
     sales = _sales(db_session)
@@ -170,13 +170,13 @@ def test_multi_product_reference_scenario(client, db_session, auth_context):
     assert "Huile : 3 × 5 000 FCFA = 15 000 FCFA" in body
     assert "Sucre : 2 × 1 000 FCFA = 2 000 FCFA" in body
     assert "Total : 53 000 FCFA" in body
-    assert "Montant encaissé : 40 000 FCFA" in body
+    assert "Payé : 40 000 FCFA" in body
     assert "Reste à payer : 13 000 FCFA" in body
     assert "Client : Kossi" in body
 
     body = _body(_sim(client, number, "Confirmer"))
-    assert "Vente enregistrée avec succès" in body
-    assert "Crédit client : 13 000 FCFA" in body
+    assert "Vente enregistrée ✅" in body
+    assert "Reste à récupérer : 13 000 FCFA" in body
 
     sale = _sales(db_session)[0]
     assert sale.total_amount == 53000
@@ -220,7 +220,7 @@ def test_unknown_product_is_free_line_and_creates_nothing(client, db_session):
     _sim(client, number, "Bonjour")
 
     body = _body(_sim(client, number, "J'ai vendu 2 cartons de lait à 5 000, payé 10 000 en cash."))
-    assert "RÉCAPITULATIF DE LA VENTE" in body
+    assert "Voici ta vente" in body
     assert "lait" in body.lower()
     assert "produit libre" in body.lower()
     assert "aucune fiche" in body.lower()
@@ -229,7 +229,7 @@ def test_unknown_product_is_free_line_and_creates_nothing(client, db_session):
     assert len(client.get("/api/products").json()) == len(products_before)
 
     body = _body(_sim(client, number, "1"))
-    assert "Vente enregistrée avec succès" in body
+    assert "Vente enregistrée ✅" in body
     sale = _sales(db_session)[0]
     assert sale.total_amount == 10000
     assert sale.lines[0].product_id is None
@@ -345,7 +345,7 @@ def test_full_credit_sale(client, db_session):
     body = _body(_sim(client, number, "J'ai vendu 2 sacs de riz à 18 000 à crédit pour Kossi."))
     assert "au total" in body and "chacun" in body
     body = _body(_sim(client, number, "chacun"))
-    assert "Montant encaissé : 0 FCFA" in body
+    assert "Payé : 0 FCFA" in body
     assert "Reste à payer : 36 000 FCFA" in body
     assert "Client : Kossi" in body
     _sim(client, number, "1")
@@ -627,7 +627,7 @@ def test_voice_sale_requires_confirmation(client, db_session, with_transcription
     _sim(client, number, "Bonjour")
     r = _sim(client, number, message_type="audio", media_id="voice-1", media_mime_type="audio/ogg")
     recap = _body(r)
-    assert "RÉCAPITULATIF DE LA VENTE" in recap
+    assert "Voici ta vente" in recap
     assert _sales(db_session) == []
     assert _transactions(db_session) == []
 

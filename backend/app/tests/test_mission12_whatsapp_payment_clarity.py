@@ -148,7 +148,7 @@ def test_scenario_1_cash_sale_is_paid_in_full(client, db_session, auth_context, 
     number = _conversation(client)
     recap = _body(_sim(client, number, "J'ai vendu un sac d'eau à 30 000 FCFA en cash."))
 
-    assert "RÉCAPITULATIF DE LA VENTE" in recap
+    assert "Voici ta vente" in recap
     assert "Total : 30 000 FCFA" in recap
     assert "Reste à payer : 0 FCFA" in recap
     assert "À quel client" not in recap
@@ -295,7 +295,7 @@ def test_credit_sale_tracks_paid_and_due(client, db_session, auth_context, sale_
     assert "cash" in question.lower() and "mobile money" in question.lower()
     recap = _body(_sim(client, number, "cash"))
     assert "Total : 10 000 FCFA" in recap
-    assert "Montant encaissé : 6 000 FCFA" in recap
+    assert "Payé : 6 000 FCFA" in recap
     assert "Reste à payer : 4 000 FCFA" in recap
     assert "Kossi" in recap
 

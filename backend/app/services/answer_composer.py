@@ -285,7 +285,7 @@ def render_fallback(tool_results: list[dict[str, Any]]) -> str | None:
     lines: list[str] = []
     for result in tool_results:
         if not result.get("ok"):
-            lines.append("Une partie des données n'a pas pu être récupérée.")
+            lines.append("Je n'ai pas pu récupérer une partie de tes chiffres.")
             continue
         name = result.get("tool")
         data = result.get("data") or {}
@@ -308,14 +308,14 @@ def render_fallback(tool_results: list[dict[str, Any]]) -> str | None:
             )
         elif name == "get_cash_flow":
             lines.append(
-                f"Trésorerie {data.get('period', '')} : entrées {_fcfa(data.get('inflow'))}, "
-                f"sorties {_fcfa(data.get('outflow'))}, net {_fcfa(data.get('net'))}."
+                f"Ton argent {data.get('period', '')} : entré {_fcfa(data.get('inflow'))}, "
+                f"sorti {_fcfa(data.get('outflow'))}, différence {_fcfa(data.get('net'))}."
             )
         elif name == "get_account_balances":
-            lines.append(f"Solde théorique total : {_fcfa(data.get('total'))}.")
+            lines.append(f"Argent total attendu sur tes comptes : {_fcfa(data.get('total'))}.")
         elif name == "get_receivables":
             lines.append(
-                f"Créances clients ouvertes : {_fcfa(data.get('total_outstanding'))}."
+                f"Clients qui te doivent encore : {_fcfa(data.get('total_outstanding'))}."
             )
         elif name == "get_top_products":
             products = data.get("products") or []
@@ -361,7 +361,7 @@ def render_fallback(tool_results: list[dict[str, Any]]) -> str | None:
             rows = data.get("negative_accounts") or []
             if rows:
                 lines.append(
-                    "Comptes au solde théorique négatif : "
+                    "Comptes à surveiller (argent attendu négatif) : "
                     + ", ".join(
                         f"{row.get('account')} ({_fcfa(row.get('theoretical_balance'))})"
                         for row in rows
@@ -376,7 +376,7 @@ def render_fallback(tool_results: list[dict[str, Any]]) -> str | None:
             )
         elif name == "get_data_quality":
             lines.append(
-                "Qualité des données : "
+                "Infos à compléter : "
                 f"{data.get('uncategorized_transaction_count', 0)} opération(s) sans catégorie, "
                 f"{data.get('missing_cost_count', 0)} ligne(s) sans coût d'achat."
             )

@@ -67,7 +67,7 @@ def test_reference_scenario_unknown_products_are_free_and_price_is_clarified(
     assert _sales(db_session) == []
 
     body = _body(_sim(client, number, "Kossi"))
-    assert "RÉCAPITULATIF DE LA VENTE" in body
+    assert "Voici ta vente" in body
     assert "La risiere : 1 × 4 800 FCFA = 4 800 FCFA" in body
     assert "Vital d'eau vital : 2 × 8 000 FCFA = 16 000 FCFA" in body
     assert "Total : 20 800 FCFA" in body
@@ -77,7 +77,7 @@ def test_reference_scenario_unknown_products_are_free_and_price_is_clarified(
     assert _sales(db_session) == []
 
     body = _body(_sim(client, number, "1"))
-    assert "Vente enregistrée avec succès" in body
+    assert "Vente enregistrée ✅" in body
     sale = _sales(db_session)[0]
     assert sale.total_amount == 20800
     assert [line.product_id for line in sale.lines] == [None, None]
@@ -120,7 +120,7 @@ def test_explicit_line_total_is_used_without_asking(client, db_session):
                 "payé 8 000 en cash.",
             )
     )
-    assert "RÉCAPITULATIF DE LA VENTE" in body
+    assert "Voici ta vente" in body
     assert "Vital d'eau vital : 2 × 4 000 FCFA = 8 000 FCFA" in body
     assert "Total : 8 000 FCFA" in body
     assert _sales(db_session) == []
@@ -175,7 +175,7 @@ def test_ambiguous_catalogue_selection_can_be_saved_as_free(client, db_session):
     assert "sans catalogue" in body
 
     body = _body(_sim(client, number, "Enregistre-le simplement sans chercher dans le catalogue."))
-    assert "RÉCAPITULATIF DE LA VENTE" in body
+    assert "Voici ta vente" in body
     assert "Riz : 1 × 18 000 FCFA = 18 000 FCFA" in body
     assert "produit libre" in body.lower()
     assert "Riz local 25 kg" not in body
@@ -193,7 +193,7 @@ def test_corrected_name_not_found_stays_free_without_repeating(client, db_sessio
 
     body = _body(_sim(client, number, "Riz de Kpalimé"))
     assert "Je ne trouve pas" not in body
-    assert "RÉCAPITULATIF DE LA VENTE" in body
+    assert "Voici ta vente" in body
     assert "Riz de Kpalimé : 1 × 18 000 FCFA = 18 000 FCFA" in body
     assert "produit libre" in body.lower()
     assert _sales(db_session) == []
@@ -214,8 +214,8 @@ def test_explicit_catalogue_creation_is_used_by_the_sale(client, db_session):
             "payé 16 000 en cash.",
         )
     )
-    assert "RÉCAPITULATIF DE LA VENTE" in body
-    assert "Catalogue : rattaché" in body
+    assert "Voici ta vente" in body
+    assert "Catalogue : relié" in body
     assert "Total : 16 000 FCFA" in body
 
     _sim(client, number, "1")
@@ -246,7 +246,7 @@ def test_cancel_then_confirm_without_duplicate(client, db_session):
         "payé 16 000 en cash.",
     )
     body = _body(_sim(client, number, "1"))
-    assert "Vente enregistrée avec succès" in body
+    assert "Vente enregistrée ✅" in body
     assert len(_sales(db_session)) == 1
 
     # Une seconde confirmation sur le même aperçu ne doit pas dupliquer la vente.
