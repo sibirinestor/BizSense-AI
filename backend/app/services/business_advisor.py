@@ -30,6 +30,7 @@ from app.services.financial_calendar import (
     week_bounds,
 )
 from app.services.financial_account_service import get_account_balances
+from app.services.receivable_rules import OPEN_RECEIVABLE_STATUSES
 from app.services.sale_conversation_service import format_quantity
 from app.services.weekly_summary_service import build_weekly_summary, format_fcfa
 
@@ -285,7 +286,7 @@ def _receivables(db: Session, *, business_id: str, limit: int = 5) -> tuple[int,
             select(CustomerReceivable)
             .where(
                 CustomerReceivable.business_id == business_id,
-                CustomerReceivable.status.in_(["open", "partial", "partially_paid"]),
+                CustomerReceivable.status.in_(OPEN_RECEIVABLE_STATUSES),
                 CustomerReceivable.outstanding_amount > 0,
             )
             .order_by(CustomerReceivable.outstanding_amount.desc())
@@ -296,7 +297,7 @@ def _receivables(db: Session, *, business_id: str, limit: int = 5) -> tuple[int,
         db.execute(
             select(func.sum(CustomerReceivable.outstanding_amount)).where(
                 CustomerReceivable.business_id == business_id,
-                CustomerReceivable.status.in_(["open", "partial", "partially_paid"]),
+                CustomerReceivable.status.in_(OPEN_RECEIVABLE_STATUSES),
                 CustomerReceivable.outstanding_amount > 0,
             )
         ).scalar()
@@ -401,46 +402,45 @@ def _answer_health(db: Session, business: Business, today: date) -> str:
     current_expenses = current.expenses + current.stock + current.supplier
     previous_expenses = previous.expenses + previous.stock + previous.supplier
     lines = [
-        f"Voici une lecture factuelle de ton commerce ({label}, {_format_period(current_start, current_end)}).",
+        f"📊 *Ton commerce ({label}, {_format_period(current_start, current_end)})*",
         "",
-        "Faits observés :",
-        f"• Chiffre d'affaires : {format_fcfa(current.sales)}.",
-        f"• Encaissements réels : {format_fcfa(current.collected_sales)} ; ventes à crédit : {format_fcfa(current.credit_sales)}.",
+        "Ce que je vois :",
+        f"• Ventes : {format_fcfa(current.sales)}.",
+        f"• Argent reçu : {format_fcfa(current.collected_sales)} ; ventes à crédit : {format_fcfa(current.credit_sales)}.",
         f"• Dépenses et achats : {format_fcfa(current_expenses)}.",
-        f"• Créances clients ouvertes : {format_fcfa(total_receivables)}.",
+        f"• Clients qui te doivent encore : {format_fcfa(total_receivables)}.",
     ]
     if negative_accounts:
-        lines.extend(["", "ALERTE — solde théorique négatif :"])
+        lines.extend(["", "⚠️ Argent attendu négatif :"])
         for alert in negative_accounts:
             kind = "caisse" if alert.account.account_type == "cash" else "Mobile Money"
             lines.append(
-                f"• {alert.account.name} ({kind}) : solde théorique calculé "
+                f"• {alert.account.name} ({kind}) : argent attendu "
                 f"{format_fcfa(alert.theoretical_balance)}."
             )
             if alert.declared_balance is None:
                 lines.append(
-                    "  Solde physique : non déclaré ; l'écart ne peut pas encore être calculé."
+                    "  Argent réel compté : non déclaré pour l'instant."
                 )
             else:
                 lines.append(
-                    f"  Solde physique déclaré : {format_fcfa(alert.declared_balance)} ; "
-                    f"écart : {format_fcfa(alert.gap or 0)}."
+                    f"  Argent réel déclaré : {format_fcfa(alert.declared_balance)} ; "
+                    f"différence : {format_fcfa(alert.gap or 0)}."
                 )
         lines.extend(
             [
-                "• Vérifie les mouvements enregistrés sur le(s) compte(s) concerné(s) et consultez l'historique des opérations.",
-                "• Le solde théorique calculé n'est pas le solde physique réellement compté. "
-                "Aucun vol ni perte physique n'est affirmé.",
+                "• Compare les mouvements enregistrés sur ce compte avec ton comptage réel.",
+                "• L'argent attendu n'est pas l'argent réellement compté : je n'affirme ni vol ni perte.",
             ]
         )
     lines.extend(
         [
         "",
-        "Évolutions mesurées :",
-        _trend_line("Chiffre d'affaires", current.sales, previous.sales),
+        "Évolution par rapport à la période précédente :",
+        _trend_line("Ventes", current.sales, previous.sales),
         _trend_line("Dépenses et achats", current_expenses, previous_expenses),
         "",
-        "Explications possibles :",
+        "Causes possibles (à vérifier) :",
     ]
     )
     if current.credit_sales:
@@ -451,11 +451,11 @@ def _answer_health(db: Session, business: Business, today: date) -> str:
         lines.append("• La baisse des ventes peut être liée à une période plus courte, à un jour férié ou à des ventes non enregistrées ; ce n'est pas une cause prouvée.")
     if not current.transactions:
         lines.append("• Aucune opération confirmée sur la période : je ne peux pas conclure sur une tendance.")
-    lines.extend(["", "Limites des données :"])
+    lines.extend(["", "Prudence :"])
     lines.extend(f"• {item}." for item in _limits(report))
-    lines.extend(["", "Points d'attention :"])
+    lines.extend(["", "À surveiller :"])
     if negative_accounts:
-        lines.append("• Un ou plusieurs soldes théoriques sont négatifs : vérification des mouvements nécessaire.")
+        lines.append("• Un argent attendu négatif demande une vérification de tes mouvements.")
     if low_stock:
         lines.append("• Stock faible : " + ", ".join(item.name for item in low_stock[:4]) + ".")
     if total_receivables:
@@ -469,7 +469,7 @@ def _answer_health(db: Session, business: Business, today: date) -> str:
         and not (current_expenses > previous_expenses)
     ):
         lines.append("• Aucun signal majeur détecté dans les données disponibles.")
-    lines.extend(["", "Actions envisageables :"])
+    lines.extend(["", "À faire :"])
     if negative_accounts:
         names = ", ".join(alert.account.name for alert in negative_accounts)
         lines.append(
@@ -479,7 +479,7 @@ def _answer_health(db: Session, business: Business, today: date) -> str:
         lines.append("• Relancer les clients dont la créance est échue.")
     if low_stock:
         lines.append("• Vérifier le stock des produits signalés avant de décider un réapprovisionnement.")
-    lines.append("• Continuer à enregistrer les ventes et dépenses du jour pour fiabiliser les prochains bilans.")
+    lines.append("• Continue d'enregistrer tes ventes et dépenses du jour : tes prochains bilans seront plus fiables.")
     return "\n".join(lines)
 
 
@@ -501,9 +501,8 @@ def _answer_top_products(db: Session, business: Business, today: date, text: str
     lines.extend(
         [
             "",
-            "Faits observés : classement basé uniquement sur les ventes confirmées.",
-            "Limites : un produit sans ligne de vente peut être mal suivi ou simplement ne pas avoir été vendu.",
-            "Action : vérifier le stock des produits en tête avant de réapprovisionner.",
+            "Prudence : classement basé uniquement sur les ventes confirmées, et un produit sans vente peut simplement ne pas avoir été vendu.",
+            "À faire : vérifier le stock des produits en tête avant de réapprovisionner.",
         ]
     )
     return "\n".join(lines)
@@ -526,8 +525,8 @@ def _answer_top_expenses(db: Session, business: Business, today: date, text: str
     lines.extend(
         [
             "",
-            "Limites : les catégories absentes ou mal renseignées ne sont pas interprétées.",
-            "Action : vérifier les justificatifs des deux premiers postes et corriger les catégories manquantes.",
+            "Prudence : les catégories absentes ou mal renseignées ne sont pas interprétées.",
+            "À faire : vérifier les justificatifs des deux premiers postes et corriger les catégories manquantes.",
         ]
     )
     return "\n".join(lines)
@@ -561,8 +560,8 @@ def _answer_trend(db: Session, business: Business, today: date, text: str, *, me
     lines.extend(
         [
             "",
-            "Limites : ces montants sont des mouvements enregistrés, pas un bénéfice net.",
-            "Action : comparer avec les catégories ou produits concernés avant de conclure à une cause.",
+            "Prudence : ce sont des mouvements enregistrés, pas un bénéfice net.",
+            "À faire : comparer avec les catégories ou produits concernés avant de conclure à une cause.",
         ]
     )
     return "\n".join(lines)
@@ -572,7 +571,7 @@ def _answer_receivables(db: Session, business: Business) -> str:
     total, rows = _receivables(db, business_id=business.id)
     if not rows:
         return "Aucune créance client ouverte dans les données disponibles."
-    lines = [f"Créances clients ouvertes : {format_fcfa(total)}.", "Principaux soldes :"]
+    lines = [f"👥 *Qui te doit encore ?* Total : {format_fcfa(total)}.", "Principaux soldes :"]
     for row in rows:
         name = row.customer_name or "Client"
         due = f" échéance {row.due_date.date().isoformat()}" if row.due_date else " sans échéance"
@@ -580,8 +579,8 @@ def _answer_receivables(db: Session, business: Business) -> str:
     lines.extend(
         [
             "",
-            "Limites : un client peut avoir plusieurs créances ; le total est la somme des soldes ouverts.",
-            "Action : relancer en priorité les créances échues, sans modifier le montant dû.",
+            "Prudence : un client peut avoir plusieurs créances ; le total est la somme de ses soldes ouverts.",
+            "À faire : relancer en priorité les créances échues, sans modifier le montant dû.",
         ]
     )
     return "\n".join(lines)
@@ -598,8 +597,8 @@ def _answer_stock(db: Session, business: Business, today: date) -> str:
     lines.extend(
         [
             "",
-            "Limites : une alerte de stock ne prouve pas qu'un réapprovisionnement est nécessaire.",
-            "Action : vérifier les ventes récentes et la quantité réellement disponible avant de commander.",
+            "Prudence : une alerte de stock ne prouve pas qu'un réapprovisionnement est nécessaire tout de suite.",
+            "À faire : vérifier les ventes récentes et la quantité réellement disponible avant de commander.",
         ]
     )
     return "\n".join(lines)
@@ -616,7 +615,7 @@ def _answer_weekly_changes(db: Session, business: Business, today: date) -> str:
         _trend_line("Dépenses et achats", current.expenses + current.stock + current.supplier, previous.expenses + previous.stock + previous.supplier),
         _trend_line("Encaissements", current.collected_sales, previous.collected_sales),
         "",
-        "Points d'attention :",
+        "À surveiller :",
     ]
     if report.stock.low_stock:
         lines.append("• Stock faible : " + ", ".join(item.name for item in report.stock.low_stock[:4]) + ".")
@@ -626,7 +625,7 @@ def _answer_weekly_changes(db: Session, business: Business, today: date) -> str:
     if not report.stock.low_stock and not total_receivables:
         lines.append("• Aucun signal majeur dans les données disponibles.")
     lines.append("")
-    lines.append("Limites : une variation n'est pas une cause ; vérifie les opérations et les périodes concernées.")
+    lines.append("Prudence : une variation n'est pas une cause ; vérifie les opérations et les périodes concernées.")
     return "\n".join(lines)
 
 
@@ -645,17 +644,17 @@ def _answer_cash_drop(db: Session, business: Business, today: date) -> str:
     )
     cash_balance = sum(int(balances.get(account.id, account.opening_balance)) for account in cash_accounts)
     lines = [
-        f"Solde de caisse théorique actuel : {format_fcfa(cash_balance)}.",
-        f"Mouvement de caisse {label} : entrées {format_fcfa(inflow)}, sorties {format_fcfa(outflow)}, net {format_fcfa(net)}.",
+        f"💰 Argent attendu en caisse : {format_fcfa(cash_balance)}.",
+        f"Mouvements de caisse {label} : entrées {format_fcfa(inflow)}, sorties {format_fcfa(outflow)}, net {format_fcfa(net)}.",
         f"Référence {previous_label} : net {format_fcfa(prev_net)}.",
         "",
-        "Explications possibles, à vérifier :",
-        "• Des dépenses, achats de stock ou retraits personnels peuvent avoir réduit la caisse.",
+        "Causes possibles, à vérifier :",
+        "• Des dépenses, achats de stock ou retraits pour toi peuvent avoir réduit la caisse.",
         "• Une vente à crédit n'entre pas en caisse tant qu'elle n'est pas encaissée.",
-        "• Une opération oubliée ou mal classée peut fausser le solde théorique.",
+        "• Une opération oubliée ou mal classée peut fausser l'argent attendu.",
         "",
-        "Limites : le solde théorique n'est pas le solde réel constaté lors d'une clôture.",
-        "Action : comparer avec le comptage réel et vérifier les sorties de la période.",
+        "Prudence : l'argent attendu n'est pas l'argent réel compté lors d'une clôture.",
+        "À faire : comparer avec ton comptage réel et vérifier les sorties de la période.",
     ]
     return "\n".join(lines)
 
@@ -678,7 +677,7 @@ def _answer_data_quality(db: Session, business: Business, today: date) -> str:
         [
             "",
             "Pourquoi c'est utile : sans coût d'achat, la marge reste inconnue ; sans catégorie, les dépenses sont difficiles à expliquer.",
-            "Action : renseigner les coûts d'achat et catégories des prochaines opérations.",
+            "À faire : renseigner les coûts d'achat et les catégories des prochaines opérations.",
         ]
     )
     return "\n".join(lines)

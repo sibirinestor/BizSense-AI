@@ -167,7 +167,7 @@ def test_daily_summary_is_not_the_weekly_summary(db_session, auth_context, seede
         text="Fais-moi le bilan de la journée.",
     )
     assert answer is not None
-    assert "Bilan de la journée" in answer
+    assert "Bilan du jour" in answer
     assert "15 000 FCFA" in answer
     assert "semaine" not in answer.lower()
 
@@ -203,11 +203,11 @@ def test_e2e_cash_sale_with_amount_in_words(client, db_session):
             "J'ai vendu trois sacs de riz à cinq mille chacun, payé quinze mille cash.",
         )
     )
-    assert "RÉCAPITULATIF DE LA VENTE" in recap
+    assert "Voici ta vente" in recap
     assert "15 000 FCFA" in recap
 
     confirmed = _body(_sim(client, number, "1"))
-    assert "Vente enregistrée avec succès" in confirmed
+    assert "Vente enregistrée ✅" in confirmed
 
     sales = list(db_session.execute(select(Sale)).scalars().all())
     assert len(sales) == 1
@@ -344,7 +344,7 @@ def test_e2e_daily_summary_through_chat(client, db_session, seeded_sale):
     number = "+22885000008"
     _sim(client, number, "Bonjour")
     body = _body(_sim(client, number, "Fais-moi le bilan de la journée."))
-    assert "Bilan de la journée" in body
+    assert "Bilan du jour" in body
     assert "15 000 FCFA" in body
 
 

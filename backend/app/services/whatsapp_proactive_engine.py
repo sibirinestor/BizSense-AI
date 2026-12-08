@@ -24,15 +24,21 @@ from dataclasses import dataclass, field
 from datetime import date, datetime, timezone
 from typing import Any
 
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.core.config import Settings, get_settings
+from app.models.catalog import Product
+from app.models.enums import TransactionType
+from app.models.finance import Customer, CustomerReceivable, Transaction
 from app.models.intelligence import BusinessNotificationPreference
 from app.models.merchant import Business
+from app.models.sales import SaleLine
 from app.services.business_intelligence_service import (
     build_daily_report,
     build_period_report,
 )
+from app.services.receivable_rules import is_open_receivable, receivable_remaining
 from app.services.financial_calendar import (
     business_now,
     business_timezone,
@@ -42,9 +48,9 @@ from app.services.financial_calendar import (
 
 logger = logging.getLogger(__name__)
 
-# Seuil d'alerte « dépense inhabituelle » identique à
-# business_intelligence_service.generate_alerts : pas de nouveau seuil inventé.
-_UNUSUAL_EXPENSE_RATIO = 1.5
+# Seuil d'alerte « dépense inhabituelle » (proactif renforcé, aligné sur
+# business_intelligence_service.generate_alerts) : +30 % vs hier.
+_UNUSUAL_EXPENSE_RATIO = 1.3
 # Baisse de ventes significative vs même jour semaine précédente, comme
 # business_intelligence_service.generate_alerts.
 _SALES_DROP_RATIO = 0.7
@@ -221,6 +227,7 @@ def collect_proactive_suggestions(
                     f"variation {sales.change_vs_previous_day_pct:+.1f}%."
                 ),
                 category="sales",
+                priority="high" if sales.change_vs_previous_day_pct <= -30 else "normal",
                 basis="fact",
                 facts={
                     "revenue": sales.revenue,
@@ -325,6 +332,83 @@ def collect_proactive_suggestions(
     )
 
 
+def post_confirmation_suggestion(
+    db: Session, *, business_id: str, transactions: list[Transaction]
+) -> str | None:
+    """Une seule suggestion contextuelle après une confirmation réussie.
+
+    Lecture seule, faits backend uniquement : reste dû du client concerné,
+    stock faible sur un produit de la vente confirmée, ou dépense du jour
+    inhabituelle. Aucune écriture, aucune invention ; ``None`` si rien
+    de pertinent ne ressort de l’opération confirmée.
+    """
+    if not transactions:
+        return None
+    business = db.get(Business, business_id)
+    currency = (getattr(business, "currency", None) or "XOF").upper()
+
+    def _customer_open_total(customer_id) -> int:
+        rows = db.execute(
+            select(CustomerReceivable).where(
+                CustomerReceivable.business_id == business_id,
+                CustomerReceivable.customer_id == customer_id,
+            )
+        ).scalars().all()
+        return sum(receivable_remaining(r) for r in rows if is_open_receivable(r))
+
+    # 1) Contexte client : remboursement ou nouvelle vente à crédit.
+    for tx in transactions:
+        tx_type = TransactionType(tx.type) if not isinstance(tx.type, TransactionType) else tx.type
+        if tx.customer_id and tx_type in (
+            TransactionType.CUSTOMER_REPAYMENT,
+            TransactionType.CREDIT_SALE,
+        ):
+            customer = db.get(Customer, tx.customer_id)
+            name = customer.name if customer is not None else "Ce client"
+            remaining = _customer_open_total(tx.customer_id)
+            if tx_type == TransactionType.CUSTOMER_REPAYMENT:
+                if remaining > 0:
+                    return f"{name} a encore {_money(remaining, currency)} à te rembourser."
+                return f"La dette de {name} est soldée ✅"
+            return f"{name} te doit maintenant {_money(remaining, currency)} au total."
+
+    # 2) Stock faible sur un produit de la vente confirmée.
+    sale_ids = sorted({tx.sale_id for tx in transactions if tx.sale_id})
+    if sale_ids:
+        lines = db.execute(
+            select(SaleLine).where(SaleLine.sale_id.in_(sale_ids))
+        ).scalars().all()
+        seen: set[str] = set()
+        for line in lines:
+            if not line.product_id or line.product_id in seen:
+                continue
+            seen.add(line.product_id)
+            product = db.get(Product, line.product_id)
+            if product is None or not product.track_stock:
+                continue
+            quantity = product.quantity
+            if quantity <= 0 or (
+                product.low_stock_threshold is not None
+                and quantity <= product.low_stock_threshold
+            ):
+                return (
+                    f"⚠️ Stock faible après cette vente : {product.name} "
+                    f"({format_quantity(quantity)} {product.unit} restant)."
+                )
+
+    # 3) Dépense inhabituelle du jour (même seuil que les alertes).
+    if any(
+        (TransactionType(tx.type) if not isinstance(tx.type, TransactionType) else tx.type)
+        == TransactionType.EXPENSE
+        for tx in transactions
+    ):
+        report = collect_proactive_suggestions(db, business_id=business_id)
+        for suggestion in report.suggestions:
+            if suggestion.kind == "unusual_expenses":
+                return suggestion.body
+    return None
+
+
 def format_quantity(value) -> str:
     try:
         from decimal import Decimal
@@ -344,17 +428,17 @@ def format_proactive_suggestions(report: ProactiveReport, *, business_name: str 
         if business_name:
             lines[0] = f"📊 *{business_name}*"
         lines.append(
-            "Je n'ai pas assez de données enregistrées pour proposer une alerte. "
-            "Je ne crée aucune tendance sans faits."
+            "Pas assez d'opérations enregistrées pour te faire une alerte utile — "
+            "je n'invente aucune tendance."
         )
         lines.append("")
-        lines.append("Tu peux toujours demander : « comment se porte mon commerce ? », « qui me doit ? », « stock faible ».")
+        lines.append("Tu peux me demander : « comment se porte mon commerce ? », « qui me doit ? » ou « stock faible ».")
         return "\n".join(lines)
 
     title = "📊 *Suggestions BizSense AI*"
     if business_name:
         title = f"📊 *{business_name}*"
-    lines = [title, "", "Des chiffres vérifiés dans tes comptes. Rien n'est inventé."]
+    lines = [title, "", "Que des chiffres vérifiés dans tes comptes."]
     for s in report.suggestions:
         basis_label = {"fact": "fait", "estimate": "estimation", "hypothesis": "hypothèse"}.get(s.basis, s.basis)
         lines.append("")
@@ -363,7 +447,7 @@ def format_proactive_suggestions(report: ProactiveReport, *, business_name: str 
         if s.action_hint:
             lines.append(f"→ {s.action_hint}")
     lines.append("")
-    lines.append("Ces suggestions sont des alertes, pas des écritures. Rien n'est enregistré sans confirmation.")
+    lines.append("Simple alerte, rien n'est enregistré sans ton accord.")
     return "\n".join(lines)
 
 
@@ -448,17 +532,16 @@ def build_daily_recap(
     if not _daily_has_activity(report):
         return (
             f"{header}\n\n"
-            "Aucune vente, dépense ni remboursement enregistré aujourd'hui. "
-            "Rien n'est inventé : si tu as fait des opérations, écris-les moi "
-            "et je les prépare pour confirmation.\n\n"
+            "Aujourd'hui : aucune vente, dépense ni remboursement enregistré. Rien n'est inventé.\n"
+            "Si tu as fait des opérations sans me les dicter, écris-les-moi : je te préparerai un aperçu à valider.\n\n"
             "Tu peux aussi demander « quel est mon solde ? »."
         ), False
     lines = [header, "", report.text]
     solde = report.financial.theoretical_cash_total
     if solde is not None:
         lines.append(
-            f"• Solde théorique des comptes : {_money(solde, report.currency)} "
-            "(calculé depuis tes opérations enregistrées, pas un comptage physique)."
+            f"• Argent attendu sur tes comptes : {_money(solde, report.currency)} "
+            "(calculé depuis tes opérations, pas un comptage réel)."
         )
     lines.append("")
     lines.append(
@@ -497,15 +580,14 @@ def build_weekly_recap(
     if not activity:
         return (
             f"{header}\n\n"
-            "Aucune opération enregistrée cette semaine dans ton commerce. "
-            "Je ne fabrique pas de tendance sans faits.\n\n"
-            "Enregistre tes ventes et dépenses, je préparerai le bilan suivant."
+            "Aucune opération enregistrée cette semaine dans ton commerce.\n"
+            "Enregistre tes ventes et dépenses : je préparerai le bilan suivant."
         ), False
     lines = [header, "", period.text]
     solde_semaine = facts.get("expected_cash_total")
     if solde_semaine is not None:
         lines.append(
-            f"• Solde théorique des comptes : "
+            f"• Argent attendu sur tes comptes : "
             f"{_money(solde_semaine, period.currency)} (calculé depuis tes opérations enregistrées)."
         )
     lines.append("")
@@ -575,7 +657,9 @@ def generate_scheduled_recaps(
     - consentement WhatsApp explicite obligatoire, sinon rien n'est créé ;
     - une seule notification par jour et par semaine et par commerce, garantie
       par ``dedup_key`` ;
-    - aucune relance si la période ne contient aucune opération ;
+    - bilan du jour envoyé même sans activité pour les commerçants consentants
+      (texte honnête « aucune opération ») ; bilan de semaine seulement si la
+      semaine contient des faits ;
     - aucune écriture financière : uniquement une notification à partir des
       rapports backend.
     """
@@ -620,21 +704,20 @@ def generate_scheduled_recaps(
             except Exception:  # noqa: BLE001 - une relance ne casse jamais le worker
                 logger.exception("recap_daily_failed business_id=%s", business.id)
         if daily_text is not None:
-            if daily_activity:
-                notification = create_notification(
-                    db,
-                    business.id,
-                    category="report",
-                    priority="normal",
-                    title=f"Bilan du jour — {_fr_date(day)}",
-                    body=daily_text,
-                    data={"kind": "daily_recap", "basis": "fact", "date": day.isoformat()},
-                    dedup_key=daily_dedup_key,
-                    channels=["in_app", "whatsapp"],
-                    now=local_now,
-                )
-                if notification is not None:
-                    created.append(notification.id)
+            notification = create_notification(
+                db,
+                business.id,
+                category="report",
+                priority="normal",
+                title=f"Bilan du jour — {_fr_date(day)}",
+                body=daily_text,
+                data={"kind": "daily_recap", "basis": "fact", "date": day.isoformat()},
+                dedup_key=daily_dedup_key,
+                channels=["in_app", "whatsapp"],
+                now=local_now,
+            )
+            if notification is not None:
+                created.append(notification.id)
 
         if (
             cfg.whatsapp_recap_weekly_enabled

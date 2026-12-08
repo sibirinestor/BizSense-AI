@@ -232,7 +232,7 @@ def build_preview_message(payload: PendingConfirmationPayload, intro: str | None
     if intro:
         lines.append(intro)
         lines.append("")
-    lines.append("Aperçu des opérations à confirmer :")
+    lines.append("Voici l'aperçu — vérifie avant de confirmer :")
     for op in payload.operations:
         lines.append("")
         lines.append(f"{op.operation_index}. {_type_label(op.transaction_type)} - {_fmt_amount(op.amount)}")

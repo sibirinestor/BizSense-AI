@@ -40,6 +40,7 @@ from app.services.financial_calendar import (
     start_of_day,
 )
 from app.services.notification_service import create_notification
+from app.services.receivable_rules import is_open_receivable, receivable_remaining
 from app.services.stock_service import is_low_stock
 from app.services.weekly_summary_service import build_weekly_summary, summary_as_text
 
@@ -145,10 +146,14 @@ def _receivables_summary(db: Session, business_id: str, now: datetime) -> tuple[
             select(CustomerReceivable).where(CustomerReceivable.business_id == business_id)
         ).scalars().all()
     )
-    outstanding = sum(int(r.outstanding_amount or 0) for r in receivables if r.status in ("open", "partial"))
-    overdue = [r for r in receivables if r.outstanding_amount and r.due_date is not None and r.due_date <= now and r.status in ("open", "partial")]
+    # D3 : seul le helper central décide de l’ouverture (statut canonique ou
+    # alias legacy en lecture + outstanding_amount > 0). Les prédicats
+    # temporels ci-dessous restent ceux de D5, inchangés.
+    open_rows = [r for r in receivables if is_open_receivable(r)]
+    outstanding = sum(receivable_remaining(r) for r in open_rows)
+    overdue = [r for r in open_rows if r.outstanding_amount and r.due_date is not None and r.due_date <= now]
     today = now.date()
-    due_today = [r for r in receivables if r.outstanding_amount and r.due_date is not None and r.due_date.date() == today and r.status in ("open", "partial")]
+    due_today = [r for r in open_rows if r.outstanding_amount and r.due_date is not None and r.due_date.date() == today]
     return (
         len(overdue),
         sum(int(r.outstanding_amount or 0) for r in overdue),
@@ -342,7 +347,7 @@ def build_daily_report(
     attention = None
     tomorrow = None
     if revenue > 0:
-        positive = f"Chiffre d'affaires de la journée : {revenue} {business.currency}."
+        positive = f"Ventes du jour : {revenue} {business.currency}."
     if low_stock:
         attention = "Stock faible : " + ", ".join(item.name for item in low_stock[:4]) + "."
     elif overdue_count > 0:
@@ -358,11 +363,11 @@ def build_daily_report(
 
     text_lines = [
         f"Bilan du {report_date.isoformat()} ({business.timezone}) :",
-        f"• Ventes : {len(sales)} vente(s), chiffre d'affaires {revenue} {business.currency}.",
-        f"  Encaissé : espèces {cash}, Mobile Money {mobile}, crédit {credit}; total encaissé {collected}.",
+        f"• Ventes : {len(sales)} vente(s) pour {revenue} {business.currency}.",
+        f"  Payé : espèces {cash}, Mobile Money {mobile}, à crédit {credit} (pas encore reçu) ; total payé {collected}.",
         f"• Dépenses : {totals.expense_total + totals.mobile_money_fee_total + totals.stock_purchase_total + totals.supplier_payment_total} {business.currency} "
-        f"(exploitation {totals.expense_total}, frais Mobile Money {totals.mobile_money_fee_total}, stock {totals.stock_purchase_total}, fournisseurs {totals.supplier_payment_total}).",
-        f"• Encaissements réels : {totals.inflow_total} {business.currency}; sorties {totals.outflow_total} {business.currency}.",
+        f"(fonctionnement {totals.expense_total}, frais Mobile Money {totals.mobile_money_fee_total}, stock {totals.stock_purchase_total}, fournisseurs {totals.supplier_payment_total}).",
+        f"• Entrées totales : {totals.inflow_total} {business.currency}; sorties {totals.outflow_total} {business.currency}.",
         f"• Créances : nouveau crédit {new_credit}, remboursements reçus {repayments_received}, reste à recouvrer {outstanding}.",
         f"• Stock : {tracked_count} produit(s) suivi(s), {len(low_stock)} alerte(s) de stock faible.",
     ]
@@ -383,7 +388,7 @@ def build_daily_report(
     if tomorrow:
         text_lines.append("• Demain : " + tomorrow)
     text_lines.append(
-        "Le chiffre d'affaires (ventes, y compris à crédit) n'est pas la trésorerie encaissée, ni le bénéfice."
+        "Rappel : les ventes à crédit ne sont pas de l'argent reçu, et ce n'est pas un bénéfice."
     )
     text = "\n".join(text_lines)
 
@@ -527,15 +532,15 @@ def build_period_report(
         text = "\n".join(
             [
                 f"Bilan mensuel du {start.isoformat()} au {end.isoformat()} :",
-                f"• Ventes : {len(sales)} vente(s), chiffre d'affaires {revenue} {business.currency}.",
-                f"• Encaissé : {collected} {business.currency}; crédit {credit} {business.currency}.",
+                f"• Ventes : {len(sales)} vente(s) pour {revenue} {business.currency}.",
+                f"• Payé : {collected} {business.currency}; à crédit {credit} {business.currency}.",
                 f"• Dépenses : {facts['expenses']} {business.currency}.",
-                f"• Encaissements réels : {totals.inflow_total} {business.currency}; sorties {totals.outflow_total} {business.currency}.",
+                f"• Entrées totales : {totals.inflow_total} {business.currency}; sorties {totals.outflow_total} {business.currency}.",
                 f"• Créances restantes : {outstanding} {business.currency} ({overdue_count} en retard).",
                 f"• Stock : {len(low_stock)} alerte(s) de stock faible.",
             ]
             + ([f"• Marge brute estimée : {margin} {business.currency}."] if margin is not None else [])
-            + ["Le chiffre d'affaires n'est pas la trésorerie encaissée, ni le bénéfice."]
+            + ["Rappel : les ventes à crédit ne sont pas de l'argent reçu, et ce n'est pas un bénéfice."]
         )
     else:
         raise ValueError("Type de bilan inconnu.")
@@ -779,14 +784,14 @@ def generate_alerts(db: Session, business_id: str, report_date: date | None = No
         if n is not None:
             created.append(n.id)
 
-    if report.expenses.previous_day_total not in (None, 0) and report.expenses.total > report.expenses.previous_day_total * 1.5:
+    if report.expenses.previous_day_total not in (None, 0) and report.expenses.total > report.expenses.previous_day_total * 1.3:
         n = create_notification(
             db,
             business_id,
             category="expenses",
             priority="normal",
             title="Dépenses élevées",
-            body=f"Dépenses du jour ({report.expenses.total}) supérieures à 1,5 fois celles d'hier ({report.expenses.previous_day_total}).",
+            body=f"Dépenses du jour ({report.expenses.total}) supérieures à 1,3 fois celles d'hier ({report.expenses.previous_day_total}).",
             data={"expenses": report.expenses.total, "previous": report.expenses.previous_day_total},
             dedup_key=f"expenses_high:{report_date.isoformat()}",
             now=now,

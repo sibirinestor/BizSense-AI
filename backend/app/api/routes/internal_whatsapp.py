@@ -30,7 +30,9 @@ from app.api.deps import (
 from app.core.client_ip import resolve_client_ip
 from app.core.config import get_settings
 from app.core.rate_limit import RateLimitUnavailable, SharedRateLimiter
+from app.integrations.whatsapp_cloud import WhatsAppCloudProvider
 from app.messaging.base import MessagingProvider
+from app.messaging.hybrid import HybridBaileysCloudProvider
 from app.models.enums import MessageType
 from app.models.merchant import Business, User
 from app.services.conversation_locks import conversation_serialized
@@ -124,6 +126,26 @@ class CollectorProvider(MessagingProvider):
             }
         )
         return {"accepted": True}
+
+
+def _make_turn_provider(settings) -> MessagingProvider:
+    """Provider d'un tour Baileys : collecteur simple, ou hybride si configuré.
+
+    Hybride (``WHATSAPP_PROVIDER=hybrid``) : les textes restent collectés
+    pour la gateway Baileys ; les interactifs partent par l'API Cloud Meta
+    (boutons/listes natifs) et sont marqués ``cloud_sent`` pour que la
+    gateway ne les renvoie pas en double."""
+    if (settings.whatsapp_provider or "").strip().lower() == "hybrid":
+        token = (settings.whatsapp_access_token or "").strip()
+        phone_id = (settings.whatsapp_phone_number_id or "").strip()
+        if token and phone_id:
+            cloud = WhatsAppCloudProvider(
+                access_token=token,
+                phone_number_id=phone_id,
+                api_version=settings.whatsapp_api_version or "v26.0",
+            )
+            return HybridBaileysCloudProvider(cloud)
+    return CollectorProvider()
 
 
 def _sender_mapping(settings, sender: str) -> tuple[str, str] | None:
@@ -256,7 +278,7 @@ async def receive_turn(
     except RateLimitUnavailable:
         raise HTTPException(status_code=503, detail="Rate limiter unavailable") from None
 
-    provider = CollectorProvider()
+    provider = _make_turn_provider(settings)
     inbound = SimulatedInboundMessage(
         from_number=payload.from_number,
         text=payload.text,
@@ -382,7 +404,7 @@ async def receive_audio_turn(
     except RateLimitUnavailable:
         raise HTTPException(status_code=503, detail="Rate limiter unavailable") from None
 
-    provider = CollectorProvider()
+    provider = _make_turn_provider(settings)
     inbound = SimulatedInboundMessage(
         from_number=sender,
         text=None,

@@ -251,7 +251,7 @@ def test_language_and_reminders_submenus_and_buttons(client):
     status = _send(client, number, "remind:status")
     assert "ACTIVÉS" in status["outbound_messages"][0]["body_text"]
     receivables = _send(client, number, "remind:receivables")
-    assert "Créances" in receivables["outbound_messages"][0]["body_text"]
+    assert "Qui te doit encore" in receivables["outbound_messages"][0]["body_text"]
     off = _send(client, number, "remind:off")
     assert "Rappels désactivés" in off["outbound_messages"][0]["body_text"]
     status_off = _send(client, number, "remind:status")
@@ -291,7 +291,7 @@ def test_menu_lists_numbered_actions(client):
     data = _send(client, number, "menu")
     body = data["outbound_messages"][0]["body_text"]
     assert body == MENU_MESSAGE
-    for expected in ("1. Enregistrer une vente", "5. Consulter mes chiffres", "6. Annuler", "7. Aide"):
+    for expected in ("1. Enregistrer une vente", "5. Voir mes chiffres", "6. Annuler", "7. Aide"):
         assert expected in body
 
 
@@ -631,7 +631,7 @@ def test_small_talk_does_not_swallow_financial_message(client):
     data = _send(client, number, "merci, j'ai vendu 5000 cash")
     assert data["state"] == "awaiting_transaction_confirmation"
     body = data["outbound_messages"][-1]["body_text"]
-    assert "Aperçu" in body
+    assert "Voici l'aperçu" in body
     assert body != THANKS_MESSAGE
 
 

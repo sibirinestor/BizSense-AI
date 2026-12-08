@@ -154,7 +154,7 @@ def test_imperative_weekly_summary_is_answered(client, db_session, auth_context)
     response = _sim(client, number, "Fais-moi le bilan de la semaine.")
     assert response.status_code == 200
     body = response.json()["outbound_messages"][0]["body_text"]
-    assert "Résumé de la semaine" in body
+    assert "Ta semaine du" in body
 
 
 def test_ambiguous_multiple_amounts_require_reformulation(client):
@@ -330,12 +330,12 @@ def test_merchant_language_point_and_balance_requests(client, db_session, auth_c
     response = _sim(client, number, "fais le point stp")
     assert response.status_code == 200, response.text
     body = response.json()["outbound_messages"][0]["body_text"]
-    assert "Bilan de la journée" in body
+    assert "Bilan du jour" in body
 
     response = _sim(client, number, "balance moi le business")
     assert response.status_code == 200, response.text
     body = response.json()["outbound_messages"][0]["body_text"]
-    assert "Bilan de la journée" in body
+    assert "Bilan du jour" in body
 
 
 def test_sale_extraction_prompt_covers_merchant_shorthand():
@@ -499,7 +499,7 @@ def test_filter_period_buttons_answer_day_and_yesterday(client, db_session):
     response = _sim(client, number, "filter:period:today")
     assert response.status_code == 200, response.text
     body = response.json()["outbound_messages"][0]["body_text"]
-    assert "Bilan de la journée" in body
+    assert "Bilan du jour" in body
 
     yesterday = datetime.now(ZoneInfo("Africa/Lome")).date() - timedelta(days=1)
     response = _sim(client, number, "Quel était mon bilan hier ?")

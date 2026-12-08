@@ -234,7 +234,7 @@ def test_assistant_answers_balance_and_why_questions(client, auth_context, db_se
         json={"from_number": number, "text": "Quel est mon solde ?"},
     )
     assert balance.status_code == 200
-    assert "soldes théoriques" in balance.json()["outbound_messages"][0]["body_text"].lower()
+    assert "argent attendu" in balance.json()["outbound_messages"][0]["body_text"].lower()
 
     why = client.post(
         "/api/simulate/whatsapp",
@@ -258,3 +258,38 @@ def test_non_question_message_still_goes_through_operation_pipeline(client):
     )
     assert response.status_code == 200
     assert response.json()["state"] == "awaiting_transaction_confirmation"
+
+
+def test_bare_consultation_words_are_understood(client, auth_context, db_session):
+    """« Bilan », « Journée », « Solde » seuls = demandes de consultation."""
+    from app.services.message_processor import _looks_like_consultation
+
+    account = _account(db_session, auth_context["business_id"], opening=5000)
+    _tx(
+        db_session,
+        auth_context["business_id"],
+        account,
+        tx_type=TransactionType.CASH_SALE,
+        amount=15000,
+        category="vente",
+    )
+    db_session.commit()
+
+    for word in ("Bilan", "Journée", "Solde"):
+        assert _looks_like_consultation(word) is True
+
+    number = "+22873000004"
+    client.post("/api/simulate/whatsapp", json={"from_number": number, "text": "Bonjour"})
+
+    for word, expected in (
+        ("Bilan", "ta semaine du"),
+        ("Journée", "Bilan du"),
+        ("Solde", "argent attendu"),
+    ):
+        response = client.post(
+            "/api/simulate/whatsapp", json={"from_number": number, "text": word}
+        )
+        assert response.status_code == 200
+        reply = response.json()["outbound_messages"][0]["body_text"]
+        assert "pas bien compris" not in reply.lower()
+        assert expected.lower() in reply.lower()

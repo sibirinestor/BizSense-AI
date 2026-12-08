@@ -698,7 +698,7 @@ def _refresh_questions(
 
 
 def _recap_text(payload: SaleDraftPayload, sale: Sale) -> str:
-    lines: list[str] = ["RÉCAPITULATIF DE LA VENTE", ""]
+    lines: list[str] = ["Voici ta vente — vérifie avant de confirmer 👇", ""]
     for draft_line, line in zip(payload.lines, sale.lines):
         lines.append(
             f"• {line.description} : {format_quantity(line.quantity)} × "
@@ -706,19 +706,18 @@ def _recap_text(payload: SaleDraftPayload, sale: Sale) -> str:
         )
         if draft_line.catalog_status == "matched":
             stock = "stock suivi" if draft_line.stock_tracked else "stock non suivi"
-            lines.append(f"  Catalogue : rattaché ({stock})")
+            lines.append(f"  Catalogue : relié ({stock})")
         else:
-            lines.append("  Catalogue : produit libre, non rattaché")
-            lines.append("  Stock : non mis à jour")
+            lines.append("  Produit libre : stock non mis à jour")
     lines.append("")
     if sale.discount_total:
         lines.append(f"Sous-total : {format_amount(sale.subtotal)}")
         lines.append(f"Remise : {format_amount(sale.discount_total)}")
     lines.append(f"Total : {format_amount(sale.total_amount)}")
     if payload.paid_in_full:
-        lines.append(f"Montant encaissé : {format_amount(sale.amount_paid)} (comptant)")
+        lines.append(f"Payé : {format_amount(sale.amount_paid)} (comptant)")
     else:
-        lines.append(f"Montant encaissé : {format_amount(sale.amount_paid)}")
+        lines.append(f"Payé : {format_amount(sale.amount_paid)}")
     lines.append(f"Reste à payer : {format_amount(sale.amount_due)}")
     lines.append("")
     if payload.customer_name or payload.customer_id:
@@ -734,7 +733,7 @@ def _recap_text(payload: SaleDraftPayload, sale: Sale) -> str:
     free_lines = [line.description for line in payload.lines if line.catalog_status == "free"]
     if free_lines:
         lines.append(
-            "Produits libres (hors catalogue, aucune fiche créée, stock non mis à jour) : "
+            "Produits libres (pas dans le catalogue, aucune fiche créée, stock non mis à jour) : "
             + ", ".join(free_lines)
         )
     uncertain = [
@@ -1309,12 +1308,12 @@ def _confirm_payload(
     db.flush()
 
     message = (
-        "Vente enregistrée avec succès. "
+        "Vente enregistrée ✅ "
         f"Total : {format_amount(sale.total_amount)}. "
-        f"Encaissé : {format_amount(sale.amount_paid)}."
+        f"Payé : {format_amount(sale.amount_paid)}."
     )
     if sale.amount_due > 0:
-        message += f" Crédit client : {format_amount(sale.amount_due)}."
+        message += f" Reste à récupérer : {format_amount(sale.amount_due)}."
     if payload.customer_name:
         message += f" Client : {payload.customer_name}."
     return SaleFlowResult(

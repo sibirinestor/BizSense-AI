@@ -102,6 +102,141 @@ export async function sendButtonTestVariants(socket: WASocket, jid: string): Pro
         },
       });
     },
+    // E — bouton lien natif (cta_url), forme la plus répandue des bots Baileys.
+    () =>
+      relayRaw(socket, jid, {
+        interactiveMessage: proto.Message.InteractiveMessage.create({
+          header: proto.Message.InteractiveMessage.Header.create({
+            title: 'BizSense AI',
+            hasMediaAttachment: false,
+          }),
+          body: proto.Message.InteractiveMessage.Body.create({
+            text: 'Test E — bouton lien. Tape pour ouvrir le site.',
+          }),
+          footer: proto.Message.InteractiveMessage.Footer.create({ text: 'Test E' }),
+          nativeFlowMessage: proto.Message.InteractiveMessage.NativeFlowMessage.create({
+            buttons: [
+              proto.Message.InteractiveMessage.NativeFlowMessage.NativeFlowButton.create({
+                name: 'cta_url',
+                buttonParamsJson: JSON.stringify({
+                  display_text: 'Ouvrir le site BizSense',
+                  url: 'https://bizsense-ai.pages.dev',
+                }),
+              }),
+            ],
+          }),
+        }),
+      }),
+    // F — interactif enveloppé dans un modèle (façon WhatsApp Business Web).
+    () =>
+      relayRaw(socket, jid, {
+        templateMessage: proto.Message.TemplateMessage.create({
+          interactiveMessageTemplate: proto.Message.InteractiveMessage.create({
+            header: proto.Message.InteractiveMessage.Header.create({
+              title: 'BizSense AI',
+              hasMediaAttachment: false,
+            }),
+            body: proto.Message.InteractiveMessage.Body.create({
+              text: 'Test F — modèle interactif. Tape « Français ».',
+            }),
+            footer: proto.Message.InteractiveMessage.Footer.create({ text: 'Test F' }),
+            nativeFlowMessage: proto.Message.InteractiveMessage.NativeFlowMessage.create({
+              buttons: [
+                proto.Message.InteractiveMessage.NativeFlowMessage.NativeFlowButton.create({
+                  name: 'quick_reply',
+                  buttonParamsJson: JSON.stringify({ display_text: 'Français', id: 'lang:fr' }),
+                }),
+              ],
+            }),
+          }),
+        }),
+      }),
+    // G — boutons natifs SANS en-tête (forme minimale).
+    () =>
+      relayRaw(socket, jid, {
+        interactiveMessage: proto.Message.InteractiveMessage.create({
+          body: proto.Message.InteractiveMessage.Body.create({
+            text: 'Test G — boutons sans en-tête. Tape « English ».',
+          }),
+          footer: proto.Message.InteractiveMessage.Footer.create({ text: 'Test G' }),
+          nativeFlowMessage: proto.Message.InteractiveMessage.NativeFlowMessage.create({
+            buttons: [
+              proto.Message.InteractiveMessage.NativeFlowMessage.NativeFlowButton.create({
+                name: 'quick_reply',
+                buttonParamsJson: JSON.stringify({ display_text: 'English', id: 'lang:en' }),
+              }),
+            ],
+          }),
+        }),
+      }),
+    // H — boutons natifs via l'envoi NORMAL de Baileys (forward d'un message
+    // pré-construit : même tuyau que le texte/le sondage, qui s'affichent).
+    async () => {
+      const fake = {
+        key: {
+          remoteJid: jid,
+          id: generateMessageIDV2(socket.user?.id ?? ''),
+          fromMe: true,
+        },
+        message: {
+          interactiveMessage: proto.Message.InteractiveMessage.create({
+            header: proto.Message.InteractiveMessage.Header.create({
+              title: 'BizSense AI',
+              hasMediaAttachment: false,
+            }),
+            body: proto.Message.InteractiveMessage.Body.create({
+              text: 'Test H — boutons natifs, envoi normal. Tape « Français » ou « English ».',
+            }),
+            footer: proto.Message.InteractiveMessage.Footer.create({ text: 'Test H' }),
+            nativeFlowMessage: proto.Message.InteractiveMessage.NativeFlowMessage.create({
+              buttons: [
+                proto.Message.InteractiveMessage.NativeFlowMessage.NativeFlowButton.create({
+                  name: 'quick_reply',
+                  buttonParamsJson: JSON.stringify({ display_text: 'Français', id: 'lang:fr' }),
+                }),
+                proto.Message.InteractiveMessage.NativeFlowMessage.NativeFlowButton.create({
+                  name: 'quick_reply',
+                  buttonParamsJson: JSON.stringify({ display_text: 'English', id: 'lang:en' }),
+                }),
+              ],
+            }),
+          }),
+        },
+        messageTimestamp: Math.floor(Date.now() / 1000),
+      } as never;
+      await socket.sendMessage(jid, { forward: fake } as never);
+    },
+    // I — boutons classiques via l'envoi NORMAL (forward, même tuyau).
+    async () => {
+      const fake = {
+        key: {
+          remoteJid: jid,
+          id: generateMessageIDV2(socket.user?.id ?? ''),
+          fromMe: true,
+        },
+        message: {
+          buttonsMessage: proto.Message.ButtonsMessage.create({
+            contentText: 'Test I — boutons classiques, envoi normal. Tape « Français ».',
+            footerText: 'Test I',
+            headerType: proto.Message.ButtonsMessage.HeaderType.TEXT,
+            buttons: [
+              proto.Message.ButtonsMessage.Button.create({
+                buttonId: 'lang:fr',
+                buttonText: { displayText: 'Français' },
+                type: proto.Message.ButtonsMessage.Button.Type.RESPONSE,
+              }),
+              proto.Message.ButtonsMessage.Button.create({
+                buttonId: 'lang:en',
+                buttonText: { displayText: 'English' },
+                type: proto.Message.ButtonsMessage.Button.Type.RESPONSE,
+              }),
+            ],
+          }),
+        },
+        messageTimestamp: Math.floor(Date.now() / 1000),
+      } as never;
+      await socket.sendMessage(jid, { forward: fake } as never);
+    },
   ];
 
   for (const attempt of attempts) {

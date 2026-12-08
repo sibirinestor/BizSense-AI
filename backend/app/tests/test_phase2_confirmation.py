@@ -61,7 +61,7 @@ def test_create_pending_and_preview(db_session):
     assert pending.status == PendingConfirmationStatus.PENDING
     assert pending.expires_at is not None
     preview = build_preview_message(payload)
-    assert "Aperçu des opérations à confirmer" in preview
+    assert "Voici l'aperçu" in preview
     assert "25 000 FCFA" in preview
     assert "1. Confirmer" in preview
 
