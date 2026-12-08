@@ -1632,7 +1632,10 @@ async def _handle_awaiting_confirmation(
 
     if _is_confirmation(text):
         result = confirm_pending(db, pending=pending)
-        msg = await _reply(db, provider, conversation, wa_id, result.message)
+        body = _with_post_confirmation_suggestion(
+            db, pending.business_id, result.message, result.transactions
+        )
+        msg = await _reply(db, provider, conversation, wa_id, body)
         return [msg], result.new_state
 
     if _is_correction(text):
@@ -1722,7 +1725,10 @@ async def _handle_correction(
 
     if _is_confirmation(text):
         result = confirm_pending(db, pending=pending)
-        msg = await _reply(db, provider, conversation, wa_id, result.message)
+        body = _with_post_confirmation_suggestion(
+            db, pending.business_id, result.message, result.transactions
+        )
+        msg = await _reply(db, provider, conversation, wa_id, body)
         return [msg], result.new_state
 
     result = apply_correction(db, pending=pending, text=text)
@@ -2436,6 +2442,27 @@ async def _transcribe_audio_message(
     return text, None
 
 
+def _with_post_confirmation_suggestion(db, business_id, message, transactions) -> str:
+    """Ajoute au plus une suggestion contextuelle après confirmation (A).
+
+    Lecture seule et défensive : en cas d'échec du calcul de suggestion,
+    le message de confirmation d'origine est renvoyé inchangé.
+    """
+    if not transactions:
+        return message
+    try:
+        from app.services.whatsapp_proactive_engine import (
+            post_confirmation_suggestion,
+        )
+
+        suggestion = post_confirmation_suggestion(
+            db, business_id=business_id, transactions=list(transactions)
+        )
+    except Exception:  # noqa: BLE001 - une suggestion ne casse jamais la confirmation
+        return message
+    return f"{message}\n\n💡 {suggestion}" if suggestion else message
+
+
 async def _handle_proactive(
     db: Session, provider: MessagingProvider, conversation: Conversation, wa_id: str
 ) -> tuple[list[Message], ConversationState]:
@@ -2605,7 +2632,18 @@ async def _handle_turn(
 
     if previous_state == ConversationState.AWAITING_SALE_CONFIRMATION and sale_pending:
         result = handle_sale_confirmation(db, pending=active_pending, text=text)
-        msg = await _reply(db, provider, conversation, wa_id, result.message)
+        body = result.message
+        if result.ok and result.sale is not None:
+            sale_transactions = db.execute(
+                select(Transaction).where(
+                    Transaction.business_id == conversation.business_id,
+                    Transaction.sale_id == result.sale.id,
+                )
+            ).scalars().all()
+            body = _with_post_confirmation_suggestion(
+                db, conversation.business_id, body, sale_transactions
+            )
+        msg = await _reply(db, provider, conversation, wa_id, body)
         return [msg], result.new_state
     if previous_state == ConversationState.AWAITING_SALE_CORRECTION and sale_pending:
         result = handle_sale_correction(db, pending=active_pending, text=text)

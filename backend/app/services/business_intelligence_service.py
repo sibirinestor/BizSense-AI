@@ -784,14 +784,14 @@ def generate_alerts(db: Session, business_id: str, report_date: date | None = No
         if n is not None:
             created.append(n.id)
 
-    if report.expenses.previous_day_total not in (None, 0) and report.expenses.total > report.expenses.previous_day_total * 1.5:
+    if report.expenses.previous_day_total not in (None, 0) and report.expenses.total > report.expenses.previous_day_total * 1.3:
         n = create_notification(
             db,
             business_id,
             category="expenses",
             priority="normal",
             title="Dépenses élevées",
-            body=f"Dépenses du jour ({report.expenses.total}) supérieures à 1,5 fois celles d'hier ({report.expenses.previous_day_total}).",
+            body=f"Dépenses du jour ({report.expenses.total}) supérieures à 1,3 fois celles d'hier ({report.expenses.previous_day_total}).",
             data={"expenses": report.expenses.total, "previous": report.expenses.previous_day_total},
             dedup_key=f"expenses_high:{report_date.isoformat()}",
             now=now,
