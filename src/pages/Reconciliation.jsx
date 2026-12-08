@@ -344,7 +344,7 @@ export default function Reconciliation() {
                           </td>
                           <td>
                             {closedToday ? (
-                              <span className="muted tiny">{closedToday.note || '—'}</span>
+                              <span className="muted tiny">{closedToday.note || '·'}</span>
                             ) : (
                               <input
                                 className="input"

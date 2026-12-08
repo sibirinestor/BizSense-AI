@@ -83,8 +83,8 @@ export default function AdminMerchants() {
       label: 'Commerçant',
       render: (merchant) => (
         <div className="admin-merchant-name">
-          <strong>{merchant.display_name || '—'}</strong>
-          <span>{merchant.email || '—'}</span>
+          <strong>{merchant.display_name || '·'}</strong>
+          <span>{merchant.email || '·'}</span>
         </div>
       ),
     },
@@ -118,7 +118,7 @@ export default function AdminMerchants() {
             <small>masqué</small>
           </span>
         ) : (
-          '—'
+          '·'
         ),
     },
     {

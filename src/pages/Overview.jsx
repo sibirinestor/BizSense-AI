@@ -150,7 +150,7 @@ export default function Overview() {
             </div>
             <div className="balance__value">
               <span className="balance__amount num">
-                {headlineValue === null ? '—' : formatNumber(headlineValue)}
+                {headlineValue === null ? '·' : formatNumber(headlineValue)}
               </span>
               <span className="balance__unit">{headlineValue === null ? '' : 'FCFA'}</span>
             </div>
@@ -236,7 +236,8 @@ export default function Overview() {
             unit="FCFA"
             foot={`${credits.count} clients · ${credits.overdueCount} en retard`}
           />
-        ) : (              <Stat label="Crédits clients" value="—" foot="Détail indisponible" />
+        ) : (
+          <Stat label="Crédits clients" value="·" foot="Détail indisponible" />
         )}
         {isCurrentWeek ? (
           <Stat
@@ -245,7 +246,7 @@ export default function Overview() {
             foot={`${stats.salesCount} vente${stats.salesCount > 1 ? 's' : ''} · ${stats.expensesCount} dépense${stats.expensesCount > 1 ? 's' : ''} · ${stats.repaymentCount} remboursement${stats.repaymentCount > 1 ? 's' : ''}`}
           />
         ) : (
-          <Stat label="Opérations" value="—" foot="Détail indisponible" />
+          <Stat label="Opérations" value="·" foot="Détail indisponible" />
         )}
       </div>
 

@@ -40,7 +40,7 @@ export function toDate(iso) {
 
 /** 15 nov. */
 export function formatDateShort(iso) {
-  if (!iso) return '—'
+  if (!iso) return '·'
   const d = toDate(iso)
   return `${d.getDate()}${NBSP}${MONTHS_SHORT[d.getMonth()]}`
 }
@@ -63,25 +63,25 @@ export function formatDateTime(iso, time) {
   return `${formatDateShort(iso)} · ${time}`
 }
 
-/** 09 – 15 nov. 2026 */
+/** 09 au 15 nov. 2026 */
 export function formatRange(startIso, endIso) {
   const a = toDate(startIso)
   const b = toDate(endIso)
   const pad = (n) => String(n).padStart(2, '0')
   if (a.getMonth() === b.getMonth()) {
-    return `${pad(a.getDate())}${NBSP}–${NBSP}${pad(b.getDate())}${NBSP}${MONTHS_SHORT[b.getMonth()]}${NBSP}${b.getFullYear()}`
+    return `${pad(a.getDate())}${NBSP}au${NBSP}${pad(b.getDate())}${NBSP}${MONTHS_SHORT[b.getMonth()]}${NBSP}${b.getFullYear()}`
   }
-  return `${pad(a.getDate())}${NBSP}${MONTHS_SHORT[a.getMonth()]}${NBSP}–${NBSP}${pad(b.getDate())}${NBSP}${MONTHS_SHORT[b.getMonth()]}${NBSP}${b.getFullYear()}`
+  return `${pad(a.getDate())}${NBSP}${MONTHS_SHORT[a.getMonth()]}${NBSP}au${NBSP}${pad(b.getDate())}${NBSP}${MONTHS_SHORT[b.getMonth()]}${NBSP}${b.getFullYear()}`
 }
 
-/** 23 – 29 nov. (format compact pour l’en-tête mobile) */
+/** 23 au 29 nov. (format compact pour l’en-tête mobile) */
 export function formatRangeCompact(startIso, endIso) {
   const a = toDate(startIso)
   const b = toDate(endIso)
   if (a.getMonth() === b.getMonth()) {
-    return `${a.getDate()}–${b.getDate()}${NBSP}${MONTHS_SHORT[b.getMonth()]}`
+    return `${a.getDate()}${NBSP}au${NBSP}${b.getDate()}${NBSP}${MONTHS_SHORT[b.getMonth()]}`
   }
-  return `${a.getDate()}${NBSP}${MONTHS_SHORT[a.getMonth()]}–${b.getDate()}${NBSP}${MONTHS_SHORT[b.getMonth()]}`
+  return `${a.getDate()}${NBSP}${MONTHS_SHORT[a.getMonth()]}${NBSP}au${NBSP}${b.getDate()}${NBSP}${MONTHS_SHORT[b.getMonth()]}`
 }
 
 import { MOBILE_MONEY_SHORT } from './mobileMoney.js'

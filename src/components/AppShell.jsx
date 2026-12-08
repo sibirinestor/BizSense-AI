@@ -102,7 +102,7 @@ export function AppShell({ children, drawerOpen, setDrawerOpen }) {
   const sidebar = (
     <aside className="sidebar" aria-label="Navigation principale">
       <div>
-        <Logo />
+        <Logo tone="light" />
         <p className="brand__tag">Votre allié au quotidien</p>
       </div>
 
@@ -110,7 +110,7 @@ export function AppShell({ children, drawerOpen, setDrawerOpen }) {
         type="button"
         className="workspace"
         onClick={() => go('/parametres')}
-        aria-label="Espace de travail — ouvrir les paramètres"
+        aria-label="Espace de travail : ouvrir les paramètres"
       >
         <span className="workspace__icon">
           <Icon name="store" size={18} />
@@ -151,9 +151,9 @@ export function AppShell({ children, drawerOpen, setDrawerOpen }) {
           </button>
         </div>
         <div className="sync">
-          <span className={`dot ${isLive ? (lastSaved === '—' ? 'dot--warn' : 'dot--ok') : 'dot--ok'}`} />
+          <span className={`dot ${isLive ? (lastSaved ? 'dot--ok' : 'dot--warn') : 'dot--ok'}`} />
           {isLive
-            ? lastSaved === '—'
+            ? !lastSaved
               ? 'Mise à jour en cours…'
               : `Tout est à jour · ${lastSaved}`
             : 'Aperçu · données d’exemple'}
@@ -342,7 +342,7 @@ export function AppShell({ children, drawerOpen, setDrawerOpen }) {
                   </button>
                 )}
                 <div style={{ padding: '6px 12px 8px', fontSize: 10.5, color: 'var(--muted-2)' }}>
-                  Dernière mise à jour : {lastSaved}
+                  Dernière mise à jour : {lastSaved || 'synchronisation en cours'}
                 </div>
               </Popover>
             </div>

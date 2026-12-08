@@ -7,7 +7,7 @@ import { AdminNavigation } from './AdminNavigation.jsx'
 export function AdminSidebar({ onNavigate } = {}) {
   const { admin } = useAdminAuth()
   const name = admin?.display_name || 'Administrateur'
-  const email = admin?.email || '—'
+  const email = admin?.email || '·'
   const role = roleLabel(admin?.role)
 
   return (

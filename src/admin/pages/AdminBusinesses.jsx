@@ -82,13 +82,13 @@ export default function AdminBusinesses() {
       label: 'Commerce',
       render: (row) => (
         <span>
-          <strong>{row.name || '—'}</strong>
+          <strong>{row.name || '·'}</strong>
           {row.ownerName ? <small> · {row.ownerName}</small> : null}
         </span>
       ),
     },
-    { key: 'ownerEmail', label: 'Propriétaire', render: (row) => row.ownerEmail || '—' },
-    { key: 'city', label: 'Ville', render: (row) => row.city || '—' },
+    { key: 'ownerEmail', label: 'Propriétaire', render: (row) => row.ownerEmail || '·' },
+    { key: 'city', label: 'Ville', render: (row) => row.city || '·' },
     {
       key: 'status',
       label: 'Statut',
@@ -104,12 +104,12 @@ export default function AdminBusinesses() {
       label: 'WhatsApp',
       render: (row) => (row.identities.length
         ? `${formatNumber(row.identities.length)} identité(s)`
-        : '—'),
+        : '·'),
     },
     {
       key: 'createdAt',
       label: 'Créé le',
-      render: (row) => (row.createdAt ? String(row.createdAt).slice(0, 10) : '—'),
+      render: (row) => (row.createdAt ? String(row.createdAt).slice(0, 10) : '·'),
     },
     {
       key: 'actions',
@@ -127,7 +127,7 @@ export default function AdminBusinesses() {
         >
           Voir le numéro
         </button>
-      ) : '—',
+      ) : '·',
     },
   ]
 
@@ -168,8 +168,8 @@ export default function AdminBusinesses() {
         <section className="admin-card" aria-label="Numéro consulté">
           <header className="admin-card__head"><h2>Numéro du propriétaire</h2></header>
           <dl className="admin-kv admin-kv--compact">
-            <div><dt>Téléphone</dt><dd>{phoneData.phone_number || '—'}</dd></div>
-            <div><dt>Téléphone canonicalisé</dt><dd>{phoneData.phone_e164 || '—'}</dd></div>
+            <div><dt>Téléphone</dt><dd>{phoneData.phone_number || '·'}</dd></div>
+            <div><dt>Téléphone canonicalisé</dt><dd>{phoneData.phone_e164 || '·'}</dd></div>
             <div><dt>Identités WhatsApp</dt><dd>{formatNumber((phoneData.whatsapp_identities || []).length)}</dd></div>
           </dl>
           <p className="admin-hint">Cette consultation a été journalisée côté serveur.</p>
@@ -200,7 +200,7 @@ export default function AdminBusinesses() {
         onCancel={() => setPhoneTarget(null)}
         onConfirm={revealPhone}
       >
-        <p className="admin-modal__description">Commerce : {phoneTarget?.name || '—'}</p>
+        <p className="admin-modal__description">Commerce : {phoneTarget?.name || '·'}</p>
         <label className="admin-field">
           <span className="admin-field__label">Motif administratif</span>
           <textarea className="admin-input admin-textarea" rows={3} value={phoneReason} onChange={(e) => setPhoneReason(e.target.value)} required />

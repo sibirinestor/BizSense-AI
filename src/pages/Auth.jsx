@@ -184,9 +184,13 @@ function AuthFeedback({ notice, error }) {
 function AuthAside({ titleTop, titleBottom, lead }) {
   return (
     <section className="auth-intro" aria-label="Présentation de BizSense AI">
-      <Logo tone="light" />
+      <div className="auth-intro__top">
+        <Logo tone="light" />
+        <span className="auth-intro__badge">Espace marchand</span>
+      </div>
+
       <div className="auth-intro__message">
-        <p className="auth-eyebrow auth-eyebrow--light">Espace marchand</p>
+        <p className="auth-eyebrow auth-eyebrow--light">Vos chiffres, sans détour</p>
         <h1 className="auth-intro__headline">
           {titleTop}
           <br />
@@ -194,15 +198,32 @@ function AuthAside({ titleTop, titleBottom, lead }) {
         </h1>
         <p className="auth-intro__lead">{lead}</p>
       </div>
+
+      <div className="auth-chat" aria-hidden="true">
+        <p className="auth-chat__head">
+          <Icon name="whatsapp" size={13} />
+          Sur WhatsApp
+        </p>
+        <p className="auth-chat__bubble auth-chat__bubble--in">
+          J’ai vendu 5 sacs de riz à 4 800, en cash.
+          <span className="auth-chat__time">09:14</span>
+        </p>
+        <p className="auth-chat__bubble auth-chat__bubble--out">
+          C’est enregistré ✅
+          <span className="auth-chat__time">09:15</span>
+        </p>
+      </div>
+
       <ul className="auth-assurances">
-        {BENEFITS.map(([, text]) => (
+        {BENEFITS.map(([icon, text]) => (
           <li key={text}>
-            <span className="auth-assurance__dot" aria-hidden="true" />
+            <Icon name={icon} size={14} />
             {text}
           </li>
         ))}
       </ul>
-      <p className="auth-intro__foot">BizSense AI · Votre espace commerçant</p>
+
+      <p className="auth-intro__foot">BizSense AI · Lomé, Togo</p>
     </section>
   )
 }

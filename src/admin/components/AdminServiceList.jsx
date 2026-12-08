@@ -44,7 +44,7 @@ export function AdminServiceList({ title, services, refreshAction }) {
                     : service.status === 'unavailable'
                       ? 'Indisponible'
                       : 'Non configuré'}
-                {service.configured ? ' — configuré' : ''}
+                {service.configured ? ' · configuré' : ''}
               </span>
             </div>
             <span className={`admin-status-pill admin-status-pill--${service.status === 'available' ? 'ok' : service.status === 'unavailable' ? 'danger' : service.status === 'configured_unverified' ? 'warn' : 'muted'}`}>

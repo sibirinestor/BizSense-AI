@@ -1,45 +1,44 @@
 /* ------------------------------------------------------------------
    BizSense AI — jetons visuels
-   Extraits des références : vert profond, lavande très clair, citron,
-   crème, cartes blanches sans bordure, rayons généreux, typo géométrique.
+   Une seule palette : vert forêt, ivoire, lime. Typographie Funnel.
    ------------------------------------------------------------------ */
 
 :root {
   /* Surfaces */
-  --bg: #f4f2fb;
-  --bg-deep: #efecf9;
-  --surface: #ffffff;
-  --surface-soft: #f7f5fc;
-  --surface-sunk: #f2effa;
-  --line: #eae7f3;
-  --line-soft: #f0edf7;
-  --line-strong: #ddd8ec;
+  --bg: #f6f1e6;
+  --bg-deep: #efe8d9;
+  --surface: #fffdf8;
+  --surface-soft: #faf5ea;
+  --surface-sunk: #f2ebdd;
+  --line: rgba(11, 58, 48, 0.13);
+  --line-soft: rgba(11, 58, 48, 0.08);
+  --line-strong: rgba(11, 58, 48, 0.22);
 
   /* Vert de marque */
-  --green-900: #0a352c;
-  --green-800: #0d4a3e;
-  --green-750: #0f5145;
-  --green-700: #14594b;
-  --green-600: #1c6b59;
-  --green-200: #cfe0d3;
-  --green-100: #e6efe2;
-  --green-050: #eef4e9;
-  --green-025: #f2f7ee;
+  --green-900: #0b3a30;
+  --green-800: #0e4b3e;
+  --green-750: #155446;
+  --green-700: #1b5f50;
+  --green-600: #2b7563;
+  --green-200: #c6d9d2;
+  --green-100: #dde9e3;
+  --green-050: #eaf0e9;
+  --green-025: #f1f6ef;
 
   /* Accents */
   --lime: #d9f65e;
   --lime-soft: #e9fba5;
-  --cream: #fbf1dc;
-  --cream-deep: #f6e5c4;
-  --sand: #f5efdd;
+  --cream: #f7edd8;
+  --cream-deep: #efdfc0;
+  --sand: #efe6d2;
 
   /* Texte */
-  --ink: #102b26;
-  --ink-2: #334c46;
-  --muted: #71827e;
-  --muted-2: #93a19d;
-  --on-dark: #ffffff;
-  --on-dark-muted: #a9c6bd;
+  --ink: #12201c;
+  --ink-2: #334843;
+  --muted: #6e7c76;
+  --muted-2: #95a09b;
+  --on-dark: #fffdf8;
+  --on-dark-muted: #b9cec6;
 
   /* États */
   --danger: #a5472a;
@@ -50,24 +49,25 @@
   --ok-bg: #e8f1dd;
 
   /* Rayons */
-  --r-card: 18px;
-  --r-lg: 14px;
+  --r-card: 20px;
+  --r-lg: 16px;
   --r-md: 12px;
   --r-sm: 10px;
   --r-pill: 999px;
 
   /* Ombres discrètes */
-  --shadow-card: 0 1px 2px rgba(16, 43, 38, 0.035);
-  --shadow-pop: 0 18px 40px -24px rgba(16, 43, 38, 0.35), 0 2px 8px rgba(16, 43, 38, 0.06);
+  --shadow-card: 0 1px 0 rgba(11, 58, 48, 0.03);
+  --shadow-pop: 0 18px 40px -24px rgba(11, 58, 48, 0.35), 0 2px 8px rgba(11, 58, 48, 0.06);
 
   /* Rythme */
   --gap: 20px;
   --gap-lg: 24px;
   --pad-card: 24px;
-  --sidebar-w: 232px;
-  --topbar-h: 72px;
-  --content-max: 1200px;
+  --sidebar-w: 248px;
+  --topbar-h: 76px;
+  --content-max: 1240px;
 
   /* Typo */
-  --font: 'Plus Jakarta Sans', 'Segoe UI', system-ui, -apple-system, 'Helvetica Neue', Arial, sans-serif;
+  --font: 'Funnel Sans', 'Plus Jakarta Sans', 'Segoe UI', system-ui, -apple-system, 'Helvetica Neue', Arial, sans-serif;
+  --font-display: 'Funnel Display', 'Funnel Sans', 'Plus Jakarta Sans', system-ui, sans-serif;
 }

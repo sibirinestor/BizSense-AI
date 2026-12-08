@@ -154,7 +154,7 @@ export default function Transactions() {
       <PageHeader
         eyebrow="Opérations"
         title="Chaque opération, au même endroit."
-        subtitle="Ventes, dépenses et remboursements — rien ne passe inaperçu."
+        subtitle="Ventes, dépenses et remboursements : rien ne passe inaperçu."
       />
 
       {isLive && dataError && (
@@ -184,7 +184,7 @@ export default function Transactions() {
         </div>
         <div className="summary-strip__item">
           <p className="summary-strip__label">Opérations enregistrées</p>
-          <p className="summary-strip__value num">{isCurrentWeek ? stats.count : '—'}</p>
+          <p className="summary-strip__value num">{isCurrentWeek ? stats.count : '·'}</p>
         </div>
       </div>
 
@@ -359,7 +359,7 @@ export default function Transactions() {
                                 Corriger
                               </button>
                             ) : (
-                              <span className="tiny muted">—</span>
+                              <span className="tiny muted">·</span>
                             )}
                           </td>
                         )}

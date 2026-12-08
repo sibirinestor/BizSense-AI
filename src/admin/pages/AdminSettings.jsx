@@ -23,7 +23,7 @@ const BOOLEAN_KEYS = new Set(['maintenance.enabled'])
 function formatValue(value) {
   if (value === true) return 'Activé'
   if (value === false) return 'Désactivé'
-  if (value === null || value === undefined || value === '') return '—'
+  if (value === null || value === undefined || value === '') return '·'
   return String(value)
 }
 

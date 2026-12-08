@@ -154,12 +154,12 @@ export default function Insights() {
         <div className="grid grid--3 mt-gap">
           <Stat
             label="Meilleure journée"
-            value={best ? formatDateShort(best.iso) : '—'}
+            value={best ? formatDateShort(best.iso) : '·'}
             foot={best ? `${formatFCFA(best.amount)} de ventes` : 'Aucune vente sur la période'}
           />
           <Stat
             label="Premier poste de dépense"
-            value={topExpense ? topExpense.category : '—'}
+            value={topExpense ? topExpense.category : '·'}
             foot={topExpense ? formatFCFA(topExpense.amount) : 'Aucune dépense catégorisée'}
           />
           <Stat
@@ -236,7 +236,7 @@ export default function Insights() {
                   <ul className="tiny" style={{ marginTop: 8, paddingLeft: 18, lineHeight: 1.9 }}>
                     {analysisResult.result.hypotheses.map((hypothesis, index) => (
                       <li key={`hyp-${index}`}>
-                        {hypothesis.statement} <span className="muted">— {hypothesis.reason}</span>
+                        {hypothesis.statement} <span className="muted">· {hypothesis.reason}</span>
                       </li>
                     ))}
                   </ul>
@@ -463,7 +463,7 @@ export default function Insights() {
           <h2 className="card-title" id="why-title">
             Pourquoi y a-t-il plus d’argent cette semaine ?
           </h2>
-          <p className="card-sub">Comparaison simple avec le {formatRange(lastWeek.start, lastWeek.end)}</p>
+          <p className="card-sub">Comparaison simple avec la période du {formatRange(lastWeek.start, lastWeek.end)}</p>
 
           <div className="compare" style={{ marginTop: 12 }}>
             <div className="compare__row">

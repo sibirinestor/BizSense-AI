@@ -153,9 +153,9 @@ function nowLabel() {
 }
 
 function clockLabel(iso) {
-  if (!iso) return '—'
+  if (!iso) return ''
   const d = new Date(iso)
-  if (Number.isNaN(d.getTime())) return '—'
+  if (Number.isNaN(d.getTime())) return ''
   return d.toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' })
 }
 
@@ -201,7 +201,7 @@ export function appReducer(state, action) {
         const credit = {
           id: `cr-${Date.now()}`,
           name: tx.customer,
-          phone: tx.phone || '—',
+          phone: tx.phone || '·',
           neighborhood: state.business.neighborhood,
           balance: tx.amount,
           dueDate: tx.dueDate || tx.date,
@@ -944,10 +944,10 @@ export function StoreProvider({ children }) {
   const business = isLive
     ? {
         name: liveName,
-        type: '—',
-        city: '—',
-        neighborhood: '—',
-        phone: auth.user?.phone_number || '—',
+        type: 'Non renseigné',
+        city: 'Non renseigné',
+        neighborhood: 'Non renseigné',
+        phone: auth.user?.phone_number || 'Non renseigné',
         currency: 'FCFA (XOF)',
         language: 'Français',
         timezone: 'Africa/Lomé',

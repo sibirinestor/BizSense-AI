@@ -67,13 +67,13 @@ export default function AdminAuditLogs() {
       render: (row) => formatAdminDateTime(row.created_at),
     },
     { key: 'action', label: 'Action' },
-    { key: 'actor_role', label: 'Acteur', render: (row) => row.actor_role || '—' },
+    { key: 'actor_role', label: 'Acteur', render: (row) => row.actor_role || '·' },
     {
       key: 'resource',
       label: 'Ressource',
       render: (row) => (
         <span>
-          {row.resource_type || '—'}
+          {row.resource_type || '·'}
           {row.resource_id ? <small> · {row.resource_id}</small> : null}
         </span>
       ),

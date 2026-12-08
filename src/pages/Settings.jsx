@@ -155,15 +155,15 @@ export default function Settings() {
                 <div className="form-grid" style={{ marginTop: 16 }}>
                   <div className="field field--full">
                     <span className="field-label">Nom affiché</span>
-                    <p className="cell-strong">{auth.user?.display_name || '—'}</p>
+                    <p className="cell-strong">{auth.user?.display_name || 'Non renseigné'}</p>
                   </div>
                   <div className="field">
                     <span className="field-label">Adresse e-mail</span>
-                    <p className="cell-strong">{auth.user?.email || '—'}</p>
+                    <p className="cell-strong">{auth.user?.email || 'Non renseigné'}</p>
                   </div>
                   <div className="field">
                     <span className="field-label">Téléphone</span>
-                    <p className="cell-strong">{auth.user?.phone_number || '—'}</p>
+                    <p className="cell-strong">{auth.user?.phone_number || 'Non renseigné'}</p>
                   </div>
                   <div className="field field--full">
                     <span className="field-label">Votre commerce</span>

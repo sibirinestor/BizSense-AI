@@ -2,17 +2,17 @@ import { ApiError } from '../../lib/apiClient.js'
 import { formatDateShort } from '../../lib/format.js'
 
 export const TRANSACTION_TYPE_LABELS = Object.freeze({
-  cash_sale: 'Espèces – Vente',
-  mobile_money_sale: 'Mobile Money – Vente',
-  credit_sale: 'Crédit – Vente',
+  cash_sale: 'Espèces · Vente',
+  mobile_money_sale: 'Mobile Money · Vente',
+  credit_sale: 'Crédit · Vente',
   expense: 'Dépense',
   stock_purchase: 'Achat en stock',
   supplier_payment: 'Paiement fournisseur',
   customer_repayment: 'Remboursement client',
   personal_withdrawal: 'Retrait personnel',
   internal_transfer: 'Transfert interne',
-  cash_balance_declaration: 'Déclaration solde – Espèces',
-  mobile_money_balance_declaration: 'Déclaration solde – Mobile Money',
+  cash_balance_declaration: 'Déclaration solde · Espèces',
+  mobile_money_balance_declaration: 'Déclaration solde · Mobile Money',
 })
 
 const STATUS_TONES = Object.freeze({
@@ -162,9 +162,9 @@ export function adminEventStatusLabel(status) {
 }
 
 export function formatAdminDateTime(iso) {
-  if (!iso) return '—'
+  if (!iso) return '·'
   const parsed = new Date(iso)
-  if (Number.isNaN(parsed.getTime())) return '—'
+  if (Number.isNaN(parsed.getTime())) return '·'
   return parsed.toLocaleString('fr-FR', {
     day: 'numeric',
     month: 'short',
@@ -174,6 +174,6 @@ export function formatAdminDateTime(iso) {
 }
 
 export function formatAdminDate(isoDate) {
-  if (!isoDate) return '—'
+  if (!isoDate) return '·'
   return formatDateShort(String(isoDate))
 }

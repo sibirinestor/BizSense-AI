@@ -27,7 +27,7 @@ function formatLimit(value) {
 }
 
 function formatDay(value) {
-  if (!value) return '—'
+  if (!value) return '·'
   return String(value).slice(0, 10)
 }
 
@@ -339,7 +339,7 @@ export default function AdminAI() {
                         {budget.scope_type}{budget.merchant_id ? ` · ${budget.merchant_id}` : ''}{budget.feature ? ` · ${budget.feature}` : ''}
                       </span>
                       <span className="admin-breakdown__value">
-                        {budget.limit_amount === null ? 'Illimité' : `${budget.consumed_amount} / ${budget.limit_amount} ${budget.currency}`} · {budget.status} · {budget.percent === null ? '—' : `${Math.round(budget.percent)} %`}
+                        {budget.limit_amount === null ? 'Illimité' : `${budget.consumed_amount} / ${budget.limit_amount} ${budget.currency}`} · {budget.status} · {budget.percent === null ? '·' : `${Math.round(budget.percent)} %`}
                       </span>
                     </div>
                   </li>

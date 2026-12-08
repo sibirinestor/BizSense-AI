@@ -269,10 +269,10 @@ export default function Catalogue() {
                   {filtered.map((product) => (
                     <tr key={product.id}>
                       <td className="cell-strong">{product.name}</td>
-                      <td className="muted">{categoryNameById[product.categoryId] || '—'}</td>
+                      <td className="muted">{categoryNameById[product.categoryId] || '·'}</td>
                       <td className="muted">{product.unit}</td>
-                      <td className="cell-num">{product.purchasePrice === null ? '—' : formatFCFA(product.purchasePrice)}</td>
-                      <td className="cell-num">{product.salePrice === null ? '—' : formatFCFA(product.salePrice)}</td>
+                      <td className="cell-num">{product.purchasePrice === null ? '·' : formatFCFA(product.purchasePrice)}</td>
+                      <td className="cell-num">{product.salePrice === null ? '·' : formatFCFA(product.salePrice)}</td>
                       <td>
                         <span className={`badge ${product.isActive ? 'badge--ok' : 'badge--neutral'}`}>
                           {product.isActive ? 'Actif' : 'Inactif'}
