@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { Icon } from '../components/Icon.jsx'
+import ShopPhoto from '../components/ShopPhoto.jsx'
 import { PageHeader, Segmented, Stat } from '../components/ui.jsx'
 import { useRouter } from '../lib/router.jsx'
 import { creditsStats, monthStats, useStore, weekStats } from '../lib/store.jsx'
@@ -192,11 +193,22 @@ export default function Reports() {
 
       <div className="grid grid--main mt-gap">
         <section className="report-sheet" aria-labelledby="report-title">
-          <span className="report-sheet__badge">{view.badge}</span>
-          <h2 className="report-sheet__title" id="report-title">
-            {view.title}
-          </h2>
-          <p className="report-sheet__meta">{view.meta}</p>
+          <div className="report-head">
+            <div className="report-head__text">
+              <span className="report-sheet__badge">{view.badge}</span>
+              <h2 className="report-sheet__title" id="report-title">
+                {view.title}
+              </h2>
+              <p className="report-sheet__meta">{view.meta}</p>
+            </div>
+            <ShopPhoto
+              src="/media/cta-marche.jpg"
+              width={1200}
+              height={1800}
+              alt="Commerçante choisissant des oranges à son étal au marché."
+              className="report-photo"
+            />
+          </div>
 
           <div className="report-line">
             <span className="report-line__label">Ventes</span>

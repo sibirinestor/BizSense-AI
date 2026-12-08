@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { Icon, Logo } from '../components/Icon.jsx'
 import VerificationPanel from '../components/VerificationPanel.jsx'
+import ShopPhoto from '../components/ShopPhoto.jsx'
 import { Segmented } from '../components/ui.jsx'
 import { useStore } from '../lib/store.jsx'
 import { accessApi, authApi } from '../lib/api.js'
@@ -213,6 +214,17 @@ function AuthAside({ titleTop, titleBottom, lead }) {
           <span className="auth-chat__time">09:15</span>
         </p>
       </div>
+
+      <figure className="auth-photo">
+        <ShopPhoto
+          src="/media/commercante-hero.jpg"
+          width={1800}
+          height={1200}
+          alt="Commerçante derrière son étal au marché, balance à côté d’elle."
+          className="auth-photo__img"
+        />
+        <figcaption>La boutique de tous les jours, suivie au même endroit.</figcaption>
+      </figure>
 
       <ul className="auth-assurances">
         {BENEFITS.map(([icon, text]) => (

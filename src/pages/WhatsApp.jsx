@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { Icon } from '../components/Icon.jsx'
+import ShopPhoto from '../components/ShopPhoto.jsx'
 import { PageHeader } from '../components/ui.jsx'
 import { useRouter } from '../lib/router.jsx'
 import { whatsappApi } from '../lib/api.js'
@@ -37,6 +38,28 @@ const PROMPTS = [
 function clock() {
   const d = new Date()
   return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`
+}
+
+function ShopPhotoCard() {
+  return (
+    <section className="card wa-photo-card" aria-labelledby="wa-photo-title">
+      <figure className="wa-photo">
+        <ShopPhoto
+          src="/media/step-enregistrer.jpg"
+          width={1000}
+          height={1500}
+          alt="Commerçante à son étal, un article à la main devant sa table de produits."
+          className="wa-photo__img"
+        />
+      </figure>
+      <h2 className="card-title" id="wa-photo-title" style={{ fontSize: 19 }}>
+        À l’étal, entre deux clientes.
+      </h2>
+      <p className="card-sub">
+        Une vente se dicte en quelques mots, puis se confirme avant l’enregistrement.
+      </p>
+    </section>
+  )
 }
 
 const LIVE_PROMPTS = [
@@ -311,6 +334,8 @@ function LiveAssistant({ navigate }) {
               confirmation : les opérations ambiguës restent en attente.
             </p>
           </section>
+
+          <ShopPhotoCard />
         </div>
 
         <div className="stack-gap">
@@ -628,6 +653,8 @@ export default function WhatsApp() {
               Aucun groupe. Aucun message envoyé à vos clients sans votre accord.
             </p>
           </section>
+
+          <ShopPhotoCard />
         </div>
       </div>
     </>

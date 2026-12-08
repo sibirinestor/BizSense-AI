@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { Icon } from '../components/Icon.jsx'
 import { PageHeader, Toggle } from '../components/ui.jsx'
 import VerificationPanel from '../components/VerificationPanel.jsx'
+import ShopPhoto from '../components/ShopPhoto.jsx'
 import { useRouter } from '../lib/router.jsx'
 import { useStore } from '../lib/store.jsx'
 import { notificationsApi } from '../lib/api.js'
@@ -146,6 +147,16 @@ export default function Settings() {
         <div className="stack-gap">
           {tab === 'profil' && (
             <section className="card" aria-labelledby="profil-title">
+              <figure className="settings-cover">
+                <ShopPhoto
+                  src="/media/commercante-about.jpg"
+                  width={1200}
+                  height={1800}
+                  alt="Profil d’une commerçante aux tresses blondes au marché."
+                  className="settings-cover__img"
+                />
+                <figcaption>Photo d’illustration de couverture</figcaption>
+              </figure>
               <h2 className="card-title" id="profil-title">
                 Les détails qui vous ressemblent.
               </h2>

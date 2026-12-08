@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { Icon } from '../components/Icon.jsx'
 import { MoneyChart } from '../components/MoneyChart.jsx'
+import ShopPhoto from '../components/ShopPhoto.jsx'
 import { PageHeader, Skeleton, Stat } from '../components/ui.jsx'
 import { ArchivedBanner, ArchivedState } from '../components/Archived.jsx'
 import { useUI } from '../components/modals.jsx'
@@ -67,6 +68,9 @@ export default function Overview() {
   const latest = transactions.slice(0, 3)
   const best = bestSalesDay(transactions, week.start, week.end)
   const loading = isLive && dataStatus === 'loading' && !transactions.length
+  const shopPlace = [business.neighborhood, business.city]
+    .filter((value) => value && value !== 'Non renseigné')
+    .join(' · ')
 
   // Le solde n’est affiché que lorsqu’un compte financier réel existe.
   // Sinon, on montre le flux net de la semaine, clairement identifié.
@@ -249,6 +253,39 @@ export default function Overview() {
           <Stat label="Opérations" value="·" foot="Détail indisponible" />
         )}
       </div>
+
+      <section className="card ov-shop mt-gap" aria-labelledby="ov-shop-title">
+        <ShopPhoto
+          src="/media/step-consulter.jpg"
+          width={1000}
+          height={1500}
+          alt="Commerçant souriant dans sa boutique, devant des étagères de produits."
+          className="ov-shop__photo"
+        />
+        <div className="ov-shop__body">
+          <p className="eyebrow page__eyebrow">La boutique en image</p>
+          <h2 className="card-title" id="ov-shop-title">
+            {business.name}
+            {shopPlace ? ` · ${shopPlace}` : ''}
+          </h2>
+          <p className="card-sub ov-shop__text">
+            Des étagères à la caisse, votre catalogue et vos opérations restent au même endroit,
+            dans l’application comme sur WhatsApp.
+          </p>
+          <div className="row" style={{ gap: 8, marginTop: 14, flexWrap: 'wrap' }}>
+            <button type="button" className="btn btn--primary" onClick={() => navigate('/whatsapp')}>
+              Assistant WhatsApp
+              <Icon name="arrowRight" size={13} />
+            </button>
+            <button type="button" className="btn btn--ghost" onClick={() => navigate('/catalogue')}>
+              Voir le catalogue
+            </button>
+          </div>
+          <p className="tiny muted" style={{ marginTop: 10 }}>
+            Photo d’illustration
+          </p>
+        </div>
+      </section>
 
       <div className="grid grid--main mt-gap">
         <section className="card" aria-labelledby="chart-title">

@@ -1,5 +1,5 @@
 /* ==========================================================================
-   Plateforme BizSense AI — couche premium
+   Plateforme BizSense AI : couche premium
    Ivoire chaud, vert forêt, lime. Mêmes matières et mêmes rythmes que la
    landing, appliqués à la coque, aux pages métier et aux écrans d’accès.
    ========================================================================== */
@@ -1277,5 +1277,226 @@ h4 {
 
   .auth-card__title {
     font-size: 26px;
+  }
+}
+
+/* ---------------- Photos de boutiques et du marché ---------------- */
+
+.auth-photo {
+  margin: 0;
+  width: min(370px, 100%);
+}
+
+.auth-photo picture {
+  display: block;
+}
+
+.auth-photo__img {
+  display: block;
+  width: 100%;
+  height: 118px;
+  object-fit: cover;
+  object-position: center 24%;
+  border-radius: 14px;
+  border: 1px solid rgba(255, 253, 248, 0.13);
+}
+
+.auth-photo figcaption {
+  margin-top: 8px;
+  color: rgba(255, 253, 248, 0.55);
+  font-size: 11px;
+  line-height: 1.5;
+}
+
+@media (min-width: 901px) {
+  .auth-intro {
+    gap: 22px;
+  }
+}
+
+@media (max-width: 900px) {
+  .auth-photo {
+    display: none;
+  }
+}
+
+.ov-shop {
+  display: grid;
+  grid-template-columns: minmax(240px, 340px) minmax(0, 1fr);
+  padding: 0;
+  overflow: hidden;
+}
+
+.ov-shop picture {
+  display: block;
+  height: 232px;
+}
+
+.ov-shop__photo {
+  display: block;
+  width: 100%;
+  height: 232px;
+  object-fit: cover;
+  object-position: center 35%;
+}
+
+.ov-shop__body {
+  align-self: center;
+  padding: 26px 28px;
+}
+
+.ov-shop__body .eyebrow {
+  margin-bottom: 10px;
+}
+
+.ov-shop__text {
+  margin-top: 9px;
+  max-width: 540px;
+}
+
+@media (max-width: 720px) {
+  .ov-shop {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .ov-shop picture {
+    height: 180px;
+  }
+
+  .ov-shop__photo {
+    height: 180px;
+    min-height: 0;
+  }
+
+  .ov-shop__body {
+    padding: 20px;
+  }
+}
+
+.cat-photo {
+  margin: 16px 0 4px;
+}
+
+.cat-photo picture {
+  display: block;
+}
+
+.cat-photo__img {
+  display: block;
+  width: 100%;
+  height: 198px;
+  object-fit: cover;
+  object-position: center 30%;
+  border-radius: 14px;
+  border: 1px solid var(--line);
+}
+
+.cat-photo figcaption {
+  margin-top: 8px;
+  color: var(--muted);
+  font-size: 11.5px;
+  line-height: 1.5;
+}
+
+.prod-cell {
+  display: inline-flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+}
+
+.prod-thumb {
+  width: 44px;
+  height: 44px;
+  flex: 0 0 auto;
+  border-radius: 12px;
+  object-fit: cover;
+  border: 1px solid var(--line);
+}
+
+.prod-thumb--fallback {
+  display: grid;
+  place-items: center;
+  background: var(--green-050);
+  color: var(--green-900);
+  font-family: var(--font-display);
+  font-size: 14px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+}
+
+.settings-cover {
+  margin: 0 0 18px;
+}
+
+.settings-cover picture {
+  display: block;
+}
+
+.settings-cover__img {
+  display: block;
+  width: 100%;
+  height: 156px;
+  object-fit: cover;
+  object-position: center 36%;
+  border-radius: 14px;
+  border: 1px solid var(--line);
+}
+
+.settings-cover figcaption {
+  margin-top: 8px;
+  color: var(--muted);
+  font-size: 11px;
+}
+
+.wa-photo {
+  margin: 0 0 14px;
+}
+
+.wa-photo picture {
+  display: block;
+}
+
+.wa-photo__img {
+  display: block;
+  width: 100%;
+  height: 300px;
+  object-fit: cover;
+  object-position: center 35%;
+  border-radius: 14px;
+  border: 1px solid var(--line);
+}
+
+.report-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 18px;
+}
+
+.report-head__text {
+  min-width: 0;
+}
+
+.report-photo {
+  display: block;
+  width: 92px;
+  height: 92px;
+  flex: 0 0 auto;
+  object-fit: cover;
+  object-position: center 30%;
+  border-radius: 16px;
+  border: 1px solid var(--line);
+}
+
+@media (max-width: 560px) {
+  .report-photo {
+    width: 64px;
+    height: 64px;
+    border-radius: 12px;
+  }
+
+  .settings-cover__img {
+    height: 120px;
   }
 }

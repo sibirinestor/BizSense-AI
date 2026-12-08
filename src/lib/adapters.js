@@ -199,6 +199,7 @@ export function adaptProduct(product) {
     unit: product.unit,
     purchasePrice: product.purchase_price,
     salePrice: product.sale_price,
+    imageUrl: product.image_url || null,
     isActive: product.is_active,
     updatedAt: product.updated_at,
   }

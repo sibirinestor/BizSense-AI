@@ -208,7 +208,38 @@ def test_migration_head_on_existing_db_preserves_data(tmp_path):
 
     cur.execute("PRAGMA table_info(products)")
     cols = {r[1] for r in cur.fetchall()}
-    for col in ["id", "business_id", "category_id", "name", "normalized_name", "unit", "purchase_price", "sale_price", "is_active", "created_at", "updated_at"]:
+    for col in ["id", "business_id", "category_id", "name", "normalized_name", "unit", "purchase_price", "sale_price", "image_url", "is_active", "created_at", "updated_at"]:
         assert col in cols
 
     conn.close()
+
+
+def test_product_image_url_roundtrip_and_clear(client):
+    r = client.post(
+        "/api/products",
+        json={
+            "name": "Riz local 25 kg",
+            "unit": "sac",
+            "image_url": "https://example.com/riz.jpg",
+        },
+    )
+    assert r.status_code == 201, r.text
+    prod = r.json()
+    assert prod["image_url"] == "https://example.com/riz.jpg"
+
+    upd = client.patch(f"/api/products/{prod['id']}", json={"image_url": "/media/riz.jpg"})
+    assert upd.status_code == 200, upd.text
+    assert upd.json()["image_url"] == "/media/riz.jpg"
+
+    cleared = client.patch(f"/api/products/{prod['id']}", json={"image_url": "   "})
+    assert cleared.status_code == 200, cleared.text
+    assert cleared.json()["image_url"] is None
+
+
+def test_product_image_url_rejects_unsafe_values(client):
+    for bad in ("javascript:alert(1)", "data:image/png;base64,AAAA", "//evil.example.com/x.jpg"):
+        r = client.post(
+            "/api/products",
+            json={"name": "Produit test", "unit": "pièce", "image_url": bad},
+        )
+        assert r.status_code == 422, bad
