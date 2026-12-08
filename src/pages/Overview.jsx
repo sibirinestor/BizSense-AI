@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { Icon } from '../components/Icon.jsx'
 import { MoneyChart } from '../components/MoneyChart.jsx'
 import ShopPhoto from '../components/ShopPhoto.jsx'
-import { PageHeader, Skeleton, Stat } from '../components/ui.jsx'
+import { PageHeader, Segmented, Skeleton, Stat } from '../components/ui.jsx'
 import { ArchivedBanner, ArchivedState } from '../components/Archived.jsx'
 import { useUI } from '../components/modals.jsx'
 import { useRouter } from '../lib/router.jsx'
@@ -10,13 +10,20 @@ import { MOBILE_MONEY_SHORT } from '../lib/mobileMoney.js'
 import {
   availableBalance,
   creditsStats,
-  dailySeries,
   mobileMoney,
   useStore,
   weekStats,
 } from '../lib/store.jsx'
-import { bestSalesDay } from '../lib/metrics.js'
-import { formatDateShort, formatFCFA, formatNumber, formatPercent, formatRange, formatSigned } from '../lib/format.js'
+import {
+  addDays,
+  bestSalesDay,
+  dailySeriesForRange,
+  isoDate,
+  parseIso,
+  percentDelta,
+  statsForRange,
+} from '../lib/metrics.js'
+import { formatDateShort, formatFCFA, formatNumber, formatPercent, formatRange, formatRangeCompact, formatSigned } from '../lib/format.js'
 
 const OP_ICONS = {
   sale: 'plus',
@@ -34,6 +41,34 @@ const METHOD_SHORT = {
   flooz: 'Flooz (Moov Money)',
 }
 
+const DAY_BUCKETS = [
+  { key: 'matin', label: 'Mat.', from: 0, to: 12 },
+  { key: 'apres-midi', label: 'Apr.', from: 12, to: 18 },
+  { key: 'soir', label: 'Soir', from: 18, to: 24 },
+]
+
+function daySeries(transactions, iso) {
+  const amountOf = (tx) => (tx.reversalOfId ? -1 : 1) * (Number(tx.amount) || 0)
+  const inLedger = (tx) => tx.status === undefined || tx.status === 'recorded' || tx.status === 'corrected'
+  return DAY_BUCKETS.map((bucket) => {
+    const rows = transactions.filter((tx) => {
+      if (!inLedger(tx) || tx.date !== iso) return false
+      const hour = Number.parseInt(String(tx.time || '0').slice(0, 2), 10) || 0
+      return hour >= bucket.from && hour < bucket.to
+    })
+    return {
+      iso: `${iso}-${bucket.key}`,
+      letter: bucket.label,
+      sales: rows
+        .filter((tx) => tx.type === 'sale' || tx.type === 'credit')
+        .reduce((sum, tx) => sum + amountOf(tx), 0),
+      expenses: rows
+        .filter((tx) => tx.type === 'expense')
+        .reduce((sum, tx) => sum + amountOf(tx), 0),
+    }
+  })
+}
+
 export default function Overview() {
   const store = useStore()
   const {
@@ -42,6 +77,7 @@ export default function Overview() {
     balances,
     transactions,
     week,
+    weeks,
     isCurrentWeek,
     dispatch,
     isLive,
@@ -55,37 +91,68 @@ export default function Overview() {
     refresh,
     notify,
   } = store
-  const stats = weekStats(store)
+  const [period, setPeriod] = useState('week')
   const credits = creditsStats(store)
-  const series = dailySeries(store)
   const { navigate } = useRouter()
   const { openAddTransaction } = useUI()
   const [acting, setActing] = useState(null)
 
+  const todayIso = isLive ? isoDate(new Date()) : weeks[0]?.end || week.end
+  const isCustomRange = period === 'today' || period === '7days'
+  const rangeStart = period === 'today' ? todayIso : period === '7days' ? addDays(todayIso, -6) : week.start
+  const rangeEnd = isCustomRange ? todayIso : week.end
+  const rangeDays =
+    Math.round((parseIso(rangeEnd).getTime() - parseIso(rangeStart).getTime()) / 86400000) + 1
+  const stats = isCustomRange
+    ? (() => {
+        const current = statsForRange(transactions, rangeStart, rangeEnd)
+        const previousEnd = addDays(rangeStart, -1)
+        const previousStart = addDays(previousEnd, -(rangeDays - 1))
+        const previous = statsForRange(transactions, previousStart, previousEnd)
+        return {
+          ...current,
+          salesDelta: percentDelta(current.sales, previous.sales),
+          expensesDelta: percentDelta(current.expenses, previous.expenses),
+          archived: false,
+        }
+      })()
+    : weekStats(store)
+  const series =
+    period === 'today'
+      ? daySeries(transactions, todayIso)
+      : dailySeriesForRange(transactions, rangeStart, rangeEnd)
+  const chartAvailable = isLive || week.current || period !== 'week'
+  const chartAccent = series.length
+    ? series.reduce((bestIndex, day, index) => (day.sales > series[bestIndex].sales ? index : bestIndex), 0)
+    : 0
+
   const firstName = user.name.split(' ')[0]
   const available = availableBalance(store)
   const mobile = mobileMoney(store)
-  const latest = transactions.slice(0, 3)
-  const best = bestSalesDay(transactions, week.start, week.end)
+  const latest = transactions.filter((tx) => tx.date >= rangeStart && tx.date <= rangeEnd).slice(0, 3)
+  const best = bestSalesDay(transactions, rangeStart, rangeEnd)
   const loading = isLive && dataStatus === 'loading' && !transactions.length
   const shopPlace = [business.neighborhood, business.city]
     .filter((value) => value && value !== 'Non renseigné')
     .join(' · ')
 
-  // Le solde n’est affiché que lorsqu’un compte financier réel existe.
-  // Sinon, on montre le flux net de la semaine, clairement identifié.
-  const showAvailable = isCurrentWeek && (!isLive || financialAccounts.length > 0)
+  // Le solde disponible n’est décrit que pour la semaine courante réelle.
+  // Pour un jour, les 7 derniers jours ou une semaine passée, on montre le
+  // résultat net de la période filtrée, identifié par ses bornes.
+  const showAvailable = period === 'week' && isCurrentWeek && (!isLive || financialAccounts.length > 0)
   const headlineLabel = showAvailable
     ? 'Solde disponible'
-    : isCurrentWeek
-      ? 'Solde de la semaine'
-      : 'Résultat de la semaine'
+    : period === 'today'
+      ? 'Résultat du jour'
+      : period === '7days'
+        ? 'Résultat des 7 derniers jours'
+        : isCurrentWeek
+          ? 'Solde de la semaine'
+          : 'Résultat de la semaine'
   const headlineValue = showAvailable ? available : stats.net
   const headlineCaption = showAvailable
     ? 'Espèces, Flooz, T-Money et Orange Money, hors crédits clients'
-    : isCurrentWeek
-      ? 'Ventes moins dépenses, hors crédits clients'
-      : 'Ventes moins dépenses · détail indisponible'
+    : `${formatRange(rangeStart, rangeEnd)} · Ventes moins dépenses, hors crédits clients`
 
   async function act(action, sale) {
     setActing(sale.id)
@@ -99,13 +166,49 @@ export default function Overview() {
     }
   }
 
+  const weekChipLabel = week.current ? 'Cette semaine' : formatRangeCompact(week.start, week.end)
+  const isLastWeek = Boolean(weeks[1] && week.key === weeks[1].key)
+  const periodOptions = [
+    { value: 'today', label: 'Aujourd’hui' },
+    { value: 'week', label: weekChipLabel },
+    ...(isLastWeek ? [] : [{ value: 'lastWeek', label: 'Semaine dernière' }]),
+    { value: '7days', label: '7 jours' },
+  ]
+
+  function selectPeriod(value) {
+    if (value === 'today' || value === '7days') {
+      setPeriod(value)
+      return
+    }
+    if (value === 'lastWeek' && weeks[1]) {
+      dispatch({ type: 'set-week', payload: weeks[1].key })
+    }
+    setPeriod('week')
+  }
+
   return (
     <>
       <PageHeader
-        eyebrow="Votre semaine en un coup d’œil"
+        eyebrow={period === 'today' ? 'Aujourd’hui en un coup d’œil' : 'Votre semaine en un coup d’œil'}
         title={`Bonjour, ${firstName}.`}
-        subtitle={`Voici comment se porte ${business.name} cette semaine.`}
+        subtitle={
+          period === 'today'
+            ? 'Voici les ventes et les dépenses enregistrées aujourd’hui.'
+            : period === '7days'
+              ? `Voici l’activité des 7 derniers jours de ${business.name}.`
+              : `Voici comment se porte ${business.name} cette semaine.`
+        }
       />
+
+      <div className="ov-period">
+        <Segmented
+          track
+          options={periodOptions}
+          value={period}
+          onChange={selectPeriod}
+          ariaLabel="Filtrer le tableau de bord par période"
+        />
+      </div>
 
       {isLive && dataError && (
         <div className="mode-banner mode-banner--error" role="alert">
@@ -127,8 +230,8 @@ export default function Overview() {
         </div>
       )}
 
-      {!isCurrentWeek && (
-        <ArchivedBanner onBack={() => dispatch({ type: 'set-week', payload: '2026-11-09' })} />
+      {period === 'week' && !isCurrentWeek && (
+        <ArchivedBanner onBack={() => dispatch({ type: 'set-week', payload: weeks[0].key })} />
       )}
 
       {loading ? (
@@ -159,7 +262,7 @@ export default function Overview() {
               <span className="balance__unit">{headlineValue === null ? '' : 'FCFA'}</span>
             </div>
             <div className="balance__meta">
-              {isCurrentWeek ? (
+              {showAvailable ? (
                 <>
                   <span
                     className={`delta${stats.salesDelta !== null && stats.salesDelta < 0 ? ' delta--down' : ''}`}
@@ -178,7 +281,7 @@ export default function Overview() {
               ) : (
                 <>
                   <span className="badge" style={{ background: 'rgba(255,255,255,.12)', color: '#dbeadf' }}>
-                    {week.label}
+                    {period === 'today' ? 'Aujourd’hui' : period === '7days' ? '7 derniers jours' : week.label}
                   </span>
                   <span className="balance__caption">{headlineCaption}</span>
                 </>
@@ -190,60 +293,55 @@ export default function Overview() {
             label={showAvailable ? 'Espèces' : 'Reçu'}
             value={formatNumber(showAvailable ? balances.cash : stats.moneyIn)}
             unit="FCFA"
-            foot={showAvailable ? 'Dernier comptage' : 'Sur la semaine'}
+            foot={showAvailable ? 'Dernier comptage' : period === 'today' ? 'Aujourd’hui' : period === '7days' ? '7 derniers jours' : 'Sur la semaine'}
           />
           <Stat
             label={showAvailable ? 'Flooz + T-Money' : 'Dépensé'}
             value={formatNumber(showAvailable ? mobile : stats.moneyOut)}
             unit="FCFA"
-            foot={showAvailable ? 'T-Money + Flooz' : 'Sur la semaine'}
+            foot={showAvailable ? 'T-Money + Flooz' : period === 'today' ? 'Aujourd’hui' : period === '7days' ? '7 derniers jours' : 'Sur la semaine'}
           />
         </div>
       )}
 
       <div className="grid grid--4 mt-gap">
         <Stat
-          label="Ventes de la semaine"
+          label={period === 'today' ? 'Ventes du jour' : period === '7days' ? 'Ventes · 7 jours' : 'Ventes de la semaine'}
           value={formatNumber(stats.sales)}
           unit="FCFA"
           foot={
             stats.creditSales > 0
               ? `Dont ${formatNumber(stats.creditSales)} FCFA à crédit`
               : stats.salesDelta === null
-                ? isLive
-                  ? 'Pas de semaine précédente comparable'
-                  : 'Semaine en cours'
-                : `${formatPercent(stats.salesDelta)} vs semaine dernière`
+                ? isCustomRange
+                  ? 'Pas de période précédente comparable'
+                  : isLive
+                    ? 'Pas de semaine précédente comparable'
+                    : 'Semaine en cours'
+                : `${formatPercent(stats.salesDelta)} ${isCustomRange ? 'vs période précédente' : 'vs semaine dernière'}`
           }
           footTone={stats.salesDelta === null ? undefined : stats.salesDelta >= 0 ? 'up' : 'down'}
         />
         <Stat
-          label="Dépenses de la semaine"
+          label={period === 'today' ? 'Dépenses du jour' : period === '7days' ? 'Dépenses · 7 jours' : 'Dépenses de la semaine'}
           value={formatNumber(stats.expenses)}
           unit="FCFA"
           foot={
-            stats.expensesDelta === null ? 'Semaine en cours' : `${formatPercent(stats.expensesDelta)} vs semaine dernière`
+            stats.expensesDelta === null
+              ? isCustomRange
+                ? 'Pas de période précédente comparable'
+                : 'Semaine en cours'
+              : `${formatPercent(stats.expensesDelta)} ${isCustomRange ? 'vs période précédente' : 'vs semaine dernière'}`
           }
           footTone={stats.expensesDelta === null ? undefined : stats.expensesDelta >= 0 ? 'down' : 'up'}
         />
-        {isLive ? (
-          <Stat
-            label="Crédits clients"
-            value={formatNumber(credits.total)}
-            unit="FCFA"
-            foot={`${credits.count} client${credits.count > 1 ? 's' : ''} · ${credits.overdueCount} en retard`}
-          />
-        ) : isCurrentWeek ? (
-          <Stat
-            label="Crédits clients"
-            value={formatNumber(credits.total)}
-            unit="FCFA"
-            foot={`${credits.count} clients · ${credits.overdueCount} en retard`}
-          />
-        ) : (
-          <Stat label="Crédits clients" value="·" foot="Détail indisponible" />
-        )}
-        {isCurrentWeek ? (
+        <Stat
+          label="Crédits clients"
+          value={formatNumber(credits.total)}
+          unit="FCFA"
+          foot={`${credits.count} client${credits.count > 1 ? 's' : ''} · ${credits.overdueCount} en retard`}
+        />
+        {stats.count !== null ? (
           <Stat
             label="Opérations"
             value={stats.count}
@@ -295,7 +393,9 @@ export default function Overview() {
                 Ce qui entre. Ce qui sort.
               </h2>
               <p className="card-sub">
-                Activité quotidienne · {formatRange(week.start, week.end)}
+                {period === 'today'
+                  ? `Activité du jour · ${formatDateShort(todayIso)}`
+                  : `Activité quotidienne · ${formatRange(rangeStart, rangeEnd)}`}
               </p>
             </div>
             <div className="legend">
@@ -309,8 +409,8 @@ export default function Overview() {
               </span>
             </div>
           </div>
-          {isCurrentWeek ? (
-            <MoneyChart series={series} accentIndex={5} />
+          {chartAvailable ? (
+            <MoneyChart series={series} accentIndex={chartAccent} />
           ) : (
             <div style={{ marginTop: 12 }}>
               <ArchivedState title="Graphique indisponible" text="Le détail quotidien de cette semaine n’est plus disponible." />
@@ -326,7 +426,7 @@ export default function Overview() {
           <h2 className="insight__title" id="insight-title">
             {stats.sales > 0 ? (
               <>
-                Une semaine
+                {period === 'today' ? 'Une journée' : period === '7days' ? 'Sept jours' : 'Une semaine'}
                 <br />
                 {stats.net >= 0 ? 'sous contrôle.' : 'à surveiller.'}
               </>
@@ -437,7 +537,7 @@ export default function Overview() {
             </button>
           </div>
 
-          {isCurrentWeek ? (
+          {chartAvailable ? (
             latest.length === 0 ? (
               <p className="tiny" style={{ marginTop: 12 }}>
                 Aucune opération enregistrée pour le moment. Les opérations confirmées par

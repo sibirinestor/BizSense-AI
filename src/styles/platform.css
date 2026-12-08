@@ -1427,6 +1427,14 @@ h4 {
   }
 }
 
+.ov-period {
+  margin-bottom: 18px;
+}
+
+.ov-period .segmented {
+  flex-wrap: wrap;
+}
+
 .ov-shop {
   display: grid;
   grid-template-columns: minmax(240px, 340px) minmax(0, 1fr);

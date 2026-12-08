@@ -271,3 +271,33 @@ def test_cannot_create_for_another_business(client, db_session, auth_context):
 
     db_session.expire_all()
     assert db_session.query(Transaction).count() == 0
+
+
+def test_list_transactions_filters_by_occurred_range(client, auth_context):
+    first = _create(
+        client,
+        auth_context["business_id"],
+        key="range-key-0001",
+        amount=5000,
+        payment_method="cash",
+        occurred_at="2026-11-10T10:00:00Z",
+    )
+    assert first.status_code == 201, first.text
+    second = _create(
+        client,
+        auth_context["business_id"],
+        key="range-key-0002",
+        amount=7000,
+        payment_method="cash",
+        occurred_at="2026-11-20T10:00:00Z",
+    )
+    assert second.status_code == 201, second.text
+
+    response = client.get(
+        f"/api/transactions?business_id={auth_context['business_id']}"
+        "&occurred_from=2026-11-09&occurred_to=2026-11-15"
+    )
+    assert response.status_code == 200, response.text
+    rows = response.json()
+    assert len(rows) == 1
+    assert rows[0]["amount"] == 5000

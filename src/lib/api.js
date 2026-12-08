@@ -195,7 +195,16 @@ export const reconciliationApi = {
 /* ------------------------------- Transactions ------------------------------- */
 
 export const transactionsApi = {
-  list: (businessId) => api.get(`/api/transactions${scope(businessId)}`),
+  list: (businessId, { from, to, limit, offset } = {}) => {
+    const params = new URLSearchParams()
+    if (businessId) params.set('business_id', businessId)
+    if (from) params.set('occurred_from', from)
+    if (to) params.set('occurred_to', to)
+    if (limit) params.set('limit', String(limit))
+    if (offset) params.set('offset', String(offset))
+    const query = params.toString()
+    return api.get(`/api/transactions${query ? `?${query}` : ''}`)
+  },
   create: (businessId, payload, idempotencyKey) =>
     api.request(`/api/transactions${scope(businessId)}`, {
       method: 'POST',
