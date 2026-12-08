@@ -28,6 +28,7 @@ from app.db.session import SessionLocal
 from app.integrations.whatsapp_cloud import WhatsAppCloudProvider
 from app.messaging.baileys import BaileysGatewayProvider
 from app.messaging.base import MessagingProvider
+from app.messaging.hybrid import HybridBaileysCloudProvider
 from app.messaging.simulated import SimulatedWhatsAppProvider
 from app.models.enums import UserRole
 from app.models.merchant import User
@@ -86,6 +87,12 @@ def get_messaging_provider() -> MessagingProvider:
     """Canal d'envoi : Cloud API, ou gateway Baileys proactif si configuré."""
     settings = get_settings()
     provider_name = (settings.whatsapp_provider or "").strip().lower()
+    if provider_name == "hybrid":
+        # Coexistence Baileys + Cloud : textes collectés pour la gateway,
+        # interactifs envoyés par l'API Meta (voir messaging/hybrid.py).
+        if settings.whatsapp_access_token and settings.whatsapp_phone_number_id:
+            return HybridBaileysCloudProvider(_build_cloud_messaging_provider(settings))
+        return _simulated_provider
     if provider_name in {"cloud", "meta"}:
         return _build_cloud_messaging_provider(settings)
     if provider_name == "baileys":
