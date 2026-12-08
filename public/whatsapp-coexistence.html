@@ -54,38 +54,38 @@
       <h1>Connecter le numéro BizSense à Meta (coexistence)</h1>
       <p>
         Cette page ouvre le parcours officiel Meta pour relier le numéro
-        <strong>+228 73 39 40 50</strong> à l’API WhatsApp Business, **sans le
-        déconnecter de l’application WhatsApp Business ni de Baileys**.
+        <strong>+228 73 39 40 50</strong> à l’API WhatsApp Business, <strong>sans le
+        déconnecter de l’application WhatsApp Business ni de Baileys</strong>.
       </p>
 
       <div class="card">
         <ol>
-          <li>Clique sur le bouton ci-dessous et connecte-toi avec le compte **admin du business**.</li>
-          <li>Suis les étapes Meta jusqu’à l’affichage du **QR code**.</li>
-          <li>Sur le téléphone du bot (WhatsApp Business) : <strong>Paramètres → Appareils liés → Lier un appareil</strong>, puis scanne le QR.</li>
-          <li>Quand Meta confirme la connexion, écris simplement **« QR fait »** à BizSense AI.</li>
+          <li>Clique sur le bouton ci-dessous et connecte-toi avec le compte <strong>admin du business</strong>.</li>
+          <li>Quand Meta demande le numéro, saisis le <strong>+228 73 39 40 50</strong>.</li>
+          <li>Meta envoie un message dans l’application WhatsApp Business du téléphone du bot : ouvre-le, tape <strong>« Connecter »</strong> puis <strong>« Confirmer »</strong>, et copie le code affiché.</li>
+          <li>Colle ce code dans la fenêtre Meta pour terminer.</li>
+          <li>Quand la page ci-dessous affiche « Connexion terminée », écris simplement <strong>« QR fait »</strong> à BizSense AI.</li>
         </ol>
-        <button id="launch" type="button">Connecter mon numéro (afficher le QR)</button>
+        <button id="launch" type="button">Connecter mon numéro à Meta</button>
         <div id="status">Prêt. Si la fenêtre Meta ne s’ouvre pas, recharge la page puis réessaie.</div>
       </div>
 
       <p>
-        Astuce : ouvre cette page sur un ordinateur pour voir le QR en grand,
-        puis scanne-le avec le téléphone du bot.
+        Astuce : ouvre cette page sur un ordinateur, et garde le téléphone
+        du bot à portée de main pour l’étape de confirmation dans l’application.
       </p>
     </main>
 
     <script>
       var APP_ID = '1877465920048078';
-      var PHONE_NUMBER_ID = '1563899406796487';
-      var BUSINESS_ACCOUNT_ID = '1534802718468002';
+      var CONFIG_ID = new URLSearchParams(window.location.search).get('config_id') || '';
 
       window.fbAsyncInit = function () {
         FB.init({
           appId: APP_ID,
-          cookie: true,
+          autoLogAppEvents: true,
           xfbml: true,
-          version: 'v26.0'
+          version: 'v27.0'
         });
       };
 
@@ -103,39 +103,56 @@
 
       function setStatus(text, warn) {
         statusEl.textContent = text;
-        statusEl.className = warn ? 'warn' : '';
-        statusEl.id = 'status';
+        if (warn) statusEl.classList.add('warn');
+        else statusEl.classList.remove('warn');
       }
+
+      // Retour de session Embedded Signup (succès / abandon / erreur).
+      window.addEventListener('message', function (event) {
+        if (!event.origin.endsWith('facebook.com')) return;
+        try {
+          var data = JSON.parse(event.data);
+          if (data.type !== 'WA_EMBEDDED_SIGNUP') return;
+          if (data.event === 'FINISH_WHATSAPP_BUSINESS_APP_ONBOARDING' || data.event === 'FINISH') {
+            setStatus('✅ Connexion terminée ! Écris « QR fait » à BizSense AI pour que je vérifie et que j’active les boutons natifs.');
+          } else if (data.event === 'ERROR' && data.data && data.data.error_message) {
+            setStatus('Meta a signalé une erreur : ' + data.data.error_message + '\nRecopie ce message à BizSense AI si tu veux de l’aide.', true);
+          }
+        } catch (e) {
+          /* message non-JSON : ignore */
+        }
+      });
 
       buttonEl.addEventListener('click', function () {
         if (!window.FB) {
           setStatus('Le chargement Facebook n’a pas terminé. Attends quelques secondes puis réessaie.', true);
           return;
         }
+        if (!CONFIG_ID) {
+          setStatus('Configuration Meta pas encore reliée à cette page : ajoute ?config_id=TON_ID à l’adresse, ou demande à BizSense AI de la configurer.', true);
+          return;
+        }
         buttonEl.disabled = true;
-        setStatus('Ouverture de la fenêtre Meta… Connecte-toi avec le compte admin du business, puis suis les étapes jusqu’au QR.');
-        FB.ui(
-          {
-            method: 'whatsapp_embedded_signup',
-            featureType: 'whatsapp_business_coexistence',
-            data: {
-              extraSessionInfo: {
-                phoneNumberId: PHONE_NUMBER_ID,
-                businessAccountId: BUSINESS_ACCOUNT_ID
-              }
-            }
-          },
+        setStatus('Ouverture de la fenêtre Meta… Connecte-toi avec le compte admin du business, puis suis les étapes jusqu’à la confirmation dans l’application du téléphone.');
+        FB.login(
           function (response) {
             buttonEl.disabled = false;
-            var info =
-              (response && response.sessionInfo) ||
-              (response && response.waba_id ? { waba_id: response.waba_id, phone_number_id: response.phone_number_id } : null);
-            if (info && info.waba_id && info.phone_number_id) {
-              setStatus('✅ Connexion terminée ! Écris « QR fait » à BizSense AI pour que je vérifie et que j’active les boutons natifs.');
+            if (response && response.authResponse && response.authResponse.code) {
+              setStatus('✅ Parcours terminé côté Meta ! Écris « QR fait » à BizSense AI pour que je vérifie et que j’active les boutons natifs.');
             } else if (response && response.error_message) {
-              setStatus('Meta a renvoyé une erreur : ' + response.error_message + '\nRecopie ce message à BizSense AI si tu veux de l’aide.', true);
-            } else {
-              setStatus('Fenêtre fermée avant la fin. Tu peux relancer le bouton ci-dessus.', true);
+              setStatus('Meta a renvoyé une erreur : ' + response.error_message, true);
+            }
+            // Si l’utilisateur ferme la fenêtre, le listener ci-dessus
+            // affichera le statut final le cas échéant.
+          },
+          {
+            config_id: CONFIG_ID,
+            response_type: 'code',
+            override_default_response_type: true,
+            extras: {
+              setup: {},
+              featureType: 'whatsapp_business_app_onboarding',
+              sessionInfoVersion: '3'
             }
           }
         );
