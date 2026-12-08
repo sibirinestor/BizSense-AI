@@ -276,7 +276,7 @@ const FLOW_STORY = [
   {
     tag: 'Le matin · Vente',
     title: 'Vous décrivez, l’assistant reformule',
-    text: 'Une phrase suffit, comme vous l’expliqueriez à un employé. L’assistant reprend le montant, la catégorie et le moyen de paiement, puis attend votre accord.',
+    text: 'Une phrase suffit, comme vous l’expliqueriez à un employé. L’assistant reprend le produit, la quantité, le montant et le moyen de paiement, puis attend votre accord.',
   },
   {
     tag: 'Juste après · Confirmation',
@@ -648,11 +648,9 @@ export default function Landing() {
                         </span>
                         <span className="lp-pchat__body">
                           <span className="lp-pchat__day">Aujourd’hui</span>
-                          <span className="lp-pchat__msg lp-pchat__msg--out">Bonjour 👋 Que veux-tu enregistrer aujourd’hui ? Par exemple : « J’ai vendu 5 000 cash ».<time>09:14</time></span>
-                          <span className="lp-pchat__msg lp-pchat__msg--in">Aujourd’hui j’ai vendu 3 sacs de riz de 5 kg à 5 000 FCFA, tout encaissé.<time>09:14</time></span>
+                          <span className="lp-pchat__msg lp-pchat__msg--out">Bonjour 👋 Bienvenue sur BizSense AI. Écris simplement, par exemple : « J’ai vendu 25 000 aujourd’hui ».<time>09:12</time></span>
+                          <span className="lp-pchat__msg lp-pchat__msg--in">Vendu 5 sacs de riz l’unité à 4 800 FCFA, en cash.<time>09:14</time></span>
                           <span className="lp-pchat__typing" aria-hidden="true"><i /><i /><i /></span>
-                          <span className="lp-pchat__msg lp-pchat__msg--out">La vente est notée comme entièrement payée : c’était en cash ou en mobile money ?<time>09:14</time></span>
-                          <span className="lp-pchat__msg lp-pchat__msg--in">Cash<time>09:14</time></span>
                         </span>
                         <span className="lp-pchat__input" aria-hidden="true"><span>Message</span><span className="lp-pchat__mic" /></span>
                       </span>
@@ -669,7 +667,7 @@ export default function Landing() {
                         </span>
                         <span className="lp-pchat__body">
                           <span className="lp-pchat__day">Aujourd’hui</span>
-                          <span className="lp-pchat__msg lp-pchat__msg--out">Voici ta vente. Vérifie avant de confirmer 👇<br />• Riz de 5 kg : 3 × 5 000 = 15 000 FCFA<br />Total : 15 000 FCFA · Payé : 15 000 FCFA<br />1. Confirmer · 2. Modifier · 3. Annuler<time>09:15</time></span>
+                          <span className="lp-pchat__msg lp-pchat__msg--out">RÉCAPITULATIF DE LA VENTE<br />• Riz : 5 × 4 800 = 24 000 FCFA<br />Total : 24 000 FCFA · Payé en cash<br />1. Confirmer · 2. Modifier · 3. Annuler<time>09:15</time></span>
                           <span className="lp-pchat__msg lp-pchat__msg--in">1<time>09:15</time></span>
                           <span className="lp-pchat__msg lp-pchat__msg--out">C’est enregistré ✅<time>09:15</time></span>
                         </span>
@@ -690,7 +688,7 @@ export default function Landing() {
                           <span className="lp-pchat__day">Aujourd’hui</span>
                           <span className="lp-pchat__msg lp-pchat__msg--in">Comment se porte mon commerce ?<time>15:49</time></span>
                           <span className="lp-pchat__typing" aria-hidden="true"><i /><i /><i /></span>
-                          <span className="lp-pchat__msg lp-pchat__msg--out">📊 Ton commerce (cette semaine)<br />• Ventes : 85 000 FCFA<br />• Argent reçu : 62 000 FCFA ; à crédit : 23 000 FCFA<br />• Dépenses et achats : 20 000 FCFA<br />• Kossi te doit encore : 15 000 FCFA<time>15:49</time></span>
+                          <span className="lp-pchat__msg lp-pchat__msg--out">📊 Ton commerce (cette semaine)<br />Ce que je vois :<br />• Ventes : 85 000 FCFA<br />• Argent reçu : 62 000 FCFA ; à crédit : 23 000 FCFA<br />• Dépenses et achats : 20 000 FCFA<br />• Clients qui te doivent encore : 15 000 FCFA<time>15:49</time></span>
                         </span>
                         <span className="lp-pchat__input" aria-hidden="true"><span>Message</span><span className="lp-pchat__mic" /></span>
                       </span>

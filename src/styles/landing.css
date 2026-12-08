@@ -863,6 +863,7 @@
 .lp-pchat__body {
   display: flex;
   flex-direction: column;
+  justify-content: flex-end;
   gap: 8px;
   flex: 1;
   padding: 16px 13px 14px;
@@ -991,6 +992,20 @@
     box-shadow: 0 -20px 0 var(--lp-ivory-50);
   }
   .lp-flowdeck__device .lp-device-phone { width: min(214px, 56vw); }
+  .lp-flowdeck__device .lp-pchat__head { padding: 13px 13px 10px 40px; }
+  .lp-flowdeck__device .lp-pchat__body { gap: 6px; padding: 10px 9px 8px; }
+  .lp-flowdeck__device .lp-pchat__msg {
+    font-size: 10.5px;
+    line-height: 1.36;
+    padding: 6px 8px 4px;
+  }
+  .lp-flowdeck__device .lp-pchat__day { padding: 3px 9px; font-size: 9px; }
+  .lp-flowdeck__device .lp-pchat__typing { padding: 7px 8px; }
+  .lp-flowdeck__device .lp-pchat__input {
+    margin: 0 8px 7px;
+    padding: 8px 11px;
+    font-size: 10.5px;
+  }
   .lp-flowdeck__device--web .lp-device-laptop { max-width: 340px; }
   .lp-device-laptop__base { width: 100%; margin-left: 0; }
   .lp-flowdeck__rail { margin-top: 18px; }
