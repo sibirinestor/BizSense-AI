@@ -110,11 +110,13 @@ test('button test variants send the four labelled shapes in order', async () => 
   assert.ok(relayed[0][1].buttonsMessage, 'A: boutons classiques');
   assert.ok(relayed[1][1].templateMessage, 'B: modèle à boutons');
   assert.ok(relayed[2][1].listMessage, 'C: liste classique');
-  assert.equal(sent.length, 1);
+  assert.equal(sent.length, 3);
   assert.ok(sent[0][1].event, 'D: événement');
   assert.ok(relayed[3][1].interactiveMessage, 'E: bouton lien natif');
   assert.ok(relayed[4][1].templateMessage, 'F: modèle interactif');
   assert.ok(relayed[5][1].interactiveMessage, 'G: boutons sans en-tête');
+  assert.ok(sent[1][1].forward, 'H: interactif via envoi normal (forward)');
+  assert.ok(sent[2][1].forward, 'I: boutons classiques via envoi normal (forward)');
 });
 
 test('when the interactive relay fails, the complete text was already sent exactly once', async () => {
