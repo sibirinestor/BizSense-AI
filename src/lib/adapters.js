@@ -148,6 +148,11 @@ export function adaptReceivable(receivable) {
     originalAmount: toInt(receivable.original_amount),
     paidAmount: toInt(receivable.original_amount) - outstanding,
     dueDate,
+    // D3/G2 : l’ouverture est déterminée par le backend (`is_open`) ; le
+    // frontend ne réimplémente pas la règle de statut. `backendStatus`
+    // n’est conservé qu’à titre d’information.
+    backendStatus: receivable.status || null,
+    isOpen: typeof receivable.is_open === 'boolean' ? receivable.is_open : null,
     status: outstanding <= 0 ? 'settled' : receivable.is_overdue ? 'overdue' : 'upcoming',
     isOverdue: Boolean(receivable.is_overdue),
     createdAt,

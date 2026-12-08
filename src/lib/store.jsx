@@ -1174,7 +1174,10 @@ export function monthStats(state) {
 }
 
 export function creditsStats(state) {
-  const active = state.credits.filter((c) => c.balance > 0)
+  // D3/G2 : les lignes live exclues par le backend (`isOpen === false`,
+  // créances soldées ou incohérentes) ne comptent pas dans les encours ;
+  // les lignes démo/locales (sans `isOpen`) gardent la règle montant > 0.
+  const active = state.credits.filter((c) => c.balance > 0 && c.isOpen !== false)
   const overdue = active.filter((c) => c.status === 'overdue')
   return {
     total: active.reduce((s, c) => s + c.balance, 0),

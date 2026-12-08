@@ -178,6 +178,8 @@ test('adapte une créance réelle avec son reste dû backend', () => {
     due_date: '2026-11-30T00:00:00',
     status: 'partially_paid',
     is_overdue: false,
+    is_open: true,
+    is_inconsistent: false,
     created_at: '2026-11-20T09:00:00',
     updated_at: '2026-11-22T10:00:00',
   })
@@ -188,6 +190,8 @@ test('adapte une créance réelle avec son reste dû backend', () => {
   assert.equal(receivable.paidAmount, 6000)
   assert.equal(receivable.dueDate, '2026-11-30')
   assert.equal(receivable.status, 'upcoming')
+  assert.equal(receivable.backendStatus, 'partially_paid')
+  assert.equal(receivable.isOpen, true)
 })
 
 test('une créance en retard ou sans échéance reste lisible', () => {
@@ -216,6 +220,51 @@ test('une créance en retard ou sans échéance reste lisible', () => {
   assert.equal(overdue.isOverdue, true)
   assert.equal(noDueDate.dueDate, null)
   assert.equal(noDueDate.status, 'settled')
+})
+
+test('les drapeaux backend is_open/is_inconsistent sont consommés sans recalcul', () => {
+  const base = {
+    id: 'r-9',
+    customer_id: 'c-9',
+    customer_name: 'Incohérent',
+    sale_id: 's-9',
+    original_amount: 3000,
+    due_date: null,
+    created_at: '2026-11-20T09:00:00',
+    updated_at: '2026-11-22T10:00:00',
+  }
+  const inconsistent = adaptReceivable({
+    ...base,
+    outstanding_amount: 3000,
+    status: 'settled',
+    is_overdue: false,
+    is_open: false,
+    is_inconsistent: true,
+  })
+  assert.equal(inconsistent.backendStatus, 'settled')
+  assert.equal(inconsistent.isOpen, false)
+  assert.equal(inconsistent.balance, 3000)
+
+  const legacy = adaptReceivable({
+    ...base,
+    id: 'r-10',
+    outstanding_amount: 2500,
+    status: 'partial',
+    is_overdue: false,
+    is_open: true,
+    is_inconsistent: false,
+  })
+  assert.equal(legacy.backendStatus, 'partial')
+  assert.equal(legacy.isOpen, true)
+
+  const withoutFlag = adaptReceivable({
+    ...base,
+    id: 'r-11',
+    outstanding_amount: 1000,
+    status: 'open',
+    is_overdue: false,
+  })
+  assert.equal(withoutFlag.isOpen, null)
 })
 
 test('adapte les comptes financiers et les clôtures sans recalcul', () => {
