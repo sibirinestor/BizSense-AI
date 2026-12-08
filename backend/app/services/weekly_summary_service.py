@@ -248,12 +248,12 @@ def _possible_causes_and_questions(
         # pas le présenter comme une « vente négative ».
         causes.insert(
             0,
-            "Une annulation de cette période concerne une vieille opération : "
+            "Une annulation de cette période concerne une opération antérieure : "
             "un total peut donc passer en négatif, ce n'est pas une vente négative.",
         )
         questions.insert(
             0,
-            "As-tu annulé cette semaine une opération d'une semaine précédente ?",
+            "Une opération antérieure a-t-elle été annulée cette semaine ?",
         )
 
     if completeness != "COMPLET":
@@ -273,8 +273,8 @@ def _possible_causes_and_questions(
         questions.append("Le montant déclaré correspond-il bien à ton comptage réel ?")
     else:
         causes.append(
-            "Tes soldes déclarés correspondent aux opérations enregistrées, "
-            "sans garantir que tout a été saisi."
+            "Les soldes déclarés correspondent aux mouvements enregistrés sur la période, "
+            "mais cela ne garantit pas que toutes les opérations ont été saisies."
         )
         questions.append("Veux-tu vérifier les crédits clients encore en attente ?")
 
