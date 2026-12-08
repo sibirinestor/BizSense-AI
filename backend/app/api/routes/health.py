@@ -108,7 +108,7 @@ def readiness(response: Response) -> dict:
     schema_ok = check_schema_compatibility().ok if database_ok else False
 
     provider = (settings.whatsapp_provider or "").strip().lower()
-    cloud = provider in {"cloud", "meta"}
+    cloud = provider in {"cloud", "meta", "hybrid"}
     whatsapp_send = cloud and _is_set(settings.whatsapp_access_token) and _is_set(
         settings.whatsapp_phone_number_id
     )

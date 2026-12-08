@@ -280,6 +280,33 @@ def test_production_rejects_unknown_whatsapp_provider():
         validate_runtime_security(_production_settings(whatsapp_provider="carrier-pigeon"))
 
 
+def test_production_accepts_hybrid_with_cloud_and_baileys_settings():
+    validate_runtime_security(
+        _production_settings(
+            whatsapp_provider="hybrid",
+            baileys_internal_token="b" * 48,
+        )
+    )
+
+
+def test_production_hybrid_requires_phone_number_id():
+    with pytest.raises(RuntimeError, match="WHATSAPP_PHONE_NUMBER_ID"):
+        validate_runtime_security(
+            _production_settings(
+                whatsapp_provider="hybrid",
+                whatsapp_phone_number_id="",
+                baileys_internal_token="b" * 48,
+            )
+        )
+
+
+def test_production_baileys_requires_internal_token():
+    with pytest.raises(RuntimeError, match="BAILEYS_INTERNAL_TOKEN"):
+        validate_runtime_security(
+            _production_settings(whatsapp_provider="baileys", baileys_internal_token="")
+        )
+
+
 def test_production_without_cloud_credentials_cannot_verify(monkeypatch):
     monkeypatch.setattr(
         deps,

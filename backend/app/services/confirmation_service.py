@@ -227,17 +227,61 @@ def _validation_error_message(errors: list[str]) -> str:
     return "Je ne peux pas enregistrer cette opération : " + " ; ".join(hints) + "."
 
 
+_CATEGORY_LABELS = {
+    "vente_credit": "Vente à crédit",
+    "retrait_personnel": "Retrait personnel",
+    "frais_mobile_money": "Frais Mobile Money",
+    "achat_stock": "Achat de stock",
+    "paiement_fournisseur": "Paiement fournisseur",
+    "remboursement_client": "Remboursement client",
+    "transfert_interne": "Transfert interne",
+    "apport_personnel": "Apport personnel",
+    "vente": "Vente",
+    "depense": "Dépense",
+    "transport": "Transport",
+    "loyer": "Loyer",
+    "electricite": "Électricité",
+    "électricité": "Électricité",
+    "carburant": "Carburant",
+    "telephone": "Téléphone",
+    "téléphone": "Téléphone",
+    "nourriture": "Nourriture",
+    "stock": "Stock",
+}
+
+
+def _category_label(category: str) -> str:
+    """Libellé commerçant d'une catégorie interne (jamais de code snake_case)."""
+    return _CATEGORY_LABELS.get(category, category.replace("_", " ").capitalize())
+
+
+def _confirmation_summary(transactions: list[Transaction]) -> str:
+    """Récapitulatif factuel après écriture réelle, sans solde inventé."""
+    if not transactions:
+        return "C'est enregistré ✅"
+    lines = ["C'est enregistré ✅"]
+    for tx in transactions:
+        tx_type = getattr(tx, "transaction_type", None) or tx.type
+        label = _type_label(tx_type)
+        amount = _fmt_amount(tx.amount)
+        if tx_type in {TransactionType.CREDIT_SALE, TransactionType.INTERNAL_TRANSFER}:
+            lines.append(f"• {label} {amount}")
+        else:
+            lines.append(f"• {label} {amount} ({_payment_label(tx.payment_method)})")
+    return "\n".join(lines)
+
+
 def build_preview_message(payload: PendingConfirmationPayload, intro: str | None = None) -> str:
     lines: list[str] = []
     if intro:
         lines.append(intro)
         lines.append("")
-    lines.append("Voici l'aperçu — vérifie avant de confirmer :")
+    lines.append("Voici l'aperçu, vérifie avant de confirmer :")
     for op in payload.operations:
         lines.append("")
         lines.append(f"{op.operation_index}. {_type_label(op.transaction_type)} - {_fmt_amount(op.amount)}")
         if op.category:
-            lines.append(f"   Catégorie : {op.category}")
+            lines.append(f"   Catégorie : {_category_label(op.category)}")
         if op.transaction_type not in {TransactionType.CREDIT_SALE, TransactionType.INTERNAL_TRANSFER}:
             lines.append(f"   Paiement : {_payment_label(op.payment_method)}")
         if op.customer_name:
@@ -248,6 +292,10 @@ def build_preview_message(payload: PendingConfirmationPayload, intro: str | None
             src = op.source_account or "compte source"
             dst = op.destination_account or "compte destination"
             lines.append(f"   Transfert : {src} -> {dst}")
+            lines.append(
+                "   Ce transfert déplace de l'argent entre tes comptes. "
+                "Il ne constitue ni une vente ni une dépense."
+            )
         if op.description:
             lines.append(f"   Description : {op.description}")
     lines.append("")
@@ -480,7 +528,7 @@ def confirm_pending(db: Session, *, pending: PendingConfirmation, now: datetime 
         db.flush()
         return ConfirmationResult(
             ok=True,
-            message="C'est enregistré ✅" if len(created_transactions) == 1 else f"C'est enregistré ✅ ({len(created_transactions)} opérations).",
+            message=_confirmation_summary(created_transactions),
             pending=pending,
             transactions=created_transactions,
             new_state=ConversationState.IDLE,
@@ -524,9 +572,24 @@ def cancel_pending(db: Session, *, pending: PendingConfirmation, now: datetime |
 
 def _parse_payment_method(text: str) -> PaymentMethod | None:
     t = text.lower()
-    if any(k in t for k in ["mobile money", "momo", "flooz", "tmoney", "wave", "orange money"]):
+    mobile_tokens = ("mobile money", "momo", "flooz", "tmoney", "wave", "orange money")
+    cash_tokens = ("cash", "espece", "espèces", "liquide")
+    has_mobile = any(k in t for k in mobile_tokens)
+    has_cash = any(k in t for k in cash_tokens)
+    # Négation explicite : « espèces, pas Flooz » vise le cash, et inversement.
+    negated_mobile = bool(
+        re.search(r"(?:pas|non)\s+(?:le\s+|la\s+)?(?:mobile money|momo|flooz|tmoney|wave|orange money)", t)
+    )
+    negated_cash = bool(
+        re.search(r"(?:pas|non)\s+(?:les\s+|le\s+|la\s+)?(?:espèces|espece|cash|liquide)", t)
+    )
+    if negated_mobile and has_cash and not negated_cash:
+        return PaymentMethod.CASH
+    if negated_cash and has_mobile and not negated_mobile:
         return PaymentMethod.MOBILE_MONEY
-    if any(k in t for k in ["cash", "espece", "espèces", "liquide"]):
+    if has_mobile:
+        return PaymentMethod.MOBILE_MONEY
+    if has_cash:
         return PaymentMethod.CASH
     return None
 
@@ -540,6 +603,19 @@ def _parse_amount(text: str) -> int | None:
         return None
     val = int(raw)
     return val if val > 0 else None
+
+
+_CATEGORY_HINTS = {
+    "transport": "transport",
+    "loyer": "loyer",
+    "électricité": "électricité",
+    "electricite": "électricité",
+    "carburant": "carburant",
+    "téléphone": "téléphone",
+    "telephone": "téléphone",
+    "nourriture": "nourriture",
+    "stock": "stock",
+}
 
 
 def _parse_tx_type(text: str) -> TransactionType | None:
@@ -606,14 +682,16 @@ def apply_correction(db: Session, *, pending: PendingConfirmation, text: str, no
     else:
         # « En fait, c'était 20 000 FCFA » : un montant numérique dicté dans
         # une phrase naturelle reste une correction de montant valide.
-        amount = _parse_amount(normalized)
+        # « Pas 25 000 mais 30 000 » : le montant voulu suit le « mais ».
+        amount_text = normalized.rsplit(" mais ", 1)[-1] if " mais " in normalized else normalized
+        amount = _parse_amount(amount_text)
         if amount:
             op.amount = amount
             changed = True
         else:
             # « Non, je voulais dire vingt mille » : un montant dicté en lettres
             # reste une correction de montant valide.
-            amount = first_french_amount(normalized)
+            amount = first_french_amount(amount_text)
             if amount:
                 op.amount = amount
                 changed = True
@@ -634,13 +712,28 @@ def apply_correction(db: Session, *, pending: PendingConfirmation, text: str, no
             changed = True
 
     tx_type = _parse_tx_type(normalized)
-    if "type" in normalized and tx_type is not None:
+    if tx_type is not None:
+        previous_type = op.transaction_type
         op.transaction_type = tx_type
         if tx_type in {TransactionType.CASH_SALE}:
             op.payment_method = PaymentMethod.CASH if op.payment_method == PaymentMethod.UNKNOWN else op.payment_method
         elif tx_type in {TransactionType.MOBILE_MONEY_SALE}:
             op.payment_method = PaymentMethod.MOBILE_MONEY if op.payment_method == PaymentMethod.UNKNOWN else op.payment_method
+        if previous_type in {TransactionType.CREDIT_SALE, TransactionType.CUSTOMER_REPAYMENT} and tx_type not in {
+            TransactionType.CREDIT_SALE,
+            TransactionType.CUSTOMER_REPAYMENT,
+        }:
+            op.customer_name = None
+            op.counterparty_name = None
         changed = True
+
+    # « C'était une dépense de transport » sans les mots « type » ni « catégorie ».
+    if not cat_match:
+        for keyword, category in _CATEGORY_HINTS.items():
+            if keyword in normalized:
+                op.category = category
+                changed = True
+                break
 
     if "client" in normalized:
         client_match = re.search(r"client\s*[:=]?\s*([a-zà-ÿ][a-zà-ÿ\-']+(?:\s+[a-zà-ÿ][a-zà-ÿ\-']+){0,2})", normalized)
