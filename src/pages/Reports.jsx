@@ -254,7 +254,7 @@ export default function Reports() {
               <br />
               pour votre semaine.
             </h2>
-            <p style={{ fontSize: 12, color: '#b9d3c9', marginTop: 10, lineHeight: 1.55 }}>
+            <p style={{ fontSize: 12, color: 'var(--on-dark-muted)', marginTop: 10, lineHeight: 1.55 }}>
               Recevez un résumé simple sur WhatsApp chaque lundi à 08:00.
             </p>
             <button

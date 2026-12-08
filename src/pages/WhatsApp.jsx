@@ -508,7 +508,7 @@ export default function WhatsApp() {
             <h2 className="card-title" id="summary-title" style={{ color: '#fff', marginTop: 16, fontSize: 24 }}>
               Votre résumé hebdomadaire. Livré.
             </h2>
-            <p style={{ fontSize: 12, color: '#b9d3c9', marginTop: 8 }}>
+            <p style={{ fontSize: 12, color: 'var(--on-dark-muted)', marginTop: 8 }}>
               Chaque lundi à 08:00, heure locale
             </p>
             <button

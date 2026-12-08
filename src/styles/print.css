@@ -48,7 +48,7 @@
   .stat,
   .stepper {
     box-shadow: none;
-    border: 1px solid #e6e3ef;
+    border: 1px solid var(--line);
     break-inside: avoid;
   }
 

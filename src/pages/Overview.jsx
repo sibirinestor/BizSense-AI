@@ -280,7 +280,7 @@ export default function Overview() {
                 </>
               ) : (
                 <>
-                  <span className="badge" style={{ background: 'rgba(255,255,255,.12)', color: '#dbeadf' }}>
+                  <span className="badge" style={{ background: 'rgba(255,255,255,.12)', color: 'var(--green-100)' }}>
                     {period === 'today' ? 'Aujourd’hui' : period === '7days' ? '7 derniers jours' : week.label}
                   </span>
                   <span className="balance__caption">{headlineCaption}</span>

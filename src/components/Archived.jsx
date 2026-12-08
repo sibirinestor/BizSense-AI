@@ -15,7 +15,7 @@ export function ArchivedBanner({ onBack }) {
         background: 'var(--cream)',
       }}
     >
-      <span className="empty__icon" style={{ width: 34, height: 34, marginBottom: 0, background: '#f3e3c6', color: 'var(--warn-ink)' }}>
+      <span className="empty__icon" style={{ width: 34, height: 34, marginBottom: 0, background: 'var(--cream-deep)', color: 'var(--warn-ink)' }}>
         <Icon name="calendar" size={16} />
       </span>
       <div style={{ flex: 1, minWidth: 200 }}>

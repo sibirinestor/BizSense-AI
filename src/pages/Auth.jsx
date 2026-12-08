@@ -1049,7 +1049,7 @@ export default function Auth() {
           )}
 
           {pending.canRequestOtp && pending.email && (
-            <div style={{ marginBottom: 20, paddingBottom: 16, borderBottom: '1px solid var(--border, #e5e7eb)' }}>
+            <div style={{ marginBottom: 20, paddingBottom: 16, borderBottom: '1px solid var(--line)' }}>
               <VerificationPanel
                 title="Vérifier par code à 6 chiffres (e-mail)"
                 channels={['email']}

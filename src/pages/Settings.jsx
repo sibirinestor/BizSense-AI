@@ -578,7 +578,7 @@ export default function Settings() {
               <br />
               incluse.
             </h2>
-            <p style={{ fontSize: 12, color: '#b9d3c9', marginTop: 10, lineHeight: 1.55 }}>
+            <p style={{ fontSize: 12, color: 'var(--on-dark-muted)', marginTop: 10, lineHeight: 1.55 }}>
               {isLive
                 ? 'Votre espace est privé. L’invitation de membres arrive bientôt.'
                 : 'Seules les personnes que vous invitez peuvent accéder aux informations financières de votre boutique.'}
