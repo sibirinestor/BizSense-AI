@@ -73,7 +73,7 @@ def test_voice_business_advice_returns_grounded_overview(client, voice, db_sessi
     response = post_turn(client, key="voice-advice-0001")
     assert response.status_code == 200, response.text
     body = response.json()
-    assert "Chiffre d'affaires" in body["reply"]
+    assert "Ventes" in body["reply"]
     assert _reply_matches_messages(body)
     # Un conseil ne crée aucune opération.
     assert db_session.query(Transaction).count() == 1

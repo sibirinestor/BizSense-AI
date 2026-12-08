@@ -77,7 +77,7 @@ def test_consultation_during_sale_preview_writes_nothing(
             "J'ai vendu 2 sacs de riz à 4 800 FCFA l'unité. Le client a réglé en cash.",
         )
     )
-    assert "RÉCAPITULATIF DE LA VENTE" in recap
+    assert "Voici ta vente" in recap
     assert _sales(db_session) == []
 
     # Une consultation pendant l'aperçu ne doit rien enregistrer.

@@ -347,7 +347,7 @@ def build_daily_report(
     attention = None
     tomorrow = None
     if revenue > 0:
-        positive = f"Chiffre d'affaires de la journée : {revenue} {business.currency}."
+        positive = f"Ventes du jour : {revenue} {business.currency}."
     if low_stock:
         attention = "Stock faible : " + ", ".join(item.name for item in low_stock[:4]) + "."
     elif overdue_count > 0:
@@ -363,11 +363,11 @@ def build_daily_report(
 
     text_lines = [
         f"Bilan du {report_date.isoformat()} ({business.timezone}) :",
-        f"• Ventes : {len(sales)} vente(s), chiffre d'affaires {revenue} {business.currency}.",
-        f"  Encaissé : espèces {cash}, Mobile Money {mobile}, crédit {credit}; total encaissé {collected}.",
+        f"• Ventes : {len(sales)} vente(s) pour {revenue} {business.currency}.",
+        f"  Payé : espèces {cash}, Mobile Money {mobile}, à crédit {credit} (pas encore reçu) ; total payé {collected}.",
         f"• Dépenses : {totals.expense_total + totals.mobile_money_fee_total + totals.stock_purchase_total + totals.supplier_payment_total} {business.currency} "
-        f"(exploitation {totals.expense_total}, frais Mobile Money {totals.mobile_money_fee_total}, stock {totals.stock_purchase_total}, fournisseurs {totals.supplier_payment_total}).",
-        f"• Encaissements réels : {totals.inflow_total} {business.currency}; sorties {totals.outflow_total} {business.currency}.",
+        f"(fonctionnement {totals.expense_total}, frais Mobile Money {totals.mobile_money_fee_total}, stock {totals.stock_purchase_total}, fournisseurs {totals.supplier_payment_total}).",
+        f"• Entrées totales : {totals.inflow_total} {business.currency}; sorties {totals.outflow_total} {business.currency}.",
         f"• Créances : nouveau crédit {new_credit}, remboursements reçus {repayments_received}, reste à recouvrer {outstanding}.",
         f"• Stock : {tracked_count} produit(s) suivi(s), {len(low_stock)} alerte(s) de stock faible.",
     ]
@@ -388,7 +388,7 @@ def build_daily_report(
     if tomorrow:
         text_lines.append("• Demain : " + tomorrow)
     text_lines.append(
-        "Le chiffre d'affaires (ventes, y compris à crédit) n'est pas la trésorerie encaissée, ni le bénéfice."
+        "Rappel : les ventes à crédit ne sont pas de l'argent reçu, et ce n'est pas un bénéfice."
     )
     text = "\n".join(text_lines)
 
@@ -532,15 +532,15 @@ def build_period_report(
         text = "\n".join(
             [
                 f"Bilan mensuel du {start.isoformat()} au {end.isoformat()} :",
-                f"• Ventes : {len(sales)} vente(s), chiffre d'affaires {revenue} {business.currency}.",
-                f"• Encaissé : {collected} {business.currency}; crédit {credit} {business.currency}.",
+                f"• Ventes : {len(sales)} vente(s) pour {revenue} {business.currency}.",
+                f"• Payé : {collected} {business.currency}; à crédit {credit} {business.currency}.",
                 f"• Dépenses : {facts['expenses']} {business.currency}.",
-                f"• Encaissements réels : {totals.inflow_total} {business.currency}; sorties {totals.outflow_total} {business.currency}.",
+                f"• Entrées totales : {totals.inflow_total} {business.currency}; sorties {totals.outflow_total} {business.currency}.",
                 f"• Créances restantes : {outstanding} {business.currency} ({overdue_count} en retard).",
                 f"• Stock : {len(low_stock)} alerte(s) de stock faible.",
             ]
             + ([f"• Marge brute estimée : {margin} {business.currency}."] if margin is not None else [])
-            + ["Le chiffre d'affaires n'est pas la trésorerie encaissée, ni le bénéfice."]
+            + ["Rappel : les ventes à crédit ne sont pas de l'argent reçu, et ce n'est pas un bénéfice."]
         )
     else:
         raise ValueError("Type de bilan inconnu.")

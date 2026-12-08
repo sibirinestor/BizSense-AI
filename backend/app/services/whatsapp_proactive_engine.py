@@ -344,17 +344,17 @@ def format_proactive_suggestions(report: ProactiveReport, *, business_name: str 
         if business_name:
             lines[0] = f"📊 *{business_name}*"
         lines.append(
-            "Je n'ai pas assez de données enregistrées pour proposer une alerte. "
-            "Je ne crée aucune tendance sans faits."
+            "Pas assez d'opérations enregistrées pour te faire une alerte utile — "
+            "je n'invente aucune tendance."
         )
         lines.append("")
-        lines.append("Tu peux toujours demander : « comment se porte mon commerce ? », « qui me doit ? », « stock faible ».")
+        lines.append("Tu peux me demander : « comment se porte mon commerce ? », « qui me doit ? » ou « stock faible ».")
         return "\n".join(lines)
 
     title = "📊 *Suggestions BizSense AI*"
     if business_name:
         title = f"📊 *{business_name}*"
-    lines = [title, "", "Des chiffres vérifiés dans tes comptes. Rien n'est inventé."]
+    lines = [title, "", "Que des chiffres vérifiés dans tes comptes."]
     for s in report.suggestions:
         basis_label = {"fact": "fait", "estimate": "estimation", "hypothesis": "hypothèse"}.get(s.basis, s.basis)
         lines.append("")
@@ -363,7 +363,7 @@ def format_proactive_suggestions(report: ProactiveReport, *, business_name: str 
         if s.action_hint:
             lines.append(f"→ {s.action_hint}")
     lines.append("")
-    lines.append("Ces suggestions sont des alertes, pas des écritures. Rien n'est enregistré sans confirmation.")
+    lines.append("Simple alerte, rien n'est enregistré sans ton accord.")
     return "\n".join(lines)
 
 
@@ -448,17 +448,16 @@ def build_daily_recap(
     if not _daily_has_activity(report):
         return (
             f"{header}\n\n"
-            "Aucune vente, dépense ni remboursement enregistré aujourd'hui. "
-            "Rien n'est inventé : si tu as fait des opérations, écris-les moi "
-            "et je les prépare pour confirmation.\n\n"
+            "Aujourd'hui : aucune vente, dépense ni remboursement enregistré. Rien n'est inventé.\n"
+            "Si tu as fait des opérations sans me les dicter, écris-les-moi : je te préparerai un aperçu à valider.\n\n"
             "Tu peux aussi demander « quel est mon solde ? »."
         ), False
     lines = [header, "", report.text]
     solde = report.financial.theoretical_cash_total
     if solde is not None:
         lines.append(
-            f"• Solde théorique des comptes : {_money(solde, report.currency)} "
-            "(calculé depuis tes opérations enregistrées, pas un comptage physique)."
+            f"• Argent attendu sur tes comptes : {_money(solde, report.currency)} "
+            "(calculé depuis tes opérations, pas un comptage réel)."
         )
     lines.append("")
     lines.append(
@@ -497,15 +496,14 @@ def build_weekly_recap(
     if not activity:
         return (
             f"{header}\n\n"
-            "Aucune opération enregistrée cette semaine dans ton commerce. "
-            "Je ne fabrique pas de tendance sans faits.\n\n"
-            "Enregistre tes ventes et dépenses, je préparerai le bilan suivant."
+            "Aucune opération enregistrée cette semaine dans ton commerce.\n"
+            "Enregistre tes ventes et dépenses : je préparerai le bilan suivant."
         ), False
     lines = [header, "", period.text]
     solde_semaine = facts.get("expected_cash_total")
     if solde_semaine is not None:
         lines.append(
-            f"• Solde théorique des comptes : "
+            f"• Argent attendu sur tes comptes : "
             f"{_money(solde_semaine, period.currency)} (calculé depuis tes opérations enregistrées)."
         )
     lines.append("")

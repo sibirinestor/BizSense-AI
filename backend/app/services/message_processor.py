@@ -216,24 +216,24 @@ INVALID_AMOUNT_MESSAGE = (
 )
 
 FALLBACK_MESSAGE = (
-    "Je n'ai pas bien compris. Tu peux m'écrire simplement, par exemple :\n"
+    "Je n'ai pas bien compris 🤔\n"
+    "Écris simplement, par exemple :\n"
     "• « J'ai vendu 14 sacs de riz à 4 800 »\n"
     "• « J'ai payé 1 500 pour le transport »\n\n"
-    "Dis-moi ce que tu veux enregistrer ou savoir. Rien n'est enregistré avant confirmation.\n"
-    "Écris « menu » pour les options ou « aide » pour plus d'exemples."
+    "Rien n'est enregistré avant ta confirmation.\n"
+    "Écris « menu » pour les options, « aide » pour des exemples."
 )
 
 DISCOVERY_MESSAGE = (
-    "Bonjour 👋 Bienvenue sur BizSense AI, ton assistant de gestion commerciale et financière.\n\n"
-    "Je peux t'aider ici même, sur WhatsApp :\n"
-    "• enregistrer tes ventes, dépenses et crédits clients — toujours avec confirmation avant d'écrire\n"
-    "• suivre tes soldes caisse et Mobile Money, tes stocks et tes créances\n"
+    "Bonjour 👋 Bienvenue sur BizSense AI, ton assistant de gestion.\n\n"
+    "Je peux t'aider ici, sur WhatsApp :\n"
+    "• enregistrer ventes, dépenses et crédits — toujours avec ton accord avant d'écrire\n"
+    "• suivre ton argent, tes stocks et qui te doit\n"
     "• te donner ton bilan du jour ou de la semaine\n\n"
     "Écris simplement, par exemple :\n"
     "• « J'ai vendu 14 sacs de riz à 4 800 »\n"
     "• « Kossi me doit 10 000 »\n"
-    "• « Quel est mon bilan du jour ? »\n\n"
-    "Dis-moi ce que tu veux enregistrer ou savoir."
+    "• « Quel est mon bilan du jour ? »"
 )
 
 MENU_MESSAGE = (
@@ -241,8 +241,8 @@ MENU_MESSAGE = (
     "1. Enregistrer une vente\n"
     "2. Enregistrer une dépense\n"
     "3. Noter un crédit client\n"
-    "4. Enregistrer un remboursement\n"
-    "5. Consulter mes chiffres\n"
+    "4. Noter un remboursement\n"
+    "5. Voir mes chiffres\n"
     "6. Annuler la dernière opération\n"
     "7. Aide et exemples\n"
     "8. Conseils et alertes\n"
@@ -253,7 +253,7 @@ MENU_MESSAGE = (
 
 MENU_QUERIES_MESSAGE = (
     "Quel chiffre veux-tu voir ?\n\n"
-    "Exemples :\n"
+    "Par exemple :\n"
     "• « Quel est mon solde ? »\n"
     "• « Combien ai-je vendu aujourd'hui ? »\n"
     "• « Combien ai-je dépensé cette semaine ? »\n"
@@ -279,12 +279,12 @@ MENU_ROWS = [
     {"id": "menu:2", "title": "Enregistrer une dépense", "description": "Ex. « Transport 1 500 cash »"},
     {"id": "menu:3", "title": "Noter un crédit client", "description": "Ex. « Kossi me doit 10 000 »"},
     {"id": "menu:4", "title": "Noter un remboursement", "description": "Ex. « Kossi m'a remboursé 5 000 »"},
-    {"id": "menu:5", "title": "Consulter mes chiffres", "description": "Solde, ventes, dépenses"},
-    {"id": "menu:6", "title": "Annuler la dernière", "description": "Avec confirmation avant annulation"},
+    {"id": "menu:5", "title": "Voir mes chiffres", "description": "Solde, ventes, dépenses, crédits"},
+    {"id": "menu:6", "title": "Annuler la dernière", "description": "Je confirme avec toi avant"},
     {"id": "menu:7", "title": "Aide et exemples", "description": "Ce que je sais faire"},
     {"id": "menu:8", "title": "Conseils et alertes", "description": "Stock, créances, dépenses"},
     {"id": "menu:9", "title": "Langue / Language", "description": "Français, English, Mina, Éwé"},
-    {"id": "menu:10", "title": "Rappels et notifications", "description": "Bilan, alertes créances et stock"},
+    {"id": "menu:10", "title": "Rappels et notifications", "description": "Bilans et alertes WhatsApp"},
 ]
 
 # Sous-menus à boutons/listes : identifiants namespacés comme les lignes de
@@ -300,10 +300,10 @@ LANGUAGE_MENU_ROWS = [
 
 LANGUAGE_MENU_MESSAGE = (
     "Quelle langue préfères-tu ?\n\n"
-    "Choisis dans la liste ci-dessous, ou réponds simplement avec le nom de la langue :\n"
-    "• « Français » — la langue actuelle, tout fonctionne\n"
-    "• « English » — aide en anglais (confirmations en français pour l'instant)\n"
-    "• « Mina » / « Éwé » — bientôt : ta préférence est notée, mais je réponds en français pour l'instant\n\n"
+    "Choisis ci-dessous, ou réponds avec le nom de la langue :\n"
+    "• « Français » — la langue actuelle\n"
+    "• « English » — l'aide en anglais (les confirmations restent en français)\n"
+    "• « Mina » / « Éwé » — bientôt : je note ta préférence et je réponds en français pour l'instant\n\n"
     "Écris « menu » pour revenir aux options."
 )
 
@@ -319,11 +319,11 @@ LANGUAGE_MENU_MESSAGE_EN = (
 REMINDERS_MENU_MESSAGE = (
     "🔔 Rappels et notifications\n\n"
     "Choisis ci-dessous, ou écris simplement :\n"
-    "• « notifications on » — activer bilans et alertes sur WhatsApp\n"
+    "• « notifications on » — activer bilans et alertes\n"
     "• « notifications off » — tout désactiver\n"
-    "• « qui me doit encore ? » — créances ouvertes\n"
-    "• « stock » — quantités et produits à renouveler\n\n"
-    "Aucun rappel n'enregistre d'opération financière : ce sont des lectures et des alertes."
+    "• « qui me doit encore ? » — tes créances ouvertes\n"
+    "• « stock » — produits à surveiller\n\n"
+    "Les rappels ne font qu'informer : ils n'enregistrent rien."
 )
 
 REMINDERS_MENU_MESSAGE_EN = (
@@ -365,29 +365,29 @@ OBSOLETE_MENU_CANCEL_MESSAGE = (
 
 MENU_CHOICE_GUIDES = {
     "1": (
-        "Envoie ta vente en une phrase, par exemple :\n"
+        "Écris ta vente en une phrase, par exemple :\n"
         "« J'ai vendu 5 000 cash » ou « 3 pagnes à 2 500 en mobile money ».\n"
-        "Je te montre un aperçu avant d'enregistrer quoi que ce soit."
+        "Je te montre un aperçu avant l'enregistrement."
     ),
     "2": (
-        "Envoie ta dépense en une phrase, par exemple :\n"
-        "« J'ai payé 1 500 pour le transport » ou « la moto m'a pris 1 500 cash ».\n"
-        "Je te montre un aperçu avant d'enregistrer quoi que ce soit."
+        "Écris ta dépense en une phrase, par exemple :\n"
+        "« J'ai payé 1 500 pour le transport ».\n"
+        "Je te montre un aperçu avant l'enregistrement."
     ),
     "3": (
         "Dis-moi qui te doit et combien, par exemple :\n"
         "« Kossi me doit 10 000 ».\n"
-        "Le crédit sera suivi jusqu'au remboursement."
+        "Je suivrai ce crédit jusqu'à son remboursement."
     ),
     "4": (
-        "Dis-moi qui a remboursé et combien, par exemple :\n"
+        "Dis-moi qui t'a remboursé et combien, par exemple :\n"
         "« Kossi m'a remboursé 5 000 cash ».\n"
-        "Je te montre un aperçu avant d'enregistrer."
+        "Je te montre un aperçu avant l'enregistrement."
     ),
 }
 
 HELP_MESSAGE = (
-    "Voici ce que je peux faire 👇\n\n"
+    "Voici ce que je sais faire 👇\n\n"
     "🧾 Enregistrer\n"
     "• Vente : « J'ai vendu 5 000 cash »\n"
     "• Dépense : « J'ai payé 1 500 pour le transport »\n"
@@ -397,8 +397,8 @@ HELP_MESSAGE = (
     "• « Quel est mon solde ? »\n"
     "• « Combien ai-je vendu aujourd'hui ? »\n"
     "• « Combien ai-je dépensé cette semaine ? »\n\n"
-    "Avant tout enregistrement, je te montre un aperçu à confirmer.\n"
-    "Écris « menu » pour voir les options."
+    "Rien n'est enregistré sans ton accord : je montre d'abord un aperçu.\n"
+    "Écris « menu » pour les options."
 )
 
 GREETING_MESSAGE = (
@@ -1325,6 +1325,15 @@ _CONSULTATION_ANYWHERE_RE = re.compile(
     re.IGNORECASE,
 )
 
+# Mots courts seuls envoyés par les commerçants (« Bilan », « Journée »,
+# « Solde ») : ce sont des demandes de consultation évidentes, pas des
+# débuts d'opération. Sans ponctuation ni mot interrogatif, ils doivent
+# quand même ouvrir une consultation.
+_BARE_CONSULTATION_RE = re.compile(
+    r"^\W*(bilan(\s+du\s+jour|\s+de\s+la\s+journ[ée]e)?|journ[ée]e|mon\s+solde|solde)\W*$",
+    re.IGNORECASE,
+)
+
 
 def _looks_like_consultation(text: str) -> bool:
     cleaned = (text or "").strip()
@@ -1333,6 +1342,8 @@ def _looks_like_consultation(text: str) -> bool:
     if "?" in cleaned or bool(_CONSULTATION_START_RE.search(cleaned)):
         return True
     if _CONSULTATION_ANYWHERE_RE.search(cleaned):
+        return True
+    if _BARE_CONSULTATION_RE.match(cleaned):
         return True
     # Une demande de conseil ou d'analyse peut être formulée sans point
     # d'interrogation (« conseille-moi pour cette semaine »).

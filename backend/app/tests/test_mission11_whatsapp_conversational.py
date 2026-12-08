@@ -39,7 +39,7 @@ def test_rice_14_sacks_full_payment(client, db_session, auth_context):
 
     r = _sim(client, number, "J'ai vendu 14 sacs de riz à 4 800 FCFA l'unité. Le client a réglé en cash. Il s'appelle Moussa.")
     recap = _body(r)
-    assert "RÉCAPITULATIF DE LA VENTE" in recap
+    assert "Voici ta vente" in recap
     assert "14" in recap
     assert "4 800" in recap or "4800" in recap
     assert "67 200" in recap or "67200" in recap
