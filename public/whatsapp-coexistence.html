@@ -1,0 +1,145 @@
+<!doctype html>
+<html lang="fr">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Connecter le numéro BizSense à Meta (coexistence)</title>
+    <style>
+      body {
+        font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
+        margin: 0;
+        background: #f6f7f5;
+        color: #17251c;
+      }
+      main {
+        max-width: 640px;
+        margin: 0 auto;
+        padding: 32px 20px 48px;
+      }
+      h1 { font-size: 1.5rem; line-height: 1.3; }
+      .card {
+        background: #fff;
+        border: 1px solid #e2e7e1;
+        border-radius: 16px;
+        padding: 24px;
+        margin-top: 20px;
+      }
+      ol { line-height: 1.7; padding-left: 22px; }
+      button {
+        display: block;
+        width: 100%;
+        border: 0;
+        border-radius: 12px;
+        padding: 16px 20px;
+        font-size: 1.05rem;
+        font-weight: 700;
+        background: #1f7a3d;
+        color: #fff;
+        cursor: pointer;
+      }
+      button:disabled { background: #9db8a5; cursor: wait; }
+      #status {
+        margin-top: 18px;
+        padding: 14px 16px;
+        border-radius: 12px;
+        background: #eef4ef;
+        line-height: 1.5;
+        white-space: pre-wrap;
+      }
+      .warn { background: #fdf3e3; }
+    </style>
+  </head>
+  <body>
+    <main>
+      <h1>Connecter le numéro BizSense à Meta (coexistence)</h1>
+      <p>
+        Cette page ouvre le parcours officiel Meta pour relier le numéro
+        <strong>+228 73 39 40 50</strong> à l’API WhatsApp Business, **sans le
+        déconnecter de l’application WhatsApp Business ni de Baileys**.
+      </p>
+
+      <div class="card">
+        <ol>
+          <li>Clique sur le bouton ci-dessous et connecte-toi avec le compte **admin du business**.</li>
+          <li>Suis les étapes Meta jusqu’à l’affichage du **QR code**.</li>
+          <li>Sur le téléphone du bot (WhatsApp Business) : <strong>Paramètres → Appareils liés → Lier un appareil</strong>, puis scanne le QR.</li>
+          <li>Quand Meta confirme la connexion, écris simplement **« QR fait »** à BizSense AI.</li>
+        </ol>
+        <button id="launch" type="button">Connecter mon numéro (afficher le QR)</button>
+        <div id="status">Prêt. Si la fenêtre Meta ne s’ouvre pas, recharge la page puis réessaie.</div>
+      </div>
+
+      <p>
+        Astuce : ouvre cette page sur un ordinateur pour voir le QR en grand,
+        puis scanne-le avec le téléphone du bot.
+      </p>
+    </main>
+
+    <script>
+      var APP_ID = '1877465920048078';
+      var PHONE_NUMBER_ID = '1563899406796487';
+      var BUSINESS_ACCOUNT_ID = '1534802718468002';
+
+      window.fbAsyncInit = function () {
+        FB.init({
+          appId: APP_ID,
+          cookie: true,
+          xfbml: true,
+          version: 'v26.0'
+        });
+      };
+
+      (function (d, s, id) {
+        var js, fjs = d.getElementsByTagName(s)[0];
+        if (d.getElementById(id)) return;
+        js = d.createElement(s);
+        js.id = id;
+        js.src = 'https://connect.facebook.net/fr_FR/sdk.js';
+        fjs.parentNode.insertBefore(js, fjs);
+      })(document, 'script', 'facebook-jssdk');
+
+      var statusEl = document.getElementById('status');
+      var buttonEl = document.getElementById('launch');
+
+      function setStatus(text, warn) {
+        statusEl.textContent = text;
+        statusEl.className = warn ? 'warn' : '';
+        statusEl.id = 'status';
+      }
+
+      buttonEl.addEventListener('click', function () {
+        if (!window.FB) {
+          setStatus('Le chargement Facebook n’a pas terminé. Attends quelques secondes puis réessaie.', true);
+          return;
+        }
+        buttonEl.disabled = true;
+        setStatus('Ouverture de la fenêtre Meta… Connecte-toi avec le compte admin du business, puis suis les étapes jusqu’au QR.');
+        FB.ui(
+          {
+            method: 'whatsapp_embedded_signup',
+            featureType: 'whatsapp_business_coexistence',
+            data: {
+              extraSessionInfo: {
+                phoneNumberId: PHONE_NUMBER_ID,
+                businessAccountId: BUSINESS_ACCOUNT_ID
+              }
+            }
+          },
+          function (response) {
+            buttonEl.disabled = false;
+            var info =
+              (response && response.sessionInfo) ||
+              (response && response.waba_id ? { waba_id: response.waba_id, phone_number_id: response.phone_number_id } : null);
+            if (info && info.waba_id && info.phone_number_id) {
+              setStatus('✅ Connexion terminée ! Écris « QR fait » à BizSense AI pour que je vérifie et que j’active les boutons natifs.');
+            } else if (response && response.error_message) {
+              setStatus('Meta a renvoyé une erreur : ' + response.error_message + '\nRecopie ce message à BizSense AI si tu veux de l’aide.', true);
+            } else {
+              setStatus('Fenêtre fermée avant la fin. Tu peux relancer le bouton ci-dessus.', true);
+            }
+          }
+        );
+      });
+    </script>
+  </body>
+</html>
