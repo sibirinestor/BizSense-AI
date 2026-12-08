@@ -26,6 +26,7 @@ from app.services.financial_calendar import (
     week_bounds as calendar_week_bounds,
 )
 from app.services.reconciliation_service import ReconciliationServiceError, list_closes
+from app.services.receivable_rules import is_open_receivable, receivable_remaining
 
 CompletenessStatus = Literal["COMPLET", "PARTIEL", "INSUFFISANT"]
 
@@ -473,9 +474,12 @@ def build_weekly_summary(
         .scalars()
         .all()
     )
+    # D3 : l’ouverture est décidée par le helper central (statut canonique ou
+    # alias legacy + reste > 0) ; le prédicat temporel reste inchangé (D5).
+    open_receivables = [r for r in receivables if is_open_receivable(r)]
     overdue = [
         r
-        for r in receivables
+        for r in open_receivables
         if r.due_date is not None
         and (r.due_date if r.due_date.tzinfo else r.due_date.replace(tzinfo=timezone.utc)) < now
     ]
@@ -553,9 +557,9 @@ def build_weekly_summary(
         account_gaps=account_gaps,
         closes=closes_read,
         receivables=WeeklyReceivables(
-            open_count=len(receivables),
+            open_count=len(open_receivables),
             overdue_count=len(overdue),
-            total_outstanding=sum(int(r.outstanding_amount) for r in receivables),
+            total_outstanding=sum(receivable_remaining(r) for r in open_receivables),
         ),
         quality=WeeklyQuality(
             status=completeness,

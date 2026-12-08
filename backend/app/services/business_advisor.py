@@ -30,6 +30,7 @@ from app.services.financial_calendar import (
     week_bounds,
 )
 from app.services.financial_account_service import get_account_balances
+from app.services.receivable_rules import OPEN_RECEIVABLE_STATUSES
 from app.services.sale_conversation_service import format_quantity
 from app.services.weekly_summary_service import build_weekly_summary, format_fcfa
 
@@ -285,7 +286,7 @@ def _receivables(db: Session, *, business_id: str, limit: int = 5) -> tuple[int,
             select(CustomerReceivable)
             .where(
                 CustomerReceivable.business_id == business_id,
-                CustomerReceivable.status.in_(["open", "partial", "partially_paid"]),
+                CustomerReceivable.status.in_(OPEN_RECEIVABLE_STATUSES),
                 CustomerReceivable.outstanding_amount > 0,
             )
             .order_by(CustomerReceivable.outstanding_amount.desc())
@@ -296,7 +297,7 @@ def _receivables(db: Session, *, business_id: str, limit: int = 5) -> tuple[int,
         db.execute(
             select(func.sum(CustomerReceivable.outstanding_amount)).where(
                 CustomerReceivable.business_id == business_id,
-                CustomerReceivable.status.in_(["open", "partial", "partially_paid"]),
+                CustomerReceivable.status.in_(OPEN_RECEIVABLE_STATUSES),
                 CustomerReceivable.outstanding_amount > 0,
             )
         ).scalar()

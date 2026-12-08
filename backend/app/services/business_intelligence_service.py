@@ -40,6 +40,7 @@ from app.services.financial_calendar import (
     start_of_day,
 )
 from app.services.notification_service import create_notification
+from app.services.receivable_rules import is_open_receivable, receivable_remaining
 from app.services.stock_service import is_low_stock
 from app.services.weekly_summary_service import build_weekly_summary, summary_as_text
 
@@ -145,10 +146,14 @@ def _receivables_summary(db: Session, business_id: str, now: datetime) -> tuple[
             select(CustomerReceivable).where(CustomerReceivable.business_id == business_id)
         ).scalars().all()
     )
-    outstanding = sum(int(r.outstanding_amount or 0) for r in receivables if r.status in ("open", "partial"))
-    overdue = [r for r in receivables if r.outstanding_amount and r.due_date is not None and r.due_date <= now and r.status in ("open", "partial")]
+    # D3 : seul le helper central décide de l’ouverture (statut canonique ou
+    # alias legacy en lecture + outstanding_amount > 0). Les prédicats
+    # temporels ci-dessous restent ceux de D5, inchangés.
+    open_rows = [r for r in receivables if is_open_receivable(r)]
+    outstanding = sum(receivable_remaining(r) for r in open_rows)
+    overdue = [r for r in open_rows if r.outstanding_amount and r.due_date is not None and r.due_date <= now]
     today = now.date()
-    due_today = [r for r in receivables if r.outstanding_amount and r.due_date is not None and r.due_date.date() == today and r.status in ("open", "partial")]
+    due_today = [r for r in open_rows if r.outstanding_amount and r.due_date is not None and r.due_date.date() == today]
     return (
         len(overdue),
         sum(int(r.outstanding_amount or 0) for r in overdue),
