@@ -172,13 +172,30 @@ export default function Settings() {
                     <span className="field-label">Adresse e-mail</span>
                     <p className="cell-strong">{auth.user?.email || 'Non renseigné'}</p>
                   </div>
-                  <div className="field">
-                    <span className="field-label">Téléphone</span>
-                    <p className="cell-strong">{auth.user?.phone_number || 'Non renseigné'}</p>
-                  </div>
                   <div className="field field--full">
-                    <span className="field-label">Votre commerce</span>
-                    <p className="cell-strong">{business.name}</p>
+                    <label htmlFor="biz-name">Nom du commerce</label>
+                    <input id="biz-name" className="input" value={business.name} disabled />
+                  </div>
+                  <div className="field">
+                    <label htmlFor="biz-type">Type de commerce</label>
+                    <input id="biz-type" className="input" value={business.type} disabled />
+                  </div>
+                  <div className="field">
+                    <label htmlFor="biz-city">Ville</label>
+                    <input id="biz-city" className="input" value={business.city} disabled />
+                  </div>
+                  <div className="field">
+                    <label htmlFor="biz-phone">Numéro de téléphone</label>
+                    <input
+                      id="biz-phone"
+                      className="input"
+                      value={auth.user?.phone_number || business.phone}
+                      disabled
+                    />
+                  </div>
+                  <div className="field">
+                    <label htmlFor="biz-hood">Quartier</label>
+                    <input id="biz-hood" className="input" value={business.neighborhood} disabled />
                   </div>
                   <p className="tiny" style={{ gridColumn: '1 / -1' }}>
                     Ces informations sont en lecture seule pour le moment. Pour les modifier,

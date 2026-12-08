@@ -61,7 +61,7 @@ export function AppShell({ children, drawerOpen, setDrawerOpen }) {
   const [profileOpen, setProfileOpen] = useState(false)
   const [helpOpen, setHelpOpen] = useState(false)
 
-  const navItems = isLive ? NAV : NAV.filter((item) => item.to !== '/catalogue')
+  const navItems = NAV
 
   const go = (to) => {
     navigate(to)

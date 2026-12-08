@@ -83,6 +83,7 @@ export default function Transactions() {
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase()
     return transactions
+      .filter((t) => t.date >= week.start && t.date <= week.end)
       .filter((t) =>
         tab === 'all'
           ? true
@@ -99,7 +100,7 @@ export default function Transactions() {
       .filter((t) => (from ? t.date >= from : true))
       .filter((t) => (to ? t.date <= to : true))
       .filter((t) => (minAmount ? t.amount >= Number(minAmount) : true))
-  }, [transactions, tab, query, method, from, to, minAmount])
+  }, [transactions, tab, query, method, from, to, minAmount, week.start, week.end])
 
   const pages = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE))
   const safePage = Math.min(page, pages)
@@ -147,6 +148,19 @@ export default function Transactions() {
     link.remove()
     URL.revokeObjectURL(url)
     notify('Téléchargement prêt', `${filtered.length} opérations exportées.`)
+  }
+
+  if (!isLive && !isCurrentWeek) {
+    return (
+      <>
+        <PageHeader
+          eyebrow="Opérations"
+          title="Chaque opération, au même endroit."
+          subtitle="Ventes, dépenses et remboursements : rien ne passe inaperçu."
+        />
+        <ArchivedState text="Le détail des opérations de cette semaine n’est plus disponible en aperçu." />
+      </>
+    )
   }
 
   return (

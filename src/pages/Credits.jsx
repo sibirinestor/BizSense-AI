@@ -63,145 +63,47 @@ export default function Credits() {
   }
 
   function remind(credit) {
+    if (isLive) {
+      const digits = String(credit.phone || '').replace(/[^\d]/g, '')
+      if (digits.length >= 8) {
+        const text = `Bonjour ${credit.name}, petit rappel pour votre crédit de ${formatFCFA(credit.balance)} (échéance ${formatDateShort(credit.dueDate)}). Merci de passer à la boutique.`
+        window.open(`https://wa.me/${digits}?text=${encodeURIComponent(text)}`, '_blank', 'noreferrer')
+        notify('Rappel WhatsApp', 'Votre application WhatsApp va s’ouvrir avec le message prêt à partir.')
+      } else {
+        notify('Numéro indisponible', 'Ouvrez l’assistant WhatsApp pour préparer le rappel.')
+        navigate('/whatsapp')
+      }
+      return
+    }
     dispatch({ type: 'remind', payload: credit.id })
     notify('Rappel préparé', `Un message WhatsApp sera proposé pour ${credit.name}.`)
   }
 
-  if (isLive) {
-    return (
-      <>
-        <PageHeader
-          eyebrow="Crédits clients"
-          title="De bonnes relations. Des comptes clairs."
-          subtitle="Les crédits de votre commerce, suivis automatiquement."
-        />
-
-        {dataError && (
-          <div className="mode-banner mode-banner--error" role="alert">
-            <span className="badge badge--danger">Erreur</span>
-            <p>{dataError}</p>
-            <button type="button" className="btn btn--soft" onClick={refresh}>
-              Réessayer
-            </button>
-          </div>
-        )}
-
-        {store.financeError && (
-          <div className="mode-banner mode-banner--error" role="alert">
-            <span className="badge badge--danger">Crédits indisponibles</span>
-            <p>{store.financeError}</p>
-            <button type="button" className="btn btn--soft" onClick={refresh}>
-              Réessayer
-            </button>
-          </div>
-        )}
-
-        <div className="grid grid--3 mt-gap">
-          <Stat
-            label="À recevoir"
-            value={formatFCFA(stats.total)}
-            foot={`${stats.count} client${stats.count > 1 ? 's' : ''}`}
-          />
-          <Stat
-            label="En retard"
-            value={formatFCFA(stats.overdueTotal)}
-            foot={`${stats.overdueCount} client${stats.overdueCount > 1 ? 's' : ''} à relancer`}
-          />
-          <Stat
-            label="Remboursé cette semaine"
-            value={formatFCFA(stats.repaidThisWeek)}
-            foot="Paiements reçus"
-          />
+  const liveBanners = isLive ? (
+    <>
+      {dataError && (
+        <div className="mode-banner mode-banner--error" role="alert">
+          <span className="badge badge--danger">Erreur</span>
+          <p>{dataError}</p>
+          <button type="button" className="btn btn--soft" onClick={refresh}>
+            Réessayer
+          </button>
         </div>
+      )}
 
-        <section className="card mt-gap" aria-labelledby="live-credits-title">
-          <div className="card-head">
-            <div>
-              <h2 className="card-title" id="live-credits-title">
-                Ce qui reste dû, client par client.
-              </h2>
-              <p className="card-sub">
-                Chaque paiement met à jour le crédit et votre solde.
-              </p>
-            </div>
-            <button
-              type="button"
-              className="btn btn--soft"
-              onClick={() => navigate('/whatsapp')}
-            >
-              Enregistrer une vente
-            </button>
-          </div>
+      {store.financeError && (
+        <div className="mode-banner mode-banner--error" role="alert">
+          <span className="badge badge--danger">Crédits indisponibles</span>
+          <p>{store.financeError}</p>
+          <button type="button" className="btn btn--soft" onClick={refresh}>
+            Réessayer
+          </button>
+        </div>
+      )}
+    </>
+  ) : null
 
-          {credits.length === 0 ? (
-            <EmptyState
-              icon="users"
-              title="Aucun crédit en cours"
-              text="Les ventes à crédit confirmées par l’assistant apparaîtront ici avec le montant restant."
-              action={
-                <button type="button" className="btn btn--primary" onClick={() => navigate('/whatsapp')}>
-                  Ouvrir l’assistant
-                </button>
-              }
-            />
-          ) : (
-            <div className="table-wrap" style={{ marginTop: 12 }}>
-              <table className="table">
-                <thead>
-                  <tr>
-                    <th>Client</th>
-                    <th>Échéance</th>
-                    <th>Statut</th>
-                    <th style={{ textAlign: 'right' }}>Reste à payer</th>
-                    <th style={{ width: 130 }} />
-                  </tr>
-                </thead>
-                <tbody>
-                  {credits.map((c) => (
-                    <tr key={c.id}>
-                      <td>
-                        <div className="cell-strong">{c.name}</div>
-                        <div className="cell-sub">
-                          {c.paidAmount > 0
-                            ? `${formatFCFA(c.paidAmount)} déjà réglés`
-                            : 'Aucun remboursement'}
-                        </div>
-                      </td>
-                      <td className="muted">{formatDateShort(c.dueDate)}</td>
-                      <td>
-                        <span className={`badge ${c.status === 'overdue' ? 'badge--warn' : 'badge--ok'}`}>
-                          {c.status === 'overdue' ? 'En retard' : 'À venir'}
-                        </span>
-                      </td>
-                      <td className="cell-strong num">{formatFCFA(c.balance)}</td>
-                      <td style={{ textAlign: 'right' }}>
-                        <button
-                          type="button"
-                          className="btn btn--primary"
-                          onClick={() => openRepayment(c.id)}
-                        >
-                          Recevoir
-                        </button>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          )}
-        </section>
-
-        {store.pendingSales.length > 0 && (
-          <p className="tiny" style={{ marginTop: 14 }}>
-            {store.pendingSales.length} vente(s) attendent encore votre confirmation avant d’être
-            comptabilisées.
-          </p>
-        )}
-      </>
-    )
-  }
-
-  if (!isCurrentWeek) {
+  if (!isLive && !isCurrentWeek) {
     return (
       <>
         <PageHeader
@@ -222,11 +124,13 @@ export default function Credits() {
         subtitle="Sachez qui vous doit quoi, et relancez avec bienveillance."
       />
 
+      {liveBanners}
+
       <div className="grid grid--3 credits-stats">
         <div className="stat" style={{ minHeight: 0 }}>
           <span className="stat__label">À recevoir</span>
           <span className="stat__value num">{formatFCFA(stats.total)}</span>
-          <span className="stat__foot">Réparties sur {stats.count} clients</span>
+          <span className="stat__foot">Réparties sur {stats.count} client{stats.count > 1 ? 's' : ''}</span>
         </div>
         <div className="stat stat--cream" style={{ minHeight: 0 }}>
           <span className="stat__label">En retard</span>
@@ -287,22 +191,40 @@ export default function Credits() {
           </div>
 
           {filtered.length === 0 ? (
-            <EmptyState
-              title="Aucun client trouvé"
-              text="Essayez un autre nom ou un autre numéro de téléphone."
-              action={
-                <button
-                  type="button"
-                  className="btn btn--soft"
-                  onClick={() => {
-                    setQuery('')
-                    setTab('all')
-                  }}
-                >
-                  Réinitialiser
-                </button>
-              }
-            />
+            credits.length === 0 ? (
+              <EmptyState
+                icon="users"
+                title="Aucun crédit en cours"
+                text="Les ventes à crédit confirmées par l’assistant apparaîtront ici avec le montant restant."
+                action={
+                  <button
+                    type="button"
+                    className="btn btn--primary"
+                    onClick={() => openAddTransaction({ type: 'credit' })}
+                  >
+                    <Icon name="plus" size={13} strokeWidth={2.4} />
+                    Nouveau crédit
+                  </button>
+                }
+              />
+            ) : (
+              <EmptyState
+                title="Aucun client trouvé"
+                text="Essayez un autre nom ou un autre numéro de téléphone."
+                action={
+                  <button
+                    type="button"
+                    className="btn btn--soft"
+                    onClick={() => {
+                      setQuery('')
+                      setTab('all')
+                    }}
+                  >
+                    Réinitialiser
+                  </button>
+                }
+              />
+            )
           ) : isMobile ? (
             <div className="credit-mobile">
               {slice.map((c) => (
@@ -385,9 +307,11 @@ export default function Credits() {
               Détail client
             </span>
             <h2 className="detail__name">{selected.name}</h2>
-            <p className="detail__contact">
-              {selected.phone} · {selected.neighborhood}
-            </p>
+            {[selected.phone, selected.neighborhood].filter((value) => value && value !== '·').length > 0 && (
+              <p className="detail__contact">
+                {[selected.phone, selected.neighborhood].filter((value) => value && value !== '·').join(' · ')}
+              </p>
+            )}
             <hr className="divider" style={{ marginTop: 18 }} />
 
             <p className="detail__balance-label">Reste à payer</p>
@@ -424,25 +348,27 @@ export default function Credits() {
               </button>
             </div>
 
-            <div className="activity">
-              <p className="section-title" style={{ fontSize: 15 }}>
-                Activité récente
-              </p>
-              {selected.activity.slice(0, 4).map((a, i) => (
-                <div className="activity__row" key={`${a.date}-${i}`}>
-                  <div>
-                    <p className="activity__date">{formatDateShort(a.date)}</p>
-                    <p>{a.label}</p>
+            {selected.activity?.length ? (
+              <div className="activity">
+                <p className="section-title" style={{ fontSize: 15 }}>
+                  Activité récente
+                </p>
+                {selected.activity.slice(0, 4).map((a, i) => (
+                  <div className="activity__row" key={`${a.date}-${i}`}>
+                    <div>
+                      <p className="activity__date">{formatDateShort(a.date)}</p>
+                      <p>{a.label}</p>
+                    </div>
+                    <span
+                      className="activity__amount num"
+                      style={{ color: a.amount < 0 ? 'var(--ok-ink)' : 'var(--ink)' }}
+                    >
+                      {formatSigned(a.amount)}
+                    </span>
                   </div>
-                  <span
-                    className="activity__amount num"
-                    style={{ color: a.amount < 0 ? 'var(--ok-ink)' : 'var(--ink)' }}
-                  >
-                    {formatSigned(a.amount)}
-                  </span>
-                </div>
-              ))}
-            </div>
+                ))}
+              </div>
+            ) : null}
 
             <p className="tiny" style={{ marginTop: 18 }}>
               Les rappels ne sont envoyés qu’avec votre accord.
