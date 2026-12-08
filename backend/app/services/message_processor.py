@@ -2732,6 +2732,21 @@ async def _handle_turn(
         msg = await _reply(db, provider, conversation, wa_id, declaration_answer)
         return [msg], ConversationState.IDLE
 
+    # Mémoire métier : capture déterministe des énoncés explicites bornés
+    # (fournisseur habituel, prix habituels déclarés) en faits provisoires.
+    # Jamais une écriture financière, jamais bloquant pour le tour.
+    try:
+        from app.services.business_memory_service import capture_stated_facts
+
+        capture_stated_facts(
+            db,
+            business_id=conversation.business_id,
+            text=text,
+            source_message_id=inbound.id,
+        )
+    except Exception as exc:  # noqa: BLE001 - la mémoire ne casse jamais le tour
+        logger.warning("business_memory_capture_failed (%s)", type(exc).__name__)
+
     # Vente conversationnelle : on tente d'abord d'interpréter une vente,
     # même si le message contient aussi une question (ex. « ... sur MoMo ? »).
     sale_outcome = await _handle_new_sale_attempt(

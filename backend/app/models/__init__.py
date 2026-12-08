@@ -1,4 +1,5 @@
 from app.models.accounting import AccountBalanceDeclaration, DailyAccountClose
+from app.models.business_memory import BusinessMemoryFact
 from app.models.admin import PlatformSetting, RolePermissionOverride
 from app.models.ai_analysis import AIFinancialAnalysis
 from app.models.ai_usage import AIQuota, AIPrice, AIUsageRecord, AIBudget, AIBudgetReservation
@@ -45,6 +46,7 @@ __all__ = [
     "AccountBalanceDeclaration",
     "AuditLog",
     "Business",
+    "BusinessMemoryFact",
     "BusinessNotification",
     "BusinessNotificationPreference",
     "BusinessReport",

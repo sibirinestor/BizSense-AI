@@ -107,12 +107,27 @@ async def run_conversation_planner(
         exclude_message_id=source_message_id,
         limit=settings.conversation_history_max_messages,
     )
+    memory_block: str | None = None
+    try:
+        from app.services.business_memory_service import (
+            format_memory_block,
+            retrieve_memory_context,
+        )
+
+        _facts = retrieve_memory_context(db, business_id=business_id, text=text)
+        _history_chars = sum(len(str(item.get("text") or "")) for item in context)
+        _budget = settings.conversation_planner_max_input_chars - _history_chars - len(text) - 300
+        if _facts and _budget > 0:
+            memory_block = format_memory_block(_facts, max_chars=min(800, _budget)) or None
+    except Exception as exc:  # noqa: BLE001 - la mémoire ne casse jamais le tour
+        logger.warning("business_memory_retrieve_failed (%s)", type(exc).__name__)
     try:
         plan = await planner.plan(
             db=db,
             text=text,
             context=context,
             locale=locale,
+            memory_block=memory_block,
             merchant_id=business_id,
             user_id=user.id if user else None,
             channel=conversation.channel,

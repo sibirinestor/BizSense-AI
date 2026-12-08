@@ -46,6 +46,7 @@ from app.schemas.sale_extraction import (
     SaleExtractionDraft,
     SaleQuestion,
 )
+from app.services.business_memory_service import usual_sale_price
 from app.services.confirmation_service import expire_if_needed, get_or_create_customer
 from app.services.sale_service import (
     compute_line_total,
@@ -605,11 +606,26 @@ def _refresh_questions(
             )
             continue
         if line.unit_price is None:
+            price_text = f"Quel est le prix unitaire de {line.description} en FCFA ?"
+            if line.product_id:
+                # Suggestion uniquement : le prix habituel dérivé des ventes
+                # confirmées n'est jamais appliqué sans l'énoncé du commerçant.
+                try:
+                    hint = usual_sale_price(db, business_id=business_id, product_id=line.product_id)
+                except Exception:  # noqa: BLE001 - une suggestion ne casse jamais le flux
+                    hint = None
+                if hint:
+                    price_text += (
+                        f" Ton prix de vente habituel pour ce produit est "
+                        f"{format_amount(hint['price_fcfa'])} d'après tes ventes "
+                        "confirmées — dis-moi si c'est toujours le cas, ou donne "
+                        "le prix actuel."
+                    )
             questions.append(
                 SaleQuestion(
                     kind="price",
                     line_index=index,
-                    text=f"Quel est le prix unitaire de {line.description} en FCFA ?",
+                    text=price_text,
                 )
             )
             continue
