@@ -33,51 +33,121 @@ _PAGE = """<!doctype html>
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Politique de confidentialité · {platform}</title>
 <style>
-body{{font:16px/1.6 system-ui,sans-serif;max-width:720px;margin:0 auto;padding:32px 16px;color:#16241f;background:#fff}}
-h1{{font-size:28px;line-height:1.2}}h2{{font-size:19px;margin-top:32px}}
+body{{font:16px/1.65 system-ui,sans-serif;max-width:760px;margin:0 auto;padding:36px 18px 64px;color:#16241f;background:#fff}}
+h1{{font-size:30px;line-height:1.15;margin:0 0 8px}}
+h2{{font-size:20px;line-height:1.3;margin:36px 0 0;color:#0b3a30}}
+p,li{{color:#334843}}
+ul{{padding-left:22px}}
+li+li{{margin-top:5px}}
+a{{color:#0e4b3e}}
+.sommaire{{border:1px solid #d8e2de;border-radius:12px;padding:16px 20px;background:#f6f1e6}}
+.sommaire p{{margin:0;font-weight:700;color:#0b3a30}}
+.updated{{color:#6e7c76;font-size:13px;margin:0 0 24px}}
 </style>
 </head>
 <body>
 <h1>Politique de confidentialité de {platform}</h1>
-<p>Dernière mise à jour : 25 novembre 2026</p>
+<p class="updated">Dernière mise à jour : 8 décembre 2026</p>
 
-<p>{platform} aide les commerçants à suivre leurs ventes, dépenses et crédits clients, depuis
-un site web et WhatsApp.</p>
+<p>{platform} aide les commerçants à suivre leurs ventes, leurs dépenses et leurs crédits
+clients, depuis un site web, WhatsApp, l'assistant vocal et l'assistant texte. Cette politique
+explique quelles données nous traitons, pourquoi, avec qui nous les partageons et quels sont
+vos droits. Elle s'applique à l'espace marchand en ligne et à l'assistant WhatsApp.</p>
 
-<h2>Données traitées</h2>
+<div class="sommaire">
+<p>Sommaire</p>
 <ul>
-<li>Compte : nom, adresse e-mail, numéro de téléphone, nom du commerce.</li>
-<li>WhatsApp : numéro, nom de profil, messages écrits envoyés au service, et transcription des
-messages vocaux. L'enregistrement audio est utilisé pour la transcription puis n'est pas conservé.</li>
-<li>Activité du commerce : opérations, produits, soldes déclarés, clients et crédits que vous saisissez.</li>
-<li>Données techniques : adresse IP et journal des actions sensibles.</li>
+<li><a href="#responsable">Responsable et contact</a></li>
+<li><a href="#donnees">Données traitées</a></li>
+<li><a href="#finalites">Finalités</a></li>
+<li><a href="#prestataires">Destinataires et prestataires</a></li>
+<li><a href="#conservation">Conservation et suppression</a></li>
+<li><a href="#securite">Sécurité</a></li>
+<li><a href="#droits">Vos droits</a></li>
+<li><a href="#clients">Les clients des commerçants</a></li>
+<li><a href="#cookies">Cookies et stockage local</a></li>
+</ul>
+</div>
+
+<h2 id="responsable">1. Responsable du traitement et contact</h2>
+<p>{platform} est responsable du traitement des données décrites dans cette politique.
+Pour toute question, demande d'accès, de correction ou de suppression, utilisez le contact
+indiqué à la fin de cette page. L'assistance humaine est distincte de l'assistant WhatsApp
+automatisé : les deux coordonnées sont distinguées lorsque les deux existent.</p>
+
+<h2 id="donnees">2. Données que nous traitons</h2>
+<ul>
+<li><strong>Compte et commerce :</strong> nom affiché, adresse e-mail lorsqu'elle est fournie,
+numéro de téléphone, nom du commerce, secteur d'activité, ville et quartier si vous les
+renseignez.</li>
+<li><strong>Activité du commerce :</strong> opérations que vous saisissez ou confirmez (ventes,
+dépenses, remboursements, transferts), produits et catégories du catalogue, prix et stocks,
+soldes déclarés, clients et crédits enregistrés.</li>
+<li><strong>WhatsApp :</strong> numéro, nom de profil, messages écrits que vous envoyez au
+service et transcription des messages vocaux. L'enregistrement audio est utilisé pour la
+transcription puis n'est pas conservé.</li>
+<li><strong>Assistant vocal et texte sur le web :</strong> contenu de vos demandes et des
+réponses préparées, conservés comme historique de votre espace marchand.</li>
+<li><strong>Données techniques :</strong> adresse IP, journaux des actions sensibles et
+informations nécessaires à la session et à la sécurité du compte.</li>
 </ul>
 
-<h2>Utilisation</h2>
-<p>Ces données servent à fournir le service : comprendre vos messages, préparer les opérations que
-vous confirmez, calculer vos soldes, produire vos analyses et sécuriser votre compte. Elles ne sont
-ni vendues, ni utilisées à des fins publicitaires.</p>
+<h2 id="finalites">3. Pourquoi nous les traitons</h2>
+<p>Ces données servent à fournir le service : créer et sécuriser votre compte, comprendre vos
+messages, préparer les opérations que vous confirmez, calculer vos soldes, suivre vos produits
+et vos crédits, produire vos analyses et vos rapports, et vous assister en cas de difficulté.
+Elles ne sont ni vendues, ni utilisées à des fins publicitaires.</p>
 
-<h2>Prestataires</h2>
+<h2 id="prestataires">4. Destinataires et prestataires</h2>
+<p>Nous ne partageons vos données qu'avec les prestataires nécessaires au fonctionnement du
+service :</p>
 <ul>
 <li>Meta (WhatsApp) : transport des messages.</li>
 <li>RodiumAI et ses fournisseurs de modèles (Google, Anthropic) : compréhension de certains
 messages, transcription des vocaux et analyse. Les analyses de clôture leur transmettent des
 montants agrégés, sans nom de client.</li>
-<li>Render : hébergement.</li>
+<li>Render : hébergement du service.</li>
+<li>Cloudflare : diffusion du site web.</li>
 </ul>
-<p>Ces prestataires peuvent traiter les données hors de votre pays.</p>
+<p>Ces prestataires peuvent traiter les données hors de votre pays. Ils ne sont autorisés à
+les utiliser que pour fournir leurs services à {platform}.</p>
 
-<h2>Conservation et suppression</h2>
-<p>Les données sont conservées tant que votre compte existe. Vous pouvez délier votre numéro
-WhatsApp à tout moment depuis la page « Assistant WhatsApp ». Vous pouvez demander l'accès à vos
-données, leur correction ou la suppression de votre compte et de vos données en nous écrivant.</p>
+<h2 id="conservation">5. Conservation et suppression</h2>
+<p>Les données de votre commerce sont conservées tant que votre compte existe. Vous pouvez
+délier votre numéro WhatsApp à tout moment depuis la page « Assistant WhatsApp » de l'espace
+marchand. Vous pouvez demander l'accès à vos données, leur correction ou la suppression de
+votre compte et de vos données en nous écrivant au contact indiqué ci-dessous. Après
+suppression, nous ne conservons que les informations que la loi nous oblige à garder.</p>
 
-<h2>Les clients des commerçants</h2>
-<p>Un commerçant peut enregistrer le nom d'un client et le montant qu'il doit. Le commerçant est
-responsable de l'exactitude de ces informations.</p>
+<h2 id="securite">6. Sécurité</h2>
+<p>Chaque commerce ne voit que ses propres données. Les mots de passe sont protégés, les
+sessions sont contrôlées et aucune écriture financière n'est enregistrée sans votre confirmation.
+Les accès internes sont limités aux personnes qui en ont besoin pour faire fonctionner le
+service et vous assister.</p>
 
-<h2>Contact</h2>
+<h2 id="droits">7. Vos droits</h2>
+<p>Vous pouvez demander l'accès à vos données, leur correction, leur effacement ainsi que,
+selon la situation, la limitation ou l'opposition à leur traitement. Écrivez-nous au contact
+ci-dessous : nous répondrons dans un délai raisonnable et nous vérifierons votre identité avant
+toute communication de données.</p>
+
+<h2 id="clients">8. Les clients des commerçants</h2>
+<p>Un commerçant peut enregistrer le nom d'un client et le montant qu'il doit. Le commerçant
+est responsable de l'exactitude de ces informations et de disposer du droit de les traiter.
+{platform} les utilise uniquement pour afficher les crédits dans l'espace du commerce
+concerné.</p>
+
+<h2 id="cookies">9. Cookies et stockage local</h2>
+<p>Le service utilise le stockage local de votre navigateur pour conserver votre session et
+vos préférences d'affichage sur votre appareil. Nous n'utilisons pas de traceurs publicitaires
+et nous ne vendons pas de données.</p>
+
+<h2>10. Modifications de cette politique</h2>
+<p>Lorsque cette politique change, la nouvelle version est publiée sur cette page avec sa date
+de mise à jour. Si une modification change substantiellement vos droits, nous l'annonçons sur
+la page d'accueil avant son entrée en vigueur.</p>
+
+<h2>11. Nous contacter</h2>
 <p>{contact}</p>
 </body>
 </html>"""

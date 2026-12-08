@@ -51,6 +51,41 @@ function LandingImage({ src, alt, width, height, priority = false, className }) 
   )
 }
 
+const MERCHANT_PHOTOS = [
+  {
+    src: "/media/step-consulter.jpg",
+    width: "1000",
+    height: "1500",
+    alt: "Commerçant souriant dans sa boutique, devant des étagères de produits.",
+    title: "La boutique de quartier",
+    text: "Les produits en rayon, les prix et les stocks suivis au même endroit.",
+  },
+  {
+    src: "/media/hero-commercant.jpg",
+    width: "1200",
+    height: "1800",
+    alt: "Commerçant consultant son téléphone au milieu de sa boutique.",
+    title: "Entre deux clients",
+    text: "Une vente se dicte en quelques mots, puis se confirme avant l’enregistrement.",
+  },
+  {
+    src: "/media/step-confirmer.jpg",
+    width: "1000",
+    height: "1500",
+    alt: "Commerçante assise à son étal au marché, souriant à la caméra.",
+    title: "L’étal du marché",
+    text: "Les ventes de la journée se retrouvent le soir, sans recopier un carnet.",
+  },
+  {
+    src: "/media/commercante-hero.jpg",
+    width: "1800",
+    height: "1200",
+    alt: "Commerçante derrière son étal, balance à côté d’elle.",
+    title: "Le comptage du soir",
+    text: "La clôture compare ce que vous avez compté à ce que le registre attend.",
+  },
+]
+
 function Kicker({ children, light = false }) {
   return (
     <p className={`lp-kicker${light ? " lp-kicker--light" : ""}`}>
@@ -880,6 +915,44 @@ export default function Landing() {
                 ))}
               </ul>
             </div>
+          </div>
+        </section>
+
+        <section className="lp-section lp-merchants" id="commercants" aria-labelledby="lp-merchants-title">
+          <div className="lp-wrap">
+            <Head
+              kicker="Sur le terrain"
+              id="lp-merchants-title"
+              title={<>Des commerçants,<br />{" "}au cœur de leur boutique.</>}
+              lead="De la boutique de quartier à l’étal du marché, BizSense AI suit les ventes, les dépenses et les crédits là où ils se font."
+            />
+
+            <div className="lp-merchants__grid">
+              {MERCHANT_PHOTOS.map((photo, index) => (
+                <figure
+                  key={photo.title}
+                  className="lp-merchant-card"
+                  data-reveal
+                  style={{ "--d": `${index * 90}ms` }}
+                >
+                  <LandingImage
+                    src={photo.src}
+                    alt={photo.alt}
+                    width={photo.width}
+                    height={photo.height}
+                    className="lp-merchant-card__img"
+                  />
+                  <figcaption>
+                    <h3>{photo.title}</h3>
+                    <p>{photo.text}</p>
+                  </figcaption>
+                </figure>
+              ))}
+            </div>
+
+            <p className="lp-merchants__note" data-reveal>
+              Photographies d’illustration de commerces du Togo.
+            </p>
           </div>
         </section>
 

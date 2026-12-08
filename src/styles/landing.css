@@ -1721,6 +1721,58 @@
 .lp-guarantees li p { margin-top: 3px; font-size: 12px; line-height: 1.55; color: var(--lp-ink-700); }
 
 /* --------------------------------------------------------------------------
+   Commerçants sur le terrain
+   -------------------------------------------------------------------------- */
+
+.lp-merchants { background: var(--lp-ivory); }
+.lp-merchants__grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 18px;
+  margin-top: clamp(34px, 4vw, 52px);
+}
+.lp-merchant-card {
+  margin: 0;
+  overflow: hidden;
+  border: 1px solid var(--lp-line);
+  border-radius: 20px;
+  background: var(--lp-ivory-50);
+  transition: transform 0.25s ease;
+}
+.lp-merchant-card:hover { transform: translateY(-3px); }
+.lp-merchant-card picture { display: block; }
+.lp-merchant-card .lp-merchant-card__img {
+  display: block;
+  width: 100%;
+  height: 238px;
+  object-fit: cover;
+}
+.lp-merchant-card:nth-child(1) .lp-merchant-card__img { object-position: center 32%; }
+.lp-merchant-card:nth-child(2) .lp-merchant-card__img { object-position: center 30%; }
+.lp-merchant-card:nth-child(3) .lp-merchant-card__img { object-position: center 38%; }
+.lp-merchant-card:nth-child(4) .lp-merchant-card__img { object-position: center 35%; }
+.lp-merchant-card figcaption { padding: 16px 18px 18px; }
+.lp-merchant-card h3 {
+  font-family: var(--lp-display);
+  font-size: 17px;
+  font-weight: 600;
+  line-height: 1.15;
+  letter-spacing: -0.025em;
+  color: var(--lp-ink);
+}
+.lp-merchant-card p { margin-top: 7px; font-size: 12.5px; line-height: 1.6; color: var(--lp-ink-700); }
+.lp-merchants__note { margin-top: 18px; font-size: 11.5px; color: var(--lp-ink-500); }
+
+@media (max-width: 1024px) {
+  .lp-merchants__grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+
+@media (max-width: 560px) {
+  .lp-merchants__grid { grid-template-columns: minmax(0, 1fr); }
+  .lp-merchant-card .lp-merchant-card__img { height: 210px; }
+}
+
+/* --------------------------------------------------------------------------
    Démonstration
    -------------------------------------------------------------------------- */
 
