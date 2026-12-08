@@ -1,7 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { Icon, Logo } from '../components/Icon.jsx'
 import VerificationPanel from '../components/VerificationPanel.jsx'
-import ShopPhoto from '../components/ShopPhoto.jsx'
 import { Segmented } from '../components/ui.jsx'
 import { useStore } from '../lib/store.jsx'
 import { accessApi, authApi } from '../lib/api.js'
@@ -182,6 +181,69 @@ function AuthFeedback({ notice, error }) {
   )
 }
 
+const LIVE_SALES = [
+  { label: 'Vente de riz', amount: 12500 },
+  { label: 'Vente de boissons', amount: 4800 },
+  { label: 'Vente épicerie', amount: 7300 },
+  { label: 'Vente produits frais', amount: 2500 },
+]
+
+const LIVE_WEEK_BARS = [42, 63, 54, 78, 61, 92, 70]
+
+/* Aperçu vivant du registre : les ventes du jour s’additionnent au fil du temps. */
+function LiveRegisterPreview() {
+  const [count, setCount] = useState(3)
+  const [reducedMotion] = useState(
+    () =>
+      typeof window !== 'undefined' &&
+      typeof window.matchMedia === 'function' &&
+      window.matchMedia('(prefers-reduced-motion: reduce)').matches,
+  )
+
+  useEffect(() => {
+    if (reducedMotion) return undefined
+    const id = window.setInterval(() => setCount((value) => value + 1), 3600)
+    return () => window.clearInterval(id)
+  }, [reducedMotion])
+
+  const cycleTotal = LIVE_SALES.reduce((sum, sale) => sum + sale.amount, 0)
+  const fullCycles = Math.floor(count / LIVE_SALES.length)
+  const remainder = LIVE_SALES.slice(0, count % LIVE_SALES.length).reduce((sum, sale) => sum + sale.amount, 0)
+  const total = 38600 + fullCycles * cycleTotal + remainder
+  const lastSale = LIVE_SALES[(count - 1) % LIVE_SALES.length]
+
+  return (
+    <div className="auth-live" aria-hidden="true">
+      <div className="auth-live__head">
+        <span className="auth-live__dot" />
+        <span>Registre · aujourd’hui</span>
+        <span className="auth-live__tag">En direct</span>
+      </div>
+      <div className="auth-live__row">
+        <div>
+          <p className="auth-live__label">Ventes du jour</p>
+          <p className="auth-live__amount">
+            {total.toLocaleString('fr-FR')} <span>FCFA</span>
+          </p>
+          <p className="auth-live__last" key={count}>
+            <Icon name="plus" size={11} strokeWidth={2.6} />
+            {lastSale.label} · +{lastSale.amount.toLocaleString('fr-FR')} FCFA
+          </p>
+        </div>
+        <div className="auth-live__bars">
+          {LIVE_WEEK_BARS.map((height, index) => (
+            <span
+              key={index}
+              className={`auth-live__bar${height === 92 ? ' is-peak' : ''}`}
+              style={{ height: `${height}%`, animationDelay: `${index * 90}ms` }}
+            />
+          ))}
+        </div>
+      </div>
+    </div>
+  )
+}
+
 function AuthAside({ titleTop, titleBottom, lead }) {
   return (
     <section className="auth-intro" aria-label="Présentation de BizSense AI">
@@ -215,16 +277,7 @@ function AuthAside({ titleTop, titleBottom, lead }) {
         </p>
       </div>
 
-      <figure className="auth-photo">
-        <ShopPhoto
-          src="/media/commercante-hero.jpg"
-          width={1800}
-          height={1200}
-          alt="Commerçante derrière son étal au marché, balance à côté d’elle."
-          className="auth-photo__img"
-        />
-        <figcaption>La boutique de tous les jours, suivie au même endroit.</figcaption>
-      </figure>
+      <LiveRegisterPreview />
 
       <ul className="auth-assurances">
         {BENEFITS.map(([icon, text]) => (
