@@ -106,7 +106,7 @@ async def verify_whatsapp_webhook(
 ):
     """Vérification Meta : renvoie le challenge en texte brut si le jeton correspond."""
     settings = get_settings()
-    if not _is_cloud(settings.whatsapp_provider):
+    if not _is_cloud(settings.whatsapp_provider) and (settings.whatsapp_provider or "").strip().lower() != "hybrid":
         raise HTTPException(
             status_code=503,
             detail="WhatsApp Cloud API is not configured. Use /api/simulate/whatsapp locally.",
@@ -389,7 +389,8 @@ async def receive_whatsapp_webhook(
 ):
     """Acquitte immédiatement Meta ; l'IA et les réponses suivent en arrière-plan."""
     settings = get_settings()
-    if not _is_cloud(settings.whatsapp_provider):
+    provider_name = (settings.whatsapp_provider or "").strip().lower()
+    if not _is_cloud(provider_name) and provider_name != "hybrid":
         raise HTTPException(
             status_code=503,
             detail="WhatsApp Cloud API is not configured. Use /api/simulate/whatsapp locally.",
@@ -422,6 +423,12 @@ async def receive_whatsapp_webhook(
         raise HTTPException(status_code=400, detail="Invalid JSON payload") from exc
     if not isinstance(payload, dict):
         raise HTTPException(status_code=400, detail="Invalid webhook payload")
+
+    if provider_name == "hybrid":
+        # Coexistence : l'entrée arrive par Baileys (gateway). Acquitter
+        # l'événement Meta sans le traiter évite les réponses en double ;
+        # les interactifs sortants partent par l'API Cloud (provider hybride).
+        return {"status": "ignored_hybrid_inbound_via_baileys", "handled": 0}
 
     batch = normalize_webhook_payload(payload)
     if not batch.object_ok:
