@@ -64,7 +64,7 @@
   padding: 11px 12px;
   border-radius: 14px;
   background: var(--surface-soft);
-  border: 1px solid #ece9f6;
+  border: 1px solid var(--line);
   text-align: left;
   transition: border-color 0.16s ease, background-color 0.16s ease;
 }

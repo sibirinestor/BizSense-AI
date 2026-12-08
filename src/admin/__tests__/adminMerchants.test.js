@@ -106,7 +106,7 @@ test('les libellés de statut et la date sont cohérents', () => {
   assert.equal(merchantStatusTone('active'), 'ok')
   assert.equal(merchantStatusTone('suspended'), 'warn')
   assert.match(formatMerchantDate('2026-11-20'), /20\s+nov\./)
-  assert.equal(formatMerchantDate(null), '—')
+  assert.equal(formatMerchantDate(null), '·')
 })
 
 test('la query de liste ne retient que les paramètres autorisés', () => {
@@ -190,8 +190,8 @@ test('le rôle merchant_owner est présenté en clair sans masquer un rôle inco
   // Le backend ne doit jamais envoyer un autre rôle de commerce, mais un rôle
   // inconnu est affiché tel quel plutôt que remplacé par un libellé trompeur.
   assert.equal(merchantRoleLabel('merchant_member'), 'merchant_member')
-  assert.equal(merchantRoleLabel(''), '—')
-  assert.equal(merchantRoleLabel(undefined), '—')
+  assert.equal(merchantRoleLabel(''), '·')
+  assert.equal(merchantRoleLabel(undefined), '·')
 })
 
 test('les erreurs d’action de statut ne promettent jamais de succès', () => {

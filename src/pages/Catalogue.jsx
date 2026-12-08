@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react'
 import { Icon } from '../components/Icon.jsx'
+import ShopPhoto from '../components/ShopPhoto.jsx'
 import { EmptyState, Modal, PageHeader, SearchField, Stat } from '../components/ui.jsx'
 import { useStore } from '../lib/store.jsx'
 import { formatFCFA } from '../lib/format.js'
@@ -12,6 +13,7 @@ const EMPTY_FORM = {
   unit: 'pièce',
   purchase_price: '',
   sale_price: '',
+  image_url: '',
   track_stock: false,
   quantity: '',
 }
@@ -26,6 +28,40 @@ function quantityValue(raw) {
   if (!cleaned) return null
   const value = Number(cleaned)
   return Number.isFinite(value) && value >= 0 ? value : null
+}
+
+function productInitials(name) {
+  const words = String(name || '')
+    .trim()
+    .split(/\s+/)
+    .filter(Boolean)
+  if (!words.length) return '·'
+  return words
+    .slice(0, 2)
+    .map((word) => word[0])
+    .join('')
+    .toUpperCase()
+}
+
+function ProductThumb({ product }) {
+  const [failed, setFailed] = useState(false)
+  if (product.imageUrl && !failed) {
+    return (
+      <img
+        className="prod-thumb"
+        src={product.imageUrl}
+        alt=""
+        loading="lazy"
+        referrerPolicy="no-referrer"
+        onError={() => setFailed(true)}
+      />
+    )
+  }
+  return (
+    <span className="prod-thumb prod-thumb--fallback" aria-hidden="true">
+      {productInitials(product.name)}
+    </span>
+  )
 }
 
 export default function Catalogue() {
@@ -83,6 +119,7 @@ export default function Catalogue() {
       unit: product.unit,
       purchase_price: product.purchasePrice === null ? '' : String(product.purchasePrice),
       sale_price: product.salePrice === null ? '' : String(product.salePrice),
+      image_url: product.imageUrl || '',
       track_stock: Boolean(product.trackStock),
       quantity: product.quantity === null || product.quantity === undefined ? '' : String(product.quantity),
     })
@@ -107,6 +144,7 @@ export default function Catalogue() {
       unit: form.unit.trim(),
       purchase_price: priceValue(form.purchase_price),
       sale_price: priceValue(form.sale_price),
+      image_url: form.image_url.trim() ? form.image_url.trim() : null,
       track_stock: Boolean(form.track_stock),
     }
     if (editing === 'new') {
@@ -268,11 +306,16 @@ export default function Catalogue() {
                 <tbody>
                   {filtered.map((product) => (
                     <tr key={product.id}>
-                      <td className="cell-strong">{product.name}</td>
-                      <td className="muted">{categoryNameById[product.categoryId] || '—'}</td>
+                      <td>
+                        <span className="prod-cell">
+                          <ProductThumb product={product} />
+                          <span className="cell-strong">{product.name}</span>
+                        </span>
+                      </td>
+                      <td className="muted">{categoryNameById[product.categoryId] || '·'}</td>
                       <td className="muted">{product.unit}</td>
-                      <td className="cell-num">{product.purchasePrice === null ? '—' : formatFCFA(product.purchasePrice)}</td>
-                      <td className="cell-num">{product.salePrice === null ? '—' : formatFCFA(product.salePrice)}</td>
+                      <td className="cell-num">{product.purchasePrice === null ? '·' : formatFCFA(product.purchasePrice)}</td>
+                      <td className="cell-num">{product.salePrice === null ? '·' : formatFCFA(product.salePrice)}</td>
                       <td>
                         <span className={`badge ${product.isActive ? 'badge--ok' : 'badge--neutral'}`}>
                           {product.isActive ? 'Actif' : 'Inactif'}
@@ -301,6 +344,17 @@ export default function Catalogue() {
             Catégories.
           </h2>
           <p className="card-sub">Un rangement simple, partagé avec l’assistant.</p>
+
+          <figure className="cat-photo">
+            <ShopPhoto
+              src="/media/about-commercante.jpg"
+              width={1200}
+              height={1800}
+              alt="Commerçante souriante derrière son étal de fruits au marché."
+              className="cat-photo__img"
+            />
+            <figcaption>L’étal de tous les jours, rangé par catégorie.</figcaption>
+          </figure>
 
           <form onSubmit={addCategory} className="row" style={{ gap: 8, marginTop: 14 }}>
             <input
@@ -408,6 +462,21 @@ export default function Catalogue() {
                 <option key={c.id} value={c.id}>{c.name}</option>
               ))}
             </select>
+          </div>
+
+          <div className="field">
+            <label htmlFor="product-image">Photo du produit (facultatif)</label>
+            <input
+              id="product-image"
+              className="input"
+              type="url"
+              inputMode="url"
+              value={form.image_url}
+              onChange={(e) => setForm((f) => ({ ...f, image_url: e.target.value }))}
+              placeholder="Lien vers la photo du produit"
+              maxLength={1024}
+            />
+            <p className="tiny muted">Collez le lien d’une photo. Sans lien, le produit affiche ses initiales.</p>
           </div>
 
           <div className="field">

@@ -45,7 +45,7 @@ export const notifications = [
   {
     id: 'n2',
     title: 'Votre résumé hebdomadaire est prêt',
-    text: 'Semaine 46 · 09 – 15 novembre.',
+    text: 'Semaine 46 · du 9 au 15 novembre.',
     time: 'Ce matin à 08:00',
     to: '/rapports',
   },
@@ -246,7 +246,7 @@ export const seedCredits = [
 
 /* Agrégats mensuels (octobre – novembre), utilisés par le rapport mensuel. */
 export const monthlySnapshot = {
-  label: 'Octobre – novembre 2026',
+  label: 'Octobre · novembre 2026',
   sales: 1940000,
   expenses: 690000,
   transactions: 268,

@@ -84,7 +84,7 @@ export default function AdminTransactions() {
     {
       key: 'business',
       label: 'Commerce',
-      render: (row) => row.business_name || '—',
+      render: (row) => row.business_name || '·',
     },
     {
       key: 'channel',
@@ -103,7 +103,7 @@ export default function AdminTransactions() {
     {
       key: 'description',
       label: 'Description',
-      render: (row) => row.description || '—',
+      render: (row) => row.description || '·',
     },
     {
       key: 'detail',

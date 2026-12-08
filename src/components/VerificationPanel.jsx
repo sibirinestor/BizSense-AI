@@ -219,7 +219,7 @@ export default function VerificationPanel({
             disabled={loading}
             style={{ fontSize: '24px', letterSpacing: '6px', textAlign: 'center', width: '100%', boxSizing: 'border-box' }}
           />
-          <p id="otp-help" style={{ fontSize: '12px', color: '#6b7280', margin: 0 }}>
+          <p id="otp-help" style={{ fontSize: '12px', color: 'var(--muted)', margin: 0 }}>
             Saisissez les 6 chiffres reçus. Le code expire rapidement.
           </p>
           <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px' }}>
@@ -248,10 +248,10 @@ export default function VerificationPanel({
         </form>
       )}
 
-      <div id="otp-error" role="alert" aria-live="assertive" style={{ color: '#b91c1c', fontSize: '14px', marginTop: '8px', minHeight: '1em' }}>
+      <div id="otp-error" role="alert" aria-live="assertive" style={{ color: 'var(--danger-ink)', fontSize: '14px', marginTop: '8px', minHeight: '1em' }}>
         {error}
       </div>
-      <div role="status" aria-live="polite" style={{ marginTop: '4px', fontSize: '12px', color: '#6b7280' }}>
+      <div role="status" aria-live="polite" style={{ marginTop: '4px', fontSize: '12px', color: 'var(--muted)' }}>
         {loading ? 'Traitement en cours…' : ''}
       </div>
     </section>

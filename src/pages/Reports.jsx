@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { Icon } from '../components/Icon.jsx'
+import ShopPhoto from '../components/ShopPhoto.jsx'
 import { PageHeader, Segmented, Stat } from '../components/ui.jsx'
 import { useRouter } from '../lib/router.jsx'
 import { creditsStats, monthStats, useStore, weekStats } from '../lib/store.jsx'
@@ -91,7 +92,7 @@ export default function Reports() {
           note: 'Argent qui entre et sort sur la période. Les crédits clients sont suivis séparément.',
         }
       : {
-          badge: 'Octobre – novembre',
+          badge: 'Octobre · novembre',
           title: 'Un mois solide pour votre boutique.',
           meta: `${monthlySnapshot.label} · Préparé par BizSense AI`,
           sales: monthlySnapshot.sales,
@@ -130,7 +131,7 @@ export default function Reports() {
 
   function share() {
     const text = [
-      `Rapport BizSense AI — ${business.name}`,
+      `Rapport BizSense AI · ${business.name}`,
       `${view.badge} · ${view.meta.split(' · ')[0]}`,
       `Ventes : ${formatFCFA(view.sales)}`,
       `Dépenses : ${formatFCFA(view.expenses)}`,
@@ -192,24 +193,35 @@ export default function Reports() {
 
       <div className="grid grid--main mt-gap">
         <section className="report-sheet" aria-labelledby="report-title">
-          <span className="report-sheet__badge">{view.badge}</span>
-          <h2 className="report-sheet__title" id="report-title">
-            {view.title}
-          </h2>
-          <p className="report-sheet__meta">{view.meta}</p>
+          <div className="report-head">
+            <div className="report-head__text">
+              <span className="report-sheet__badge">{view.badge}</span>
+              <h2 className="report-sheet__title" id="report-title">
+                {view.title}
+              </h2>
+              <p className="report-sheet__meta">{view.meta}</p>
+            </div>
+            <ShopPhoto
+              src="/media/cta-marche.jpg"
+              width={1200}
+              height={1800}
+              alt="Commerçante choisissant des oranges à son étal au marché."
+              className="report-photo"
+            />
+          </div>
 
           <div className="report-line">
             <span className="report-line__label">Ventes</span>
             <span className="report-line__value num">{formatFCFA(view.sales)}</span>
             <span className="report-line__delta">
-              {view.salesDelta === null ? '—' : formatPercent(view.salesDelta)}
+              {view.salesDelta === null ? '·' : formatPercent(view.salesDelta)}
             </span>
           </div>
           <div className="report-line">
             <span className="report-line__label">Dépenses</span>
             <span className="report-line__value num">{formatFCFA(view.expenses)}</span>
             <span className="report-line__delta">
-              {view.expensesDelta === null ? '—' : formatPercent(view.expensesDelta)}
+              {view.expensesDelta === null ? '·' : formatPercent(view.expensesDelta)}
             </span>
           </div>
           <div className="report-line report-line--total">
@@ -242,7 +254,7 @@ export default function Reports() {
               <br />
               pour votre semaine.
             </h2>
-            <p style={{ fontSize: 12, color: '#b9d3c9', marginTop: 10, lineHeight: 1.55 }}>
+            <p style={{ fontSize: 12, color: 'var(--on-dark-muted)', marginTop: 10, lineHeight: 1.55 }}>
               Recevez un résumé simple sur WhatsApp chaque lundi à 08:00.
             </p>
             <button
@@ -423,17 +435,17 @@ export default function Reports() {
       <div className="grid grid--3 mt-gap">
         <Stat
           label="Solde disponible"
-          value={store.balances ? formatFCFA(store.balances.cash + store.balances.tmoney + store.balances.flooz) : '—'}
+          value={store.balances ? formatFCFA(store.balances.cash + store.balances.tmoney + store.balances.flooz) : '·'}
           foot={store.balances ? 'Espèces, Flooz et T-Money' : 'Soldes indisponibles'}
         />
         <Stat
           label="Crédits clients"
-          value={creditInfo.available ? formatFCFA(creditInfo.total) : '—'}
+          value={creditInfo.available ? formatFCFA(creditInfo.total) : '·'}
           foot={creditInfo.available ? `${creditInfo.overdueCount} en retard · non inclus dans le solde` : 'Crédits indisponibles'}
         />
         <Stat
           label="Activité enregistrée"
-          value={view.count ? `${view.count} opérations` : '—'}
+          value={view.count ? `${view.count} opérations` : '·'}
           foot={
             !view.count
               ? 'Non conservé pour cette semaine'

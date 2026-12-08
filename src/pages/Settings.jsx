@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { Icon } from '../components/Icon.jsx'
 import { PageHeader, Toggle } from '../components/ui.jsx'
 import VerificationPanel from '../components/VerificationPanel.jsx'
+import ShopPhoto from '../components/ShopPhoto.jsx'
 import { useRouter } from '../lib/router.jsx'
 import { useStore } from '../lib/store.jsx'
 import { notificationsApi } from '../lib/api.js'
@@ -146,6 +147,16 @@ export default function Settings() {
         <div className="stack-gap">
           {tab === 'profil' && (
             <section className="card" aria-labelledby="profil-title">
+              <figure className="settings-cover">
+                <ShopPhoto
+                  src="/media/commercante-about.jpg"
+                  width={1200}
+                  height={1800}
+                  alt="Profil d’une commerçante aux tresses blondes au marché."
+                  className="settings-cover__img"
+                />
+                <figcaption>Photo d’illustration de couverture</figcaption>
+              </figure>
               <h2 className="card-title" id="profil-title">
                 Les détails qui vous ressemblent.
               </h2>
@@ -155,15 +166,15 @@ export default function Settings() {
                 <div className="form-grid" style={{ marginTop: 16 }}>
                   <div className="field field--full">
                     <span className="field-label">Nom affiché</span>
-                    <p className="cell-strong">{auth.user?.display_name || '—'}</p>
+                    <p className="cell-strong">{auth.user?.display_name || 'Non renseigné'}</p>
                   </div>
                   <div className="field">
                     <span className="field-label">Adresse e-mail</span>
-                    <p className="cell-strong">{auth.user?.email || '—'}</p>
+                    <p className="cell-strong">{auth.user?.email || 'Non renseigné'}</p>
                   </div>
                   <div className="field">
                     <span className="field-label">Téléphone</span>
-                    <p className="cell-strong">{auth.user?.phone_number || '—'}</p>
+                    <p className="cell-strong">{auth.user?.phone_number || 'Non renseigné'}</p>
                   </div>
                   <div className="field field--full">
                     <span className="field-label">Votre commerce</span>
@@ -567,7 +578,7 @@ export default function Settings() {
               <br />
               incluse.
             </h2>
-            <p style={{ fontSize: 12, color: '#b9d3c9', marginTop: 10, lineHeight: 1.55 }}>
+            <p style={{ fontSize: 12, color: 'var(--on-dark-muted)', marginTop: 10, lineHeight: 1.55 }}>
               {isLive
                 ? 'Votre espace est privé. L’invitation de membres arrive bientôt.'
                 : 'Seules les personnes que vous invitez peuvent accéder aux informations financières de votre boutique.'}

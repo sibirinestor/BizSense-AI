@@ -31,7 +31,7 @@ export function AdminAuditEvents({ title, events, total, refreshAction }) {
             <div className="admin-event__body">
               <strong>{event.action}</strong>
               <span className="admin-event__meta">
-                <span className="admin-event__badge">{event.actor_role || '—'}</span>
+                <span className="admin-event__badge">{event.actor_role || '·'}</span>
                 {formatAdminDateTime(event.created_at)}
               </span>
             </div>

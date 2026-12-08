@@ -232,7 +232,7 @@ export function Pagination({ page, pages, onPage, from, to, total, noun = 'élé
   return (
     <div className="pagination">
       <span>
-        Affichage de {from}–{to} sur {total} {noun}
+        Affichage de {from} à {to} sur {total} {noun}
       </span>
       <div className="pager">
         <button

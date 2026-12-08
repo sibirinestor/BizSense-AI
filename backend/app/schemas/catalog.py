@@ -1,11 +1,26 @@
 from datetime import datetime
 from decimal import Decimal
+from urllib.parse import urlparse
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 
 def _normalize_name(value: str) -> str:
     return " ".join(value.strip().split()).lower()
+
+
+def _clean_image_url(value: str | None) -> str | None:
+    if value is None:
+        return None
+    cleaned = value.strip()
+    if not cleaned:
+        return None
+    if cleaned.startswith("/") and not cleaned.startswith("//"):
+        return cleaned
+    parsed = urlparse(cleaned)
+    if parsed.scheme in ("http", "https") and parsed.netloc:
+        return cleaned
+    raise ValueError("image_url must be an http(s) URL or a local path")
 
 
 class CategoryCreate(BaseModel):
@@ -52,6 +67,7 @@ class ProductCreate(BaseModel):
     unit: str = Field(default="pièce", min_length=1, max_length=32)
     purchase_price: int | None = Field(default=None, ge=0)
     sale_price: int | None = Field(default=None, ge=0)
+    image_url: str | None = Field(default=None, max_length=1024)
     track_stock: bool = False
     initial_quantity: Decimal | None = Field(default=None, ge=0)
 
@@ -63,6 +79,11 @@ class ProductCreate(BaseModel):
             raise ValueError("value is required")
         return cleaned
 
+    @field_validator("image_url")
+    @classmethod
+    def validate_image_url(cls, value: str | None) -> str | None:
+        return _clean_image_url(value)
+
 
 class ProductUpdate(BaseModel):
     name: str | None = Field(default=None, min_length=1, max_length=160)
@@ -70,6 +91,7 @@ class ProductUpdate(BaseModel):
     unit: str | None = Field(default=None, min_length=1, max_length=32)
     purchase_price: int | None = Field(default=None, ge=0)
     sale_price: int | None = Field(default=None, ge=0)
+    image_url: str | None = Field(default=None, max_length=1024)
     track_stock: bool | None = None
     quantity: Decimal | None = Field(default=None, ge=0)
     is_active: bool | None = None
@@ -84,6 +106,11 @@ class ProductUpdate(BaseModel):
             raise ValueError("value is required")
         return cleaned
 
+    @field_validator("image_url")
+    @classmethod
+    def validate_image_url(cls, value: str | None) -> str | None:
+        return _clean_image_url(value)
+
 
 class ProductRead(BaseModel):
     id: str
@@ -94,6 +121,7 @@ class ProductRead(BaseModel):
     unit: str
     purchase_price: int | None = None
     sale_price: int | None = None
+    image_url: str | None = None
     track_stock: bool = False
     quantity: Decimal = Decimal("0")
     is_active: bool

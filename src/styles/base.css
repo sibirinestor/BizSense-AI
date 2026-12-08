@@ -559,7 +559,7 @@ svg {
 }
 
 .table tbody tr:hover {
-  background: #faf9fe;
+  background: var(--surface-soft);
 }
 
 .table tbody tr.is-selected {
@@ -648,7 +648,7 @@ svg {
 /* ---------------- États ---------------- */
 
 .skeleton {
-  background: linear-gradient(90deg, #eeeaf7 25%, #f8f6fc 37%, #eeeaf7 63%);
+  background: linear-gradient(90deg, var(--bg-deep) 25%, var(--surface-soft) 37%, var(--bg-deep) 63%);
   background-size: 400% 100%;
   animation: shimmer 1.3s ease infinite;
   border-radius: 8px;

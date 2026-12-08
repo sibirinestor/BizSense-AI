@@ -155,6 +155,7 @@ test('adapte produit et catégorie avec leurs champs backend', () => {
     unit: 'litre',
     purchasePrice: 900,
     salePrice: 1200,
+    imageUrl: null,
     isActive: true,
     updatedAt: '2026-11-23T08:00:00',
   })

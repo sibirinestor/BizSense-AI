@@ -57,9 +57,9 @@ export default function AdminWhatsApp() {
     {
       key: 'participant',
       label: 'Participant',
-      render: (row) => row.participant || '—',
+      render: (row) => row.participant || '·',
     },
-    { key: 'business_id', label: 'Commerce', render: (row) => row.business_id || '—' },
+    { key: 'business_id', label: 'Commerce', render: (row) => row.business_id || '·' },
     {
       key: 'state',
       label: 'État',
@@ -91,7 +91,7 @@ export default function AdminWhatsApp() {
         >
           Consulter
         </button>
-      ) : '—',
+      ) : '·',
     },
   ]
 
@@ -218,7 +218,7 @@ export default function AdminWhatsApp() {
         onCancel={() => setConversationTarget(null)}
         onConfirm={openConversation}
       >
-        <p className="admin-modal__description">Conversation : {conversationTarget?.id || '—'}</p>
+        <p className="admin-modal__description">Conversation : {conversationTarget?.id || '·'}</p>
         <label className="admin-field">
           <span className="admin-field__label">Motif administratif</span>
           <textarea className="admin-input admin-textarea" rows={3} value={reason} onChange={(event) => setReason(event.target.value)} required />

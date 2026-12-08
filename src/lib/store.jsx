@@ -46,6 +46,7 @@ import {
   dailySeriesForRange,
   isoDate,
   monthBounds,
+  parseIso,
   percentDelta,
   shiftWeek,
   statsForRange,
@@ -153,9 +154,9 @@ function nowLabel() {
 }
 
 function clockLabel(iso) {
-  if (!iso) return '—'
+  if (!iso) return ''
   const d = new Date(iso)
-  if (Number.isNaN(d.getTime())) return '—'
+  if (Number.isNaN(d.getTime())) return ''
   return d.toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' })
 }
 
@@ -201,7 +202,7 @@ export function appReducer(state, action) {
         const credit = {
           id: `cr-${Date.now()}`,
           name: tx.customer,
-          phone: tx.phone || '—',
+          phone: tx.phone || '·',
           neighborhood: state.business.neighborhood,
           balance: tx.amount,
           dueDate: tx.dueDate || tx.date,
@@ -640,7 +641,10 @@ export function StoreProvider({ children }) {
   const dispatchAction = useCallback(
     (action) => {
       if (modeRef.current === 'live') {
-        if (action.type === 'set-week') return
+        if (action.type === 'set-week') {
+          setApp((prev) => ({ ...prev, weekKey: action.payload }))
+          return
+        }
         notify(
           'Action indisponible',
           'Cette action ne modifie pas vos données. Utilisez l’assistant ou ajoutez l’opération depuis le formulaire.',
@@ -655,6 +659,53 @@ export function StoreProvider({ children }) {
   const businessId = useCallback(() => authRef.current.businessIds[0], [])
 
   const refreshCurrent = useCallback(() => refresh(businessId()), [businessId, refresh])
+
+  /* En mode réel, la semaine sélectionnée peut être antérieure à la semaine
+     courante : on charge ses opérations (et celles de la semaine précédente
+     pour les écarts) depuis l'API, puis on les fusionne au registre déjà
+     chargé. Sans cela, seules les 200 dernières opérations seraient filtrées. */
+  useEffect(() => {
+    if (mode !== 'live') return undefined
+    const businessId = auth.businessIds?.[0]
+    if (!businessId) return undefined
+    const currentBounds = weekBounds(new Date())
+    const knownStarts = Array.from({ length: 8 }, (_, i) => shiftWeek(currentBounds, -i).start)
+    const weeksAgo = knownStarts.includes(app.weekKey)
+      ? Math.round((parseIso(currentBounds.start).getTime() - parseIso(app.weekKey).getTime()) / (7 * 86400000))
+      : 0
+    const selected = shiftWeek(currentBounds, -weeksAgo)
+    const previous = shiftWeek(selected, -1)
+    let cancelled = false
+    ;(async () => {
+      try {
+        const [selectedRows, previousRows] = await Promise.all([
+          transactionsApi.list(businessId, { from: selected.start, to: selected.end, limit: 500 }),
+          transactionsApi.list(businessId, { from: previous.start, to: previous.end, limit: 500 }),
+        ])
+        if (cancelled) return
+        const incoming = [...(selectedRows || []), ...(previousRows || [])].map(adaptTransaction)
+        if (!incoming.length) return
+        setLive((prev) => {
+          const byId = new Map(prev.transactions.map((tx) => [tx.id, tx]))
+          incoming.forEach((tx) => byId.set(tx.id, tx))
+          const merged = [...byId.values()].sort((a, b) =>
+            `${b.date}${b.time || ''}`.localeCompare(`${a.date}${a.time || ''}`),
+          )
+          return { ...prev, transactions: merged }
+        })
+      } catch (error) {
+        if (!cancelled) {
+          notify(
+            'Période indisponible',
+            error?.message || 'Impossible de charger les opérations de cette semaine.',
+          )
+        }
+      }
+    })()
+    return () => {
+      cancelled = true
+    }
+  }, [mode, app.weekKey, auth, notify])
 
   /* ------------------------------- Mutations ------------------------------- */
 
@@ -927,14 +978,26 @@ export function StoreProvider({ children }) {
 
   /* ------------------------------ Valeurs dérivées ------------------------------ */
 
-  const liveWeek = useMemo(() => {
+  const liveWeeks = useMemo(() => {
     const bounds = weekBounds(new Date())
-    return { key: bounds.start, start: bounds.start, end: bounds.end, label: 'Semaine en cours', current: true }
+    return Array.from({ length: 8 }, (_, i) => {
+      const shifted = shiftWeek(bounds, -i)
+      return {
+        key: shifted.start,
+        start: shifted.start,
+        end: shifted.end,
+        label: i === 0 ? 'Semaine en cours' : i === 1 ? 'Semaine dernière' : `Il y a ${i} semaines`,
+        current: i === 0,
+      }
+    })
   }, [])
 
+  const liveWeek = liveWeeks[0]
+
   const demoWeek = WEEKS.find((w) => w.key === app.weekKey) || WEEKS[0]
-  const week = isLive ? liveWeek : demoWeek
-  const weeks = isLive ? [liveWeek] : WEEKS
+  const selectedLiveWeek = liveWeeks.find((w) => w.key === app.weekKey) || liveWeek
+  const week = isLive ? selectedLiveWeek : demoWeek
+  const weeks = isLive ? liveWeeks : WEEKS
 
   const liveName =
     auth.user?.display_name?.trim() ||
@@ -944,10 +1007,10 @@ export function StoreProvider({ children }) {
   const business = isLive
     ? {
         name: liveName,
-        type: '—',
-        city: '—',
-        neighborhood: '—',
-        phone: auth.user?.phone_number || '—',
+        type: 'Non renseigné',
+        city: 'Non renseigné',
+        neighborhood: 'Non renseigné',
+        phone: auth.user?.phone_number || 'Non renseigné',
         currency: 'FCFA (XOF)',
         language: 'Français',
         timezone: 'Africa/Lomé',

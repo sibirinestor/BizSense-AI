@@ -344,7 +344,7 @@ export default function Reconciliation() {
                           </td>
                           <td>
                             {closedToday ? (
-                              <span className="muted tiny">{closedToday.note || '—'}</span>
+                              <span className="muted tiny">{closedToday.note || '·'}</span>
                             ) : (
                               <input
                                 className="input"
@@ -642,7 +642,7 @@ export default function Reconciliation() {
             <h2 className="card-title" style={{ color: '#fff', fontSize: 19 }}>
               Pas besoin de deviner.
             </h2>
-            <p style={{ fontSize: 12, color: '#b9d3c9', marginTop: 8, lineHeight: 1.55 }}>
+            <p style={{ fontSize: 12, color: 'var(--on-dark-muted)', marginTop: 8, lineHeight: 1.55 }}>
               Recomptez, puis vérifiez les opérations du jour. BizSense n’ajuste jamais votre solde
               sans votre accord.
             </p>

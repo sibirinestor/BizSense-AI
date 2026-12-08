@@ -87,7 +87,7 @@ function HistoryPanel({ title, resource, emptyMessage, fields }) {
             </div>
             <span className="admin-detail-event__meta">
               {fields.map((field) => (
-                <span key={field.key}>{field.label} : {item[field.key] || '—'}</span>
+                <span key={field.key}>{field.label} : {item[field.key] || '·'}</span>
               ))}
               <span>{formatAdminDateTime(item.created_at)}</span>
             </span>
@@ -383,8 +383,8 @@ function DetailContent({ merchant, security, actions, actionsContext }) {
             </div>
           </header>
           <dl className="admin-kv admin-kv--detail">
-            <div><dt>Nom affiché</dt><dd>{merchant.display_name || '—'}</dd></div>
-            <div><dt>E-mail</dt><dd>{merchant.email || '—'}</dd></div>
+            <div><dt>Nom affiché</dt><dd>{merchant.display_name || '·'}</dd></div>
+            <div><dt>E-mail</dt><dd>{merchant.email || '·'}</dd></div>
             <div><dt>Rôle</dt><dd>{merchantRoleLabel(merchant.role)}</dd></div>
             <div><dt>Inscription</dt><dd>{formatMerchantDate(merchant.created_at)}</dd></div>
             <div><dt>Dernière activité</dt><dd>{formatMerchantDate(merchant.last_activity_at)}</dd></div>
@@ -392,15 +392,15 @@ function DetailContent({ merchant, security, actions, actionsContext }) {
             <div>
               <dt>Téléphone</dt>
               <dd className="admin-kv__mono">
-                {merchant.phone_number || '—'}
+                {merchant.phone_number || '·'}
                 {merchant.phone_number ? <small> (masqué)</small> : null}
               </dd>
             </div>
           </dl>
           {phoneResult ? (
             <dl className="admin-kv admin-kv--detail">
-              <div><dt>Téléphone complet</dt><dd>{phoneResult.phone_number || '—'}</dd></div>
-              <div><dt>Téléphone canonicalisé</dt><dd>{phoneResult.phone_e164 || '—'}</dd></div>
+              <div><dt>Téléphone complet</dt><dd>{phoneResult.phone_number || '·'}</dd></div>
+              <div><dt>Téléphone canonicalisé</dt><dd>{phoneResult.phone_e164 || '·'}</dd></div>
               <div><dt>Identités WhatsApp</dt><dd>{formatNumber((phoneResult.whatsapp_identities || []).length)}</dd></div>
             </dl>
           ) : (

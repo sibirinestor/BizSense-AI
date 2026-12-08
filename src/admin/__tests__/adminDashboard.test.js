@@ -119,7 +119,7 @@ test('les libellés des statuts sont exacts', () => {
 })
 
 test('les libellés de transactions commencent par les libellés vus dans le backend', () => {
-  assert.equal(TRANSACTION_TYPE_LABELS.cash_sale, 'Espèces – Vente')
+  assert.equal(TRANSACTION_TYPE_LABELS.cash_sale, 'Espèces · Vente')
   assert.equal(TRANSACTION_TYPE_LABELS.expense, 'Dépense')
   assert.equal(TRANSACTION_TYPE_LABELS.stock_purchase, 'Achat en stock')
   assert.equal(TRANSACTION_TYPE_LABELS.internal_transfer, 'Transfert interne')
@@ -137,6 +137,6 @@ test('formatAdminDateTime renvoie une date fréville sans ajuster par lui-même'
   const formatted = formatAdminDateTime('2026-11-21T15:30:00')
   assert.match(formatted, /21\s+nov\./)
   assert.match(formatted, /15:30/)
-  assert.equal(formatAdminDateTime(''), '—')
-  assert.equal(formatAdminDateTime('not-a-date'), '—')
+  assert.equal(formatAdminDateTime(''), '·')
+  assert.equal(formatAdminDateTime('not-a-date'), '·')
 })
