@@ -525,3 +525,194 @@ def test_worker_batch_runs_the_recap_sweep(client, db_session, auth_context, mon
     )
     assert "recaps_created" in result
     assert result["recaps_created"] >= 1
+
+
+# --------------------------------------------------------------------------- #
+# Proactivité renforcée : suggestion après confirmation + bilan quotidien
+# --------------------------------------------------------------------------- #
+
+
+def _seed_customer_receivable(db, business_id, *, status, outstanding, original=10000):
+    from app.models.finance import Customer, CustomerReceivable
+
+    customer = Customer(
+        business_id=business_id,
+        name="Kossi Proactif",
+        normalized_name="kossi proactif",
+    )
+    db.add(customer)
+    db.flush()
+    receivable = CustomerReceivable(
+        business_id=business_id,
+        customer_id=customer.id,
+        original_amount=original,
+        outstanding_amount=outstanding,
+        currency="XOF",
+        status=status,
+    )
+    db.add(receivable)
+    db.flush()
+    return customer, receivable
+
+
+def test_post_confirmation_suggestion_after_partial_repayment(
+    db_session, auth_context
+):
+    from app.models.finance import Transaction
+    from app.services.whatsapp_proactive_engine import post_confirmation_suggestion
+
+    business_id = auth_context["business_id"]
+    customer, receivable = _seed_customer_receivable(
+        db_session, business_id, status="partially_paid", outstanding=4000
+    )
+    tx = Transaction(
+        business_id=business_id,
+        type=TransactionType.CUSTOMER_REPAYMENT,
+        status=TransactionStatus.CONFIRMED,
+        amount=6000,
+        currency="XOF",
+        payment_method=PaymentMethod.CASH,
+        category="remboursement",
+        customer_id=customer.id,
+        related_receivable_id=receivable.id,
+        occurred_at=datetime.now(timezone.utc),
+    )
+    db_session.add(tx)
+    db_session.commit()
+
+    suggestion = post_confirmation_suggestion(
+        db_session, business_id=business_id, transactions=[tx]
+    )
+    assert suggestion is not None
+    assert "Kossi Proactif" in suggestion
+    assert "4 000" in suggestion
+    # Lecture seule : la créance n'a pas été modifiée par le helper.
+    db_session.expire_all()
+    assert db_session.get(type(receivable), receivable.id).outstanding_amount == 4000
+
+
+def test_post_confirmation_suggestion_after_credit_sale(db_session, auth_context):
+    from app.models.finance import Transaction
+    from app.services.whatsapp_proactive_engine import post_confirmation_suggestion
+
+    business_id = auth_context["business_id"]
+    customer, receivable = _seed_customer_receivable(
+        db_session, business_id, status="open", outstanding=6000
+    )
+    tx = Transaction(
+        business_id=business_id,
+        type=TransactionType.CREDIT_SALE,
+        status=TransactionStatus.CONFIRMED,
+        amount=6000,
+        currency="XOF",
+        payment_method=PaymentMethod.UNKNOWN,
+        category="vente_credit",
+        customer_id=customer.id,
+        related_receivable_id=receivable.id,
+        occurred_at=datetime.now(timezone.utc),
+    )
+    db_session.add(tx)
+    db_session.commit()
+
+    suggestion = post_confirmation_suggestion(
+        db_session, business_id=business_id, transactions=[tx]
+    )
+    assert suggestion is not None
+    assert "te doit maintenant" in suggestion
+    assert "6 000" in suggestion
+
+
+def test_post_confirmation_suggestion_low_stock_after_sale(
+    db_session, auth_context
+):
+    from app.models.catalog import Product
+    from app.models.finance import Transaction
+    from app.services.whatsapp_proactive_engine import post_confirmation_suggestion
+
+    business_id = auth_context["business_id"]
+    product = Product(
+        business_id=business_id,
+        name="Ventilateur",
+        normalized_name="ventilateur",
+        unit="pièce",
+        sale_price=15000,
+        track_stock=True,
+        quantity=Decimal("1"),
+        low_stock_threshold=Decimal("5"),
+    )
+    db_session.add(product)
+    db_session.flush()
+    sale = Sale(
+        business_id=business_id,
+        status=SaleStatus.CONFIRMED,
+        sale_date=datetime.now(timezone.utc),
+        subtotal=15000,
+        total_amount=15000,
+        amount_paid=15000,
+        amount_due=0,
+        payment_method="cash",
+    )
+    db_session.add(sale)
+    db_session.flush()
+    db_session.add(
+        SaleLine(
+            business_id=business_id,
+            sale_id=sale.id,
+            product_id=product.id,
+            description="Ventilateur",
+            quantity=Decimal("1"),
+            unit="pièce",
+            unit_price=15000,
+            line_total=15000,
+        )
+    )
+    tx = Transaction(
+        business_id=business_id,
+        type=TransactionType.CASH_SALE,
+        status=TransactionStatus.CONFIRMED,
+        amount=15000,
+        currency="XOF",
+        payment_method=PaymentMethod.CASH,
+        category="vente",
+        sale_id=sale.id,
+        occurred_at=datetime.now(timezone.utc),
+    )
+    db_session.add(tx)
+    db_session.commit()
+
+    suggestion = post_confirmation_suggestion(
+        db_session, business_id=business_id, transactions=[tx]
+    )
+    assert suggestion is not None
+    assert "Stock faible" in suggestion
+    assert "Ventilateur" in suggestion
+
+
+def test_daily_recap_sent_without_activity_for_consenting_merchant(
+    db_session, auth_context
+):
+    from app.models.merchant import Business
+
+    business_id = auth_context["business_id"]
+    business = db_session.get(Business, business_id)
+    tz = business_timezone(business)
+    now_local = datetime.now(tz).replace(hour=21, minute=0, second=0, microsecond=0)
+    set_whatsapp_proactive_consent(db_session, business_id, True)
+    db_session.commit()
+    reset_recap_sweep_state()
+
+    created = generate_scheduled_recaps(
+        db_session,
+        now=now_local,
+        force=True,
+        business_ids=[business_id],
+        settings=Settings(
+            _env_file=None,
+            whatsapp_recap_enabled=True,
+            whatsapp_recap_weekly_enabled=False,
+        ),
+    )
+    assert len(created) == 1
+    row = db_session.get(BusinessNotification, created[0])
+    assert "Bilan du jour" in row.title
+    assert "aucune vente" in row.body.lower()

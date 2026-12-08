@@ -148,17 +148,17 @@ class Settings(BaseSettings):
     # au plus un récapitulatif par jour et par semaine et par commerce,
     # uniquement avec consentement WhatsApp explicite. Aucune écriture
     # financière n'est créée ; le texte vient des rapports backend.
-    whatsapp_recap_enabled: bool = False
+    whatsapp_recap_enabled: bool = True
     # Heure locale du commerce à partir de laquelle le bilan du jour part.
-    whatsapp_recap_hour: int = 20
-    whatsapp_recap_weekly_enabled: bool = False
+    whatsapp_recap_hour: int = 18
+    whatsapp_recap_weekly_enabled: bool = True
     # 0 = lundi. Le bilan de la semaine est envoyé ce jour-là dès l'heure ci-dessus.
     whatsapp_recap_weekly_weekday: int = 0
     # Borne de sécurité par lot du worker (aucun envoi en masse non borné).
     whatsapp_recap_max_businesses: int = 200
     # Fréquence de balayage des relances (secondes). Les envois eux-mêmes sont
     # dédupliqués en base : ce réglage ne fait que borner le coût de calcul.
-    whatsapp_recap_sweep_seconds: int = 3600
+    whatsapp_recap_sweep_seconds: int = 900
 
     # Sale comprehension (Task 8). "simulated" is deterministic and free (default).
     sale_extraction_provider: str = "simulated"  # simulated | rodium | openai | none
