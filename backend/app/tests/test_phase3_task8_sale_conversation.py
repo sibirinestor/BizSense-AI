@@ -223,7 +223,7 @@ def test_unknown_product_is_free_line_and_creates_nothing(client, db_session):
     assert "Voici ta vente" in body
     assert "lait" in body.lower()
     assert "produit libre" in body.lower()
-    assert "aucune fiche" in body.lower()
+    assert "aucune fiche" not in body.lower()
     assert _sales(db_session) == []
     assert _transactions(db_session) == []
     assert len(client.get("/api/products").json()) == len(products_before)

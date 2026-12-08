@@ -698,7 +698,7 @@ def _refresh_questions(
 
 
 def _recap_text(payload: SaleDraftPayload, sale: Sale) -> str:
-    lines: list[str] = ["Voici ta vente — vérifie avant de confirmer 👇", ""]
+    lines: list[str] = ["Voici ta vente. Vérifie avant de confirmer 👇", ""]
     for draft_line, line in zip(payload.lines, sale.lines):
         lines.append(
             f"• {line.description} : {format_quantity(line.quantity)} × "
@@ -732,10 +732,7 @@ def _recap_text(payload: SaleDraftPayload, sale: Sale) -> str:
         )
     free_lines = [line.description for line in payload.lines if line.catalog_status == "free"]
     if free_lines:
-        lines.append(
-            "Produits libres (pas dans le catalogue, aucune fiche créée, stock non mis à jour) : "
-            + ", ".join(free_lines)
-        )
+        lines.append("Produits libres : " + ", ".join(free_lines))
     uncertain = [
         line.description
         for line in payload.lines
