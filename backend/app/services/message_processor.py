@@ -1470,6 +1470,7 @@ _CONFIRMED_CANCELLABLE_TYPES = {
     TransactionType.CASH_SALE,
     TransactionType.MOBILE_MONEY_SALE,
     TransactionType.INTERNAL_TRANSFER,
+    TransactionType.OWNER_CONTRIBUTION,
 }
 
 
@@ -1486,6 +1487,7 @@ def _transaction_label(tx: Transaction) -> str:
         TransactionType.CASH_SALE: "une vente en espèces",
         TransactionType.MOBILE_MONEY_SALE: "une vente Mobile Money",
         TransactionType.INTERNAL_TRANSFER: "un transfert interne",
+        TransactionType.OWNER_CONTRIBUTION: "un apport",
     }
     return labels.get(TransactionType(tx.type), "une opération")
 

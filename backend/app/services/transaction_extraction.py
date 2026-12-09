@@ -416,6 +416,7 @@ _NAME_FILLER_WORDS = {
     "remboursement",
     "remis",
     "rendu",
+    "encore",
     "recu",
     "doit",
     "doivent",
@@ -544,6 +545,29 @@ def _looks_like_transfer(text: str) -> bool:
     # comptes et un verbe d'envoi. « l'argent » seul ne suffit pas sans les
     # deux sources + destination explicites vérifiées ci-dessus.
     return has_cash and has_momo and _contains_any(text, ["j'ai envoye", "j ai envoye", "j'ai envoyer", "j ai envoyer"])
+
+
+def _looks_like_ambiguous_credit_direction(text: str) -> bool:
+    """Achat + « à crédit » : faut-il payer le fournisseur ou créer une dette client ?"""
+    normalized = _normalize_for_match(text)
+    if not _contains_any(normalized, ["credit", "dette"]):
+        return False
+    purchase = _contains_any(
+        normalized,
+        ["achete", "acheter", "achat", "j'ai pris", "j ai pris", "marchandise", "marchandises", "stock"],
+    )
+    if not purchase:
+        return False
+    customer_sale = _contains_any(
+        normalized,
+        [
+            "vendu", "vendre", "vente", "vdu",
+            "client a pris", "le client a pris", "un client a pris",
+            "a pris la marchandise", "pris la marchandise a credit",
+            "marchandise vendue", "marchandises vendues",
+        ],
+    )
+    return not customer_sale
 
 
 def _looks_like_credit_sale(text: str) -> bool:
@@ -1085,6 +1109,20 @@ class DeterministicTransactionExtractor:
                 needs_clarification=True,
                 clarification_question="Le montant doit être positif. Reformule l'opération avec un montant exact en FCFA.",
                 errors=["invalid_amount"],
+                original_text=original,
+            )
+        # Un achat « à crédit » ne permet pas de deviner si l'on crée une
+        # dette client ou une achat fournisseur. Cette direction doit être
+        # précisée avant toute création d'opération.
+        if _looks_like_ambiguous_credit_direction(original):
+            return ExtractionResult(
+                success=False,
+                needs_clarification=True,
+                clarification_question=(
+                    "À crédit signifie achat fournisseur ou vente client à crédit ? "
+                    "Précise aussi le montant, le paiement et le client ou fournisseur."
+                ),
+                errors=["ambiguous_credit_direction"],
                 original_text=original,
             )
 
