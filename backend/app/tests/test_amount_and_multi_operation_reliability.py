@@ -110,3 +110,10 @@ def test_payment_precision_is_not_split_into_a_second_expense():
     assert result.operations[0].transaction_type == TransactionType.STOCK_PURCHASE
     assert result.operations[0].amount == 40000
     assert result.operations[0].payment_method == PaymentMethod.CASH
+
+
+def test_explicit_future_word_demain_never_becomes_today():
+    result = _extract("J'ai vendu 5000 cash demain")
+
+    assert result.operations[0].needs_clarification is True
+    assert "futur" in (result.clarification_question or "").lower()

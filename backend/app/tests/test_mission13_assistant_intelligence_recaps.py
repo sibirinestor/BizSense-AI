@@ -194,9 +194,7 @@ def test_whatsapp_question_is_answered_by_the_planner(client, monkeypatch):
         message_processor_module, "run_conversation_planner", _fake_planner
     )
     _sim(client, "+22891000001", "Bonjour")
-    _, body = _sim(
-        client, "+22891000001", "Explique-moi pourquoi ma caisse baisse cette semaine"
-    )
+    _, body = _sim(client, "+22891000001", "Quels sont mes produits ?")
     assert marker in body
 
 

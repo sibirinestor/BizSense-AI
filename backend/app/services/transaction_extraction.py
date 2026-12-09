@@ -276,6 +276,14 @@ def _detect_occurred_at(text: str, now: datetime) -> tuple[datetime, str | None]
     du jour. Les dates futures sont refusées : une opération ne peut pas être
     enregistrée avant d'avoir eu lieu.
     """
+    if re.search(
+        r"\b(?:demain|lendemain|la\s+semaine\s+prochaine|le\s+mois\s+prochain)\b",
+        text,
+        re.I,
+    ):
+        return now, (
+            "Cette date est dans le futur. Indique une date passée pour l'opération."
+        )
     if "avant-hier" in text or "avant hier" in text:
         return now - timedelta(days=2), None
     if "hier" in text:

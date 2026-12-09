@@ -1,10 +1,10 @@
 # Revue PR #36 — Business Memory, **sans fusion**
 
-**Date :** 2026-12-09  
-**Mode :** lecture seule sur `origin/audit/business-memory`, tests dans un worktree détaché temporaire.  
-**PR commit :** `ab28573` (`feat(business-memory): add tenant-scoped business memory`)  
-**PR base indiquée par merge-base :** `2e6d83c`  
-**Branche mission :** `feat/ai-finalization`, base `origin/dev` `cb57aa2` + correctifs locaux  
+**Date :** 2026-12-09
+**Mode :** lecture seule sur `origin/audit/business-memory`, tests dans un worktree détaché temporaire.
+**PR commit :** `ab28573` (`feat(business-memory): add tenant-scoped business memory`)
+**PR base indiquée par merge-base :** `2e6d83c`
+**Branche mission :** `feat/ai-finalization`, base `origin/dev` `cb57aa2` + correctifs locaux
 **Statut PR :** ouverte, en attente de revue humaine ; **non fusionnée** ; migration non exécutée ; production non touchée.
 
 ## 1. Périmètre réel de la PR
@@ -54,7 +54,7 @@ PR contient des retraits/corrections relatifs à `2e6d83c`, dont des fonctions m
 - corrections de vente `_NATURAL_AMOUNT_RE`, paiement sans montant, Flooz vs espèces ;
 - renommages/textes déjà corrigés ailleurs.
 
-Ces diffs sont probablement effets de base ancienne, **pas demandes Business Memory**. Ne pas appliquer. Rejouer full tests et revue diff scopé aux 13 fichiers. Tests Business Memory seuls insuffisants. **Conflits attendus** avec correctifs actuels (montants, diagnostics, P0-1/P0-2, Context Engine, proactivité). Nos changements actuels `_receivables_summary`, `_extract_amounts`, corrections, proactivité, planner `business_context` sont non commités localement à l'instant de cette revue ; rebase propre requis après commit/choix.
+Ces diffs sont probablement effets de base ancienne, **pas demandes Business Memory**. Ne pas appliquer. Rejouer full tests et revue diff scopé aux 13 fichiers. Tests Business Memory seuls insuffisants. **Conflits attendus** avec correctifs actuels (montants, diagnostics, P0-1/P0-2, Context Engine, proactivité). Nos changements `_receivables_summary`, `_extract_amounts`, corrections, proactivité, planner `business_context`, diagnostics et Context Engine sont commités localement sur `feat/ai-finalization` (`9913df8`, `d2ca463`) ; rebase propre requis contre cette base.
 
 ### F3 — Références source non vérifiées pour appartenance `business_id`
 

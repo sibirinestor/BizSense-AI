@@ -262,6 +262,20 @@ def build_diagnostic(
             f"Période précédente : net {format_fcfa(previous_net)} FCFA "
             f"(entrées {format_fcfa(previous_inflow)}, sorties {format_fcfa(previous_outflow)}).",
         ]
+        if current_outflow:
+            disbursement_categories = advisor.expense_breakdown(
+                db,
+                business_id=business_id,
+                start=current_start,
+                end=current_end,
+                limit=3,
+            )
+            if disbursement_categories:
+                details = ", ".join(
+                    f"{category} ({format_fcfa(amount)} FCFA)"
+                    for category, amount in disbursement_categories
+                )
+                evidence.append("Décaissements : " + details + ".")
         if negative:
             for alert in negative[:3]:
                 evidence.append(

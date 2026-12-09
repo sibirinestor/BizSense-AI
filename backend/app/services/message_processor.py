@@ -2842,6 +2842,26 @@ async def _handle_turn(
     # déterministe pour éviter un appel LLM inutile ; les autres demandes
     # passent par la compréhension du planificateur.
     if not looks_like_new_transaction(text):
+        # Les diagnostics structurés ont priorité sur un plan LLM : leur
+        # période, preuves, causes prudentes, confiance, limites et action
+        # viennent du backend, pas d'une réponse libre aux outils génériques.
+        try:
+            from app.services.business_reasoning_service import detect_diagnostic_kind
+
+            if detect_diagnostic_kind(text) is not None:
+                diagnostic_answer = answer_business_intelligence(
+                    db,
+                    business_id=conversation.business_id,
+                    text=text,
+                )
+                if diagnostic_answer:
+                    msg = await _reply(
+                        db, provider, conversation, wa_id, diagnostic_answer
+                    )
+                    return [msg], ConversationState.IDLE
+        except Exception:  # pragma: no cover - repli planificateur/déterministe
+            logger.exception("Diagnostic structuré indisponible ; repli sûr.")
+
         planned_answer = await run_conversation_planner(
             db,
             business_id=conversation.business_id,
