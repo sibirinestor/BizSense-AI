@@ -414,8 +414,13 @@ def _answer_health(db: Session, business: Business, today: date) -> str:
         lines.extend(["", "⚠️ Argent attendu négatif :"])
         for alert in negative_accounts:
             kind = "caisse" if alert.account.account_type == "cash" else "Mobile Money"
+            label = (
+                alert.account.name
+                if alert.account.name.strip().lower() == kind.lower()
+                else f"{alert.account.name} ({kind})"
+            )
             lines.append(
-                f"• {alert.account.name} ({kind}) : argent attendu "
+                f"• {label} : argent attendu "
                 f"{format_fcfa(alert.theoretical_balance)}."
             )
             if alert.declared_balance is None:
@@ -433,16 +438,16 @@ def _answer_health(db: Session, business: Business, today: date) -> str:
                 "• L'argent attendu n'est pas l'argent réellement compté : je n'affirme ni vol ni perte.",
             ]
         )
-    lines.extend(
-        [
-        "",
-        "Évolution par rapport à la période précédente :",
-        _trend_line("Ventes", current.sales, previous.sales),
-        _trend_line("Dépenses et achats", current_expenses, previous_expenses),
-        "",
-        "Causes possibles (à vérifier) :",
-    ]
-    )
+    lines.extend(["", "Évolution par rapport à la période précédente :"])
+    if previous.transactions == 0:
+        lines.append("• Pas encore de période précédente pour comparer.")
+    else:
+        lines.append(_trend_line("Ventes", current.sales, previous.sales))
+        lines.append(
+            _trend_line("Dépenses et achats", current_expenses, previous_expenses)
+        )
+    lines.append("")
+    lines.append("Causes possibles (à vérifier) :")
     if current.credit_sales:
         lines.append("• Une partie des ventes est à crédit : elle compte dans le chiffre d'affaires mais pas dans les encaissements.")
     if current_expenses > previous_expenses:

@@ -47,6 +47,7 @@ from app.schemas.sale_extraction import (
     SaleQuestion,
 )
 from app.services.confirmation_service import expire_if_needed, get_or_create_customer
+from app.services.db_locking import lock_instance
 from app.services.sale_service import (
     compute_line_total,
     confirm_sale,
@@ -82,13 +83,13 @@ class SaleFlowResult:
 
 def format_amount(amount: int | None) -> str:
     if amount is None:
-        return "—"
+        return "Non précisé"
     return f"{int(amount):,}".replace(",", " ") + " FCFA"
 
 
 def format_quantity(quantity: Decimal | None) -> str:
     if quantity is None:
-        return "—"
+        return "Non précisée"
     value = Decimal(quantity).normalize()
     text = format(value, "f")
     if "." in text:
@@ -698,17 +699,16 @@ def _refresh_questions(
 
 
 def _recap_text(payload: SaleDraftPayload, sale: Sale) -> str:
-    lines: list[str] = ["Voici ta vente — vérifie avant de confirmer 👇", ""]
+    lines: list[str] = ["Voici ta vente. Vérifie avant de confirmer 👇", ""]
     for draft_line, line in zip(payload.lines, sale.lines):
         lines.append(
             f"• {line.description} : {format_quantity(line.quantity)} × "
             f"{format_amount(line.unit_price)} = {format_amount(line.line_total)}"
         )
         if draft_line.catalog_status == "matched":
-            stock = "stock suivi" if draft_line.stock_tracked else "stock non suivi"
-            lines.append(f"  Catalogue : relié ({stock})")
-        else:
-            lines.append("  Produit libre : stock non mis à jour")
+            lines.append("  Catalogue : relié")
+        elif draft_line.catalog_status != "matched":
+            lines.append("  Produit libre")
     lines.append("")
     if sale.discount_total:
         lines.append(f"Sous-total : {format_amount(sale.subtotal)}")
@@ -732,10 +732,7 @@ def _recap_text(payload: SaleDraftPayload, sale: Sale) -> str:
         )
     free_lines = [line.description for line in payload.lines if line.catalog_status == "free"]
     if free_lines:
-        lines.append(
-            "Produits libres (pas dans le catalogue, aucune fiche créée, stock non mis à jour) : "
-            + ", ".join(free_lines)
-        )
+        lines.append("Produits libres : " + ", ".join(free_lines))
     uncertain = [
         line.description
         for line in payload.lines
@@ -773,8 +770,9 @@ def _refresh_and_save(
     message, state = _present(db, payload, pending.business_id)
     save_sale_payload(pending, payload)
     pending.confirmation_prompt = message
-    if state == ConversationState.AWAITING_SALE_CONFIRMATION:
-        pending.expires_at = utcnow() + timedelta(minutes=get_settings().confirmation_expiry_minutes)
+    # Chaque interaction (clarification ou correction) prolonge la validité :
+    # l'expiration ne doit pas tomber pendant un échange actif.
+    pending.expires_at = utcnow() + timedelta(minutes=get_settings().confirmation_expiry_minutes)
     db.flush()
     return SaleFlowResult(ok=True, message=message, new_state=state, pending=pending)
 
@@ -1190,6 +1188,7 @@ def cancel_sale_pending(
     db: Session, *, pending: PendingConfirmation, now: datetime | None = None
 ) -> SaleFlowResult:
     now_dt = now or utcnow()
+    pending = lock_instance(db, pending)
     pending = expire_if_needed(db, pending, now=now_dt)
     if pending.status == PendingConfirmationStatus.CONFIRMED:
         return SaleFlowResult(
@@ -1329,6 +1328,10 @@ def handle_sale_confirmation(
     db: Session, *, pending: PendingConfirmation, text: str, now: datetime | None = None
 ) -> SaleFlowResult:
     now_dt = now or utcnow()
+    # Verrou de ligne : deux confirmations simultanées de la même vente en
+    # attente ne peuvent pas créer deux ventes (même protection que les
+    # aperçus de transactions dans confirmation_service).
+    pending = lock_instance(db, pending)
     pending = expire_if_needed(db, pending, now=now_dt)
     if pending.status == PendingConfirmationStatus.EXPIRED:
         return SaleFlowResult(
@@ -1454,6 +1457,10 @@ _PAID_RE = re.compile(
     re.IGNORECASE,
 )
 _PLAIN_AMOUNT_RE = re.compile(r"^(?P<amount>\d[\d \u00a0.,]*)\s*(?:fcfa|f|francs?)?$", re.IGNORECASE)
+_NATURAL_AMOUNT_RE = re.compile(
+    r"(?:c['’]était|c etait|je voulais dire|en fait|non,?)\s*:?\s*(?P<amount>\d[\d \u00a0.,]*)",
+    re.IGNORECASE,
+)
 
 
 def _find_line_index(payload: SaleDraftPayload, target: str) -> int | None:
@@ -1484,6 +1491,15 @@ def _looks_like_correction_command(text: str) -> bool:
     if re.search(r"\bclient\s+", value, re.IGNORECASE):
         return True
     if _PAID_RE.search(value) or _PLAIN_AMOUNT_RE.match(stripped):
+        return True
+    if _NATURAL_AMOUNT_RE.search(value):
+        return True
+    detected = normalize_text(value)
+    payment_words = ("momo", "mobile", "flooz", "tmoney", "wave", "orange money", "cash", "espece", "liquide", "caisse")
+    correction_markers = ("je voulais dire", "en fait", "c etait", "pas ", "non,")
+    if any(word in detected for word in payment_words) and any(
+        marker in detected for marker in correction_markers
+    ):
         return True
     return bool(re.search(r"\ba\s+credit\b|\bcredit\s+total\b", normalize_text(value)))
 
@@ -1582,7 +1598,7 @@ def handle_sale_correction(
                 changed = True
 
     if not changed:
-        m_paid = _PAID_RE.search(text or "") or _PLAIN_AMOUNT_RE.match((text or "").strip())
+        m_paid = _PAID_RE.search(text or "") or _PLAIN_AMOUNT_RE.match((text or "").strip()) or _NATURAL_AMOUNT_RE.search(text or "")
         if m_paid:
             amount = parse_amount_value(m_paid.group("amount"))
             if amount is not None:
@@ -1594,6 +1610,37 @@ def handle_sale_correction(
                     payload.payment_method = "mobile_money"
                 elif any(w in detected for w in ("cash", "espece", "liquide", "caisse")):
                     payload.payment_method = "cash"
+
+    if not changed:
+        # « Je voulais dire Flooz, pas espèces » sans montant : seul le moyen
+        # de paiement change, le reste de l'aperçu est conservé.
+        detected = normalize_text(text)
+        has_mobile = any(
+            word in detected
+            for word in ("momo", "mobile", "flooz", "tmoney", "wave", "orange money")
+        )
+        has_cash = any(word in detected for word in ("cash", "espece", "liquide", "caisse"))
+        negated_mobile = bool(
+            re.search(
+                r"(?:pas|non)\s+(?:le\s+|la\s+)?(?:mobile money|momo|flooz|tmoney|wave|orange money)",
+                detected,
+            )
+        )
+        negated_cash = bool(
+            re.search(r"(?:pas|non)\s+(?:les\s+|le\s+|la\s+)?(?:especes|espece|cash|liquide)", detected)
+        )
+        method = None
+        if has_mobile and not has_cash and not negated_mobile:
+            method = "mobile_money"
+        elif has_cash and not has_mobile and not negated_cash:
+            method = "cash"
+        elif negated_mobile and has_cash:
+            method = "cash"
+        elif negated_cash and has_mobile:
+            method = "mobile_money"
+        if method:
+            payload.payment_method = method
+            changed = True
 
     if not changed and re.search(r"\b(?:tout\s+)?a\s+credit\b|\bcredit\s+total\b", normalize_text(text)):
         payload.amount_paid = 0

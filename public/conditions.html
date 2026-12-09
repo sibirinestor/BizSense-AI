@@ -3,30 +3,29 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <meta name="theme-color" content="#062C25" />
+    <meta name="theme-color" content="#0b3a30" />
     <title>Conditions d’utilisation · BizSense AI</title>
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link
-      href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700;800&family=Prompt:wght@500;600;700&display=swap"
+      href="https://fonts.googleapis.com/css2?family=Funnel+Display:wght@500;600;700&family=Funnel+Sans:wght@400;500;600;700&display=swap"
       rel="stylesheet"
     />
     <meta
       name="description"
-      content="Conditions d’utilisation de BizSense AI, service de suivi financier pour les petits commerces."
+      content="Conditions générales d’utilisation de BizSense AI : compte, assistant WhatsApp, confirmation des opérations, abonnements, responsabilités et contact."
     />
     <style>
       :root {
-        --bg: #f6f3eb;
+        --bg: #f6f1e6;
         --surface: #fffdf8;
-        --ink: #0b1f1a;
-        --muted: #5d6b64;
-        --green: #0c4a3d;
-        --green-deep: #062c25;
-        --line: #ddd7c8;
-        --lime: #d8f25d;
-        --lime-soft: #f1f8cd;
-        --green-soft: #e7eee4;
+        --ink: #12201c;
+        --ink-2: #334843;
+        --muted: #6e7c76;
+        --green: #0b3a30;
+        --green-soft: #eaf0e9;
+        --line: rgba(11, 58, 48, 0.13);
+        --lime: #d9f65e;
       }
 
       *,
@@ -39,22 +38,22 @@
         margin: 0;
         background: var(--bg);
         color: var(--ink);
-        font-family: 'Manrope', 'Segoe UI', system-ui, -apple-system, Arial, sans-serif;
+        font-family: 'Funnel Sans', 'Segoe UI', system-ui, -apple-system, Arial, sans-serif;
         font-size: 16px;
         line-height: 1.7;
       }
 
       a {
-        color: var(--green);
+        color: #0e4b3e;
         text-underline-offset: 3px;
       }
 
       a:hover {
-        color: var(--green-deep);
+        color: var(--green);
       }
 
       .page {
-        width: min(100% - 40px, 780px);
+        width: min(100% - 40px, 820px);
         margin-inline: auto;
         padding: 28px 0 72px;
       }
@@ -70,31 +69,33 @@
 
       .brand {
         display: inline-flex;
-        align-items: flex-start;
-        gap: 4px;
-        color: var(--green-deep);
+        align-items: baseline;
+        gap: 5px;
+        color: var(--green);
         text-decoration: none;
-        line-height: 1;
+        font-family: 'Funnel Display', 'Funnel Sans', sans-serif;
       }
 
       .brand strong {
         font-size: 27px;
-        font-weight: 800;
-        letter-spacing: -0.055em;
+        font-weight: 700;
+        letter-spacing: -0.05em;
       }
 
       .brand span {
         font-size: 21px;
-        font-weight: 800;
+        font-weight: 600;
         letter-spacing: -0.04em;
       }
 
       .brand em {
-        margin-top: 1px;
         font-size: 9px;
         font-style: normal;
         font-weight: 700;
-        letter-spacing: 0.06em;
+        letter-spacing: 0.05em;
+        background: var(--lime);
+        border-radius: 4px;
+        padding: 1px 4px;
       }
 
       .back {
@@ -113,7 +114,7 @@
         gap: 9px;
         margin: 0;
         font-size: 11px;
-        font-weight: 800;
+        font-weight: 700;
         letter-spacing: 0.14em;
         text-transform: uppercase;
         color: var(--green);
@@ -124,13 +125,13 @@
         width: 7px;
         height: 7px;
         flex: 0 0 auto;
-        background: var(--lime);
-        transform: rotate(45deg);
+        border-radius: 50%;
+        background: var(--green);
       }
 
       h1,
       h2 {
-        font-family: 'Prompt', 'Manrope', sans-serif;
+        font-family: 'Funnel Display', 'Funnel Sans', sans-serif;
       }
 
       h1 {
@@ -139,7 +140,7 @@
         font-weight: 600;
         line-height: 1.06;
         letter-spacing: -0.045em;
-        color: var(--green-deep);
+        color: var(--green);
       }
 
       .updated {
@@ -150,25 +151,25 @@
 
       .intro {
         margin: 20px 0 0;
-        max-width: 660px;
+        max-width: 680px;
         font-size: 15px;
-        color: var(--muted);
+        color: var(--ink-2);
       }
 
       main {
-        padding: 30px clamp(22px, 4vw, 38px);
+        padding: 36px clamp(22px, 4vw, 42px);
         border: 1px solid var(--line);
-        border-radius: 8px;
+        border-radius: 20px;
         background: var(--surface);
       }
 
       h2 {
-        margin: 32px 0 0;
-        font-size: 20px;
+        margin: 36px 0 0;
+        font-size: 21px;
         font-weight: 600;
         line-height: 1.3;
         letter-spacing: -0.02em;
-        color: var(--green-deep);
+        color: var(--green);
       }
 
       h2:first-child {
@@ -177,13 +178,13 @@
 
       p {
         margin: 9px 0 0;
-        color: var(--muted);
+        color: var(--ink-2);
       }
 
       ul {
         margin: 9px 0 0;
         padding-left: 20px;
-        color: var(--muted);
+        color: var(--ink-2);
       }
 
       li + li {
@@ -191,16 +192,17 @@
       }
 
       .contact {
-        margin-top: 34px;
-        padding: 18px 20px;
-        border-left: 3px solid var(--lime);
-        border-radius: 0 6px 6px 0;
-        background: var(--lime-soft);
+        margin-top: 38px;
+        padding: 20px 22px;
+        border: 1px solid var(--line);
+        border-left: 4px solid var(--lime);
+        border-radius: 14px;
+        background: var(--green-soft);
       }
 
       .contact p {
         margin-top: 4px;
-        color: var(--green);
+        color: var(--ink-2);
       }
 
       .contact a {
@@ -226,7 +228,7 @@
 
       @media (max-width: 520px) {
         .page {
-          width: min(100% - 28px, 780px);
+          width: min(100% - 28px, 820px);
           padding-top: 18px;
         }
 
@@ -243,8 +245,7 @@
         }
 
         main {
-          padding: 22px 18px;
-          border-radius: 6px;
+          padding: 26px 18px;
         }
       }
     </style>
@@ -260,71 +261,196 @@
 
       <header class="hero">
         <p class="eyebrow">BizSense AI</p>
-        <h1>Conditions d’utilisation</h1>
-        <p class="updated">Dernière mise à jour : 28 novembre 2026</p>
+        <h1>Conditions générales d’utilisation</h1>
+        <p class="updated">Dernière mise à jour : 8 décembre 2026</p>
         <p class="intro">
-          Ces conditions décrivent les règles d’usage de BizSense AI, un service de suivi
-          financier destiné aux petits commerces. Elles s’appliquent à l’espace Web et à
-          l’assistant WhatsApp.
+          Ces conditions générales d’utilisation décrivent les règles qui s’appliquent lorsque vous
+          utilisez BizSense AI, sur le site web comme sur WhatsApp. En créant un compte ou en
+          utilisant le service, vous les acceptez dans leur intégralité.
         </p>
       </header>
 
       <main>
         <h2>1. Objet du service</h2>
         <p>
-          BizSense AI permet d’enregistrer des ventes, des dépenses, des crédits clients et des
-          remboursements, de consulter des soldes et des rapports, et de recevoir des explications
-          sur l’activité enregistrée.
+          BizSense AI est un service de suivi d’activité destiné aux petits commerces et aux
+          commerçants indépendants. Il permet d’enregistrer des ventes, des dépenses, des crédits
+          clients et des remboursements, de suivre des soldes, un catalogue de produits et des
+          stocks, de consulter des analyses et des rapports, et de réaliser une partie de ces
+          opérations depuis WhatsApp, depuis l’assistant vocal ou depuis l’assistant texte.
+        </p>
+        <p>
+          BizSense AI est un outil d’organisation et de compréhension de votre activité. Ce n’est
+          ni un service comptable, ni un conseil fiscal, ni un avis juridique.
         </p>
 
         <h2>2. Compte et accès</h2>
         <p>
-          Vous devez fournir des informations exactes et garder vos identifiants confidentiels.
-          Chaque commerce ne voit que ses propres données. Toute utilisation du compte reste sous
-          votre responsabilité.
+          Pour utiliser l’espace marchand, vous créez un compte avec un numéro WhatsApp ou une
+          adresse e-mail, complétés le cas échéant par le nom de votre commerce, votre secteur
+          d’activité et votre ville. Vous vous engagez à fournir des informations exactes et à nous
+          signaler toute mise à jour importante.
         </p>
-
-        <h2>3. Opérations et confirmation</h2>
         <p>
-          Les opérations sont enregistrées après votre confirmation. Les calculs financiers sont
-          réalisés par le service à partir des opérations confirmées. Les analyses fournies par
-          l’assistant sont explicatives : elles ne remplacent pas vos vérifications.
+          Vous êtes responsable de la confidentialité de vos identifiants et de vos codes de
+          connexion. Chaque commerce ne voit que ses propres données. Toute opération réalisée
+          depuis votre compte est réputée réalisée par vous ou par une personne que vous avez
+          autorisée à utiliser votre commerce.
+        </p>
+        <p>
+          Vous pouvez délier votre numéro WhatsApp à tout moment depuis la page « Assistant
+          WhatsApp » de l’espace marchand.
         </p>
 
-        <h2>4. Usage acceptable</h2>
+        <h2>3. L’assistant prépare, vous confirmez</h2>
+        <p>
+          Sur WhatsApp, en vocal ou en texte, l’assistant comprend votre message et prépare une
+          opération : montant, catégorie, moyen de paiement, client ou produit lorsque c’est
+          possible. Aucune écriture financière n’est enregistrée sans votre confirmation explicite.
+        </p>
+        <p>
+          Avant de confirmer, relisez l’aperçu. Un message peut être mal compris, surtout lorsqu’un
+          montant, un produit ou un client est ambigu. Si l’aperçu ne correspond pas à ce que vous
+          avez voulu dire, corrigez-le ou annulez-le : ne confirmez jamais un aperçu que vous
+          n’avez pas vérifié.
+        </p>
+        <p>
+          Les analyses et les résumés produits par l’assistant sont calculés à partir des opérations
+          enregistrées. Ils expliquent votre activité telle qu’elle est déclarée, ils ne la
+          remplacent pas.
+        </p>
+
+        <h2>4. Vos responsabilités sur les données du commerce</h2>
+        <p>
+          Vous êtes responsable de l’exactitude des ventes, des dépenses, des crédits, des
+          remboursements, des prix, des stocks et des déclarations de caisse que vous enregistrez
+          ou confirmez.
+        </p>
+        <p>
+          C’est également vous qui décidez quelles informations sur vos clients vous enregistrez
+          (nom, numéro, montant dû, échéance). Vous devez disposer du droit de les traiter et
+          d’informer vos clients lorsque la loi l’exige.
+        </p>
+        <p>
+          La clôture de caisse compare votre comptage manuel à vos enregistrements. BizSense AI ne
+          modifie jamais votre solde réel sans votre accord.
+        </p>
+
+        <h2>5. Abonnements et prix</h2>
+        <p>
+          L’offre Découverte donne accès au service pendant 14 jours, sans carte bancaire et sans
+          engagement. Les offres Essentiel et Business sont ensuite proposées aux prix affichés sur
+          la page d’accueil au moment de l’activation (à ce jour : 5 500 FCFA par mois pour
+          Essentiel et 12 500 FCFA par mois pour Business).
+        </p>
+        <p>
+          L’activation d’une offre payante se fait auprès de l’équipe BizSense AI sur le canal
+          WhatsApp officiel. Le prix applicable, la date de début et les modalités de paiement et
+          de renouvellement vous sont confirmés avant tout règlement. Si un paiement n’est pas
+          réglé, l’accès aux fonctions payantes peut être suspendu après vous en avoir informé,
+          sans suppression immédiate de vos données.
+        </p>
+        <p>
+          Les prix s’entendent pour un commerce. Les taxes éventuellement applicables sont celles
+          qui figurent dans la confirmation remise lors de l’activation.
+        </p>
+
+        <h2>6. Usage acceptable</h2>
+        <p>Vous vous engagez à ne pas :</p>
         <ul>
-          <li>Ne pas utiliser le service pour des activités illégales.</li>
-          <li>Ne pas tenter d’accéder aux données d’un autre commerce.</li>
-          <li>Ne pas perturber le fonctionnement du service ou de ses hébergeurs.</li>
+          <li>utiliser le service pour une activité illégale ou frauduleuse ;</li>
+          <li>tenter d’accéder aux données d’un autre commerce ou de contourner les contrôles de sécurité ;</li>
+          <li>perturber le service, ses hébergeurs ou les services tiers utilisés, notamment WhatsApp ;</li>
+          <li>envoyer des messages automatisés massifs ou détourner l’assistant de sa fonction de suivi du commerce ;</li>
+          <li>usurper l’identité d’une autre personne ou d’un autre commerce.</li>
         </ul>
-
-        <h2>5. Disponibilité et évolution</h2>
         <p>
-          Le service peut évoluer, être interrompu pour maintenance ou être temporairement
-          indisponible. Les fonctionnalités présentées comme disponibles le sont à la date de
-          cette page.
+          Nous pouvons suspendre ou limiter un compte en cas de fraude avérée, d’attaque ou de
+          risque pour la sécurité des autres commerces.
         </p>
 
-        <h2>6. Portée du service</h2>
+        <h2>7. Disponibilité et services tiers</h2>
         <p>
-          BizSense AI est un outil de suivi et d’aide à la compréhension de votre activité. Il ne
-          remplace pas un comptable, un conseil fiscal ou une obligation légale.
+          BizSense AI dépend de services tiers, notamment WhatsApp exploité par Meta, ainsi que de
+          nos hébergeurs. Le service peut être interrompu pour maintenance, ou temporairement sans
+          préavis lorsque la sécurité l’exige. Nous cherchons à vous informer des interruptions
+          prévues sur la page d’accueil ou dans l’espace marchand.
+        </p>
+        <p>
+          Les fonctionnalités présentées comme disponibles le sont à la date de cette page.
+          Certaines fonctions peuvent évoluer ou être retirées ; vos données enregistrées restent
+          accessibles pendant la durée de votre compte.
         </p>
 
-        <h2>7. Données personnelles</h2>
+        <h2>8. Propriété intellectuelle et vos données</h2>
         <p>
-          Le traitement des données est décrit dans la
+          Le service, son nom, son logo et ses écrans appartiennent à BizSense AI ou à ses
+          concédants. Ces conditions ne vous transfèrent aucun droit de propriété intellectuelle
+          sur le service.
+        </p>
+        <p>
+          Les données que vous enregistrez dans votre commerce restent les vôtres. Vous nous
+          autorisez à les traiter uniquement pour fournir le service, comme décrit dans notre
+          <a href="/privacy">politique de confidentialité</a>.
+        </p>
+
+        <h2>9. Données personnelles</h2>
+        <p>
+          Le traitement de vos données personnelles est décrit dans la
           <a href="/privacy">politique de confidentialité</a>. Vous pouvez demander l’accès, la
-          correction ou la suppression de vos données en utilisant le canal de contact officiel
-          indiqué sur la page d’accueil.
+          correction ou la suppression de vos données en nous contactant par le canal officiel
+          indiqué en fin de page.
         </p>
 
-        <h2>8. Contact</h2>
+        <h2>10. Responsabilité</h2>
+        <p>
+          BizSense AI met en place des garde-fous importants : confirmation avant enregistrement,
+          séparation des données entre commerces et historique des opérations. Malgré cela, aucune
+          extraction automatique n’est parfaite. Vous restez responsable des opérations que vous
+          confirmez et des décisions que vous prenez à partir des analyses affichées.
+        </p>
+        <p>
+          Dans les limites permises par la loi, BizSense AI ne peut pas être tenu responsable des
+          pertes indirectes, par exemple une perte de clientèle, résultant d’une information mal
+          comprise par l’assistant et confirmée sans relecture, d’une interruption d’un service
+          tiers ou d’une mauvaise utilisation du service.
+        </p>
+
+        <h2>11. Suspension et fin du service</h2>
+        <p>
+          Vous pouvez cesser d’utiliser le service à tout moment. Vous pouvez demander la
+          suppression de votre compte et de vos données auprès du contact indiqué ci-dessous ; la
+          liaison WhatsApp peut être retirée à tout moment depuis l’espace marchand.
+        </p>
+        <p>
+          En cas de manquement grave à ces conditions, de fraude ou de risque immédiat pour la
+          sécurité, nous pouvons suspendre l’accès au compte concerné, après vous en avoir informé
+          lorsque cela est possible.
+        </p>
+
+        <h2>12. Modifications des conditions</h2>
+        <p>
+          Nous pouvons mettre à jour ces conditions lorsque le service ou la loi évolue. La date en
+          haut de cette page indique la dernière version. Lorsqu’une modification change
+          substantiellement vos droits, nous l’annonçons sur la page d’accueil avant son entrée en
+          vigueur. Continuer à utiliser le service après cette date vaut acceptation de la nouvelle
+          version.
+        </p>
+
+        <h2>13. Droit applicable et règlement amiable</h2>
+        <p>
+          Pour toute difficulté, contactez-nous d’abord : nous chercherons une solution amiable
+          avec vous. Ces conditions sont régies par le droit togolais, sous réserve des dispositions
+          légales impératives qui vous protègent dans votre pays de résidence.
+        </p>
+
         <div class="contact">
           <strong>Une question sur ces conditions ?</strong>
           <p>
-            Le numéro WhatsApp officiel est bientôt disponible. En attendant, consultez la
-            <a href="/">page d’accueil</a> pour connaître le canal officiel BizSense AI.
+            Écrivez à l’assistant WhatsApp BizSense AI au
+            <a href="https://wa.me/22873394050" target="_blank" rel="noreferrer">+228 73 39 40 50</a>
+            (canal automatisé). Pour joindre l’assistance humaine, utilisez les coordonnées
+            affichées sur la <a href="/#accueil">page d’accueil</a>.
           </p>
         </div>
       </main>
@@ -332,6 +458,8 @@
       <div class="footer">
         <span>© 2026 BizSense AI</span>
         <span>
+          <a href="/privacy">Politique de confidentialité</a>
+          ·
           <a href="/#connexion">Connexion</a>
           ·
           <a href="/#accueil">Accueil</a>

@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { assistantApi } from '../lib/api.js'
 import PendingPreview from '../components/PendingPreview.jsx'
+import { Icon } from '../components/Icon.jsx'
+import { PageHeader } from '../components/ui.jsx'
 import { useUI } from '../components/modals.jsx'
 import { useStore } from '../lib/store.jsx'
 
@@ -24,23 +26,8 @@ const FILTER_CHIPS = [
   { label: 'Langue', text: 'langue' },
 ]
 
-const bubbleStyle = {
-  user: {
-    alignSelf: 'flex-end',
-    background: '#0B3A30',
-    color: '#fff',
-    borderRadius: '14px 14px 4px 14px',
-  },
-  assistant: {
-    alignSelf: 'flex-start',
-    background: '#EEF3F1',
-    color: '#122019',
-    borderRadius: '14px 14px 14px 4px',
-  },
-}
-
 export default function TextAssistant() {
-  const { businessId } = useStore()
+  const { businessId, business } = useStore()
   const { openAddTransaction } = useUI()
   const [text, setText] = useState('')
   const [busy, setBusy] = useState(false)
@@ -200,99 +187,125 @@ export default function TextAssistant() {
   }
 
   return (
-    <div className="page" style={{ maxWidth: 760, margin: '0 auto', display: 'flex', flexDirection: 'column', gap: 12 }}>
-      <h1>Assistant texte</h1>
-      <p>Écris normalement, comme sur WhatsApp. BizSense prépare l’opération, rien n’est enregistré sans ta confirmation.</p>
+    <div className="page text-assistant-page">
+      <PageHeader
+        eyebrow="Assistant texte"
+        title="Écrivez comme sur WhatsApp."
+        subtitle="BizSense prépare l’opération. Rien n’est enregistré sans votre confirmation."
+      />
 
-      <div role="log" aria-label="Conversation" style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-        {turns.map((turn, index) => (
-          <div
-            key={index}
-            style={{
-              ...bubbleStyle[turn.role],
-              padding: '10px 12px',
-              maxWidth: '88%',
-              whiteSpace: 'pre-wrap',
-            }}
-          >
-            {turn.text}
+      <section className="ta" aria-label="Assistant texte BizSense AI">
+        <header className="ta__head">
+          <span className="ta__avatar">
+            <Icon name="chat" size={19} />
+          </span>
+          <div className="ta__identity">
+            <strong>BizSense AI</strong>
+            <span>{business?.name || 'Votre commerce'} · conversation écrite</span>
           </div>
-        ))}
-        {turns.length === 0 && !busy ? (
-          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
-            {SUGGESTIONS.map((suggestion) => (
-              <button
-                key={suggestion}
-                type="button"
-                className="btn btn--ghost btn--sm"
-                onClick={() => submitText(suggestion)}
-                disabled={busy}
-              >
-                {suggestion}
+          <span className="badge badge--lime ta__state">Prêt</span>
+        </header>
+
+        <div className="ta__log" role="log" aria-label="Conversation">
+          {turns.map((turn, index) => (
+            <div key={index} className={`ta__bubble ta__bubble--${turn.role}`}>
+              {turn.text}
+            </div>
+          ))}
+          {turns.length === 0 && !busy ? (
+            <div className="ta__empty">
+              <div className="ta__bubble ta__bubble--assistant">
+                Bonjour. Dites-moi ce qui s’est passé au commerce, je prépare l’opération.
+              </div>
+              <p className="ta__hint">Quelques exemples pour commencer</p>
+              <div className="ta__suggestions">
+                {SUGGESTIONS.map((suggestion) => (
+                  <button
+                    key={suggestion}
+                    type="button"
+                    className="btn btn--ghost btn--sm"
+                    onClick={() => submitText(suggestion)}
+                    disabled={busy}
+                  >
+                    {suggestion}
+                  </button>
+                ))}
+              </div>
+            </div>
+          ) : null}
+          {busy ? (
+            <div className="ta__status" aria-live="polite">BizSense analyse…</div>
+          ) : null}
+          <div ref={endRef} />
+        </div>
+
+        {error ? (
+          <p className="mode-banner mode-banner--error ta__error" role="alert">{error}</p>
+        ) : null}
+
+        {pendingId ? (
+          <div className="ta__pending">
+            <div className="ta__pending-head">
+              <span className="badge badge--outline">À confirmer</span>
+              <span className="tiny muted">Vérifiez avant d’enregistrer</span>
+            </div>
+            {pendingPayload ? (
+              <PendingPreview pending={{ payload: pendingPayload }} />
+            ) : pendingText ? (
+              <span className="ta__pending-text">{pendingText}</span>
+            ) : null}
+            <div className="ta__pending-actions">
+              <button type="button" className="btn btn--primary btn--sm" onClick={confirm} disabled={busy}>
+                Confirmer
               </button>
-            ))}
+              <button type="button" className="btn btn--ghost btn--sm" onClick={cancel} disabled={busy}>
+                Annuler
+              </button>
+            </div>
           </div>
         ) : null}
-        {busy ? <div aria-live="polite" style={{ alignSelf: 'flex-start', opacity: 0.7 }}>Analyse…</div> : null}
-        <div ref={endRef} />
-      </div>
 
-      {error ? <p role="alert">{error}</p> : null}
-
-      {pendingId ? (
-        <div style={{ display: 'grid', gap: 8, border: '1px solid #d8e2de', borderRadius: 12, padding: 12 }}>
-          <strong>À confirmer</strong>
-          {pendingPayload ? (
-            <PendingPreview pending={{ payload: pendingPayload }} />
-          ) : pendingText ? (
-            <span style={{ whiteSpace: 'pre-wrap' }}>{pendingText}</span>
-          ) : null}
-          <div style={{ display: 'flex', gap: 8 }}>
-            <button type="button" className="btn btn--primary btn--sm" onClick={confirm} disabled={busy}>Confirmer</button>
-            <button type="button" className="btn btn--ghost btn--sm" onClick={cancel} disabled={busy}>Annuler</button>
-          </div>
+        <div className="ta__filters" aria-label="Filtres rapides">
+          {FILTER_CHIPS.map((chip) => (
+            <button
+              key={chip.label}
+              type="button"
+              className="ta__chip"
+              onClick={() => submitText(chip.text)}
+              disabled={busy}
+            >
+              {chip.label}
+            </button>
+          ))}
         </div>
-      ) : null}
 
-      <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }} aria-label="Filtres rapides">
-        {FILTER_CHIPS.map((chip) => (
-          <button
-            key={chip.label}
-            type="button"
-            className="btn btn--ghost btn--sm"
-            onClick={() => submitText(chip.text)}
-            disabled={busy}
-          >
-            {chip.label}
-          </button>
-        ))}
-      </div>
-
-      <form
-        onSubmit={(event) => {
-          event.preventDefault()
-          submitText(text)
-        }}
-        style={{ display: 'grid', gap: 12, position: 'sticky', bottom: 0, background: 'inherit', paddingTop: 8, paddingBottom: 8 }}
-      >
-        <textarea
-          value={text}
-          onChange={(e) => setText(e.target.value)}
-          onKeyDown={(e) => {
-            if (e.key === 'Enter' && !e.shiftKey) {
-              e.preventDefault()
-              submitText(text)
-            }
+        <form
+          className="ta__composer"
+          onSubmit={(event) => {
+            event.preventDefault()
+            submitText(text)
           }}
-          rows={3}
-          placeholder="Ex. : j'ai vendu 3 sacs de riz à 12000 et dépensé 3000 transport"
-          aria-label="Ton message à l’assistant"
-          style={{ width: '100%' }}
-        />
-        <button type="submit" className="btn btn--primary" disabled={busy || !text.trim()}>
-          {busy ? 'Analyse…' : 'Envoyer'}
-        </button>
-      </form>
+        >
+          <textarea
+            className="textarea ta__input"
+            value={text}
+            onChange={(e) => setText(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter' && !e.shiftKey) {
+                e.preventDefault()
+                submitText(text)
+              }
+            }}
+            rows={3}
+            placeholder="Ex. : j’ai vendu 3 sacs de riz à 12 000 et dépensé 3 000 transport"
+            aria-label="Votre message à l’assistant"
+          />
+          <button type="submit" className="btn btn--primary ta__send" disabled={busy || !text.trim()}>
+            {busy ? 'Analyse…' : 'Envoyer'}
+            <Icon name="arrowRight" size={14} />
+          </button>
+        </form>
+      </section>
     </div>
   )
 }

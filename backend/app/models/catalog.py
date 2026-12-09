@@ -40,6 +40,7 @@ class Product(Base):
     unit: Mapped[str] = mapped_column(String(32), nullable=False, default="pièce")
     purchase_price: Mapped[int | None] = mapped_column(Integer, nullable=True)
     sale_price: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    image_url: Mapped[str | None] = mapped_column(String(1024), nullable=True)
     # Le suivi de stock est opt-in : un produit existant sans inventaire peut
     # continuer à être vendu sans bloquer une vente. Dès qu'il est activé, une
     # vente sans stock suffisant est refusée.

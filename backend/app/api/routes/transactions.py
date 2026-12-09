@@ -1,3 +1,5 @@
+from datetime import date
+
 from fastapi import APIRouter, Depends, Header, HTTPException, Request, Response, status
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -19,6 +21,7 @@ from app.services.authorization_service import (
     resolve_business_id,
     scope_to_authorized_businesses,
 )
+from app.services.financial_calendar import end_of_day, start_of_day
 from app.services.transaction_service import (
     TransactionServiceError,
     cancel_transaction,
@@ -67,6 +70,8 @@ def create_transaction_endpoint(
 @router.get("", response_model=list[TransactionRead])
 def list_transactions(
     business_id: str | None = None,
+    occurred_from: date | None = None,
+    occurred_to: date | None = None,
     limit: int = Depends(page_limit),
     offset: int = Depends(page_offset),
     db: Session = Depends(get_db),
@@ -81,6 +86,10 @@ def list_transactions(
     )
     if stmt is None:
         return []
+    if occurred_from is not None:
+        stmt = stmt.where(Transaction.occurred_at >= start_of_day(occurred_from))
+    if occurred_to is not None:
+        stmt = stmt.where(Transaction.occurred_at <= end_of_day(occurred_to))
     txs = db.execute(stmt.offset(offset).limit(limit)).scalars().all()
     return [TransactionRead.model_validate(tx) for tx in txs]
 

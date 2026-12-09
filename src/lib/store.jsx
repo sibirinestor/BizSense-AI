@@ -1,5 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react'
 import { applyDemoClose } from './demoClose.js'
+import { applyDemoCatalogueAction } from './demoCatalogue.js'
 import {
   WEEK,
   balances as seedBalances,
@@ -8,6 +9,8 @@ import {
   previousClose,
   previousWeeks,
   seedCredits,
+  seedCategories,
+  seedProducts,
   seedTransactions,
   user as seedUser,
 } from '../data/demo.js'
@@ -46,6 +49,7 @@ import {
   dailySeriesForRange,
   isoDate,
   monthBounds,
+  parseIso,
   percentDelta,
   shiftWeek,
   statsForRange,
@@ -132,6 +136,8 @@ const demoInitialState = {
   user: seedUser,
   transactions: seedTransactions,
   credits: seedCredits,
+  products: seedProducts,
+  categories: seedCategories,
   balances: seedBalances,
   notifications: seedNotifications,
   weekKey: WEEK.start,
@@ -153,13 +159,15 @@ function nowLabel() {
 }
 
 function clockLabel(iso) {
-  if (!iso) return '—'
+  if (!iso) return ''
   const d = new Date(iso)
-  if (Number.isNaN(d.getTime())) return '—'
+  if (Number.isNaN(d.getTime())) return ''
   return d.toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' })
 }
 
 export function appReducer(state, action) {
+  const catalogueState = applyDemoCatalogueAction(state, action)
+  if (catalogueState) return catalogueState
   switch (action.type) {
     case 'add-transaction': {
       const tx = action.payload
@@ -201,7 +209,7 @@ export function appReducer(state, action) {
         const credit = {
           id: `cr-${Date.now()}`,
           name: tx.customer,
-          phone: tx.phone || '—',
+          phone: tx.phone || '·',
           neighborhood: state.business.neighborhood,
           balance: tx.amount,
           dueDate: tx.dueDate || tx.date,
@@ -640,7 +648,10 @@ export function StoreProvider({ children }) {
   const dispatchAction = useCallback(
     (action) => {
       if (modeRef.current === 'live') {
-        if (action.type === 'set-week') return
+        if (action.type === 'set-week') {
+          setApp((prev) => ({ ...prev, weekKey: action.payload }))
+          return
+        }
         notify(
           'Action indisponible',
           'Cette action ne modifie pas vos données. Utilisez l’assistant ou ajoutez l’opération depuis le formulaire.',
@@ -656,10 +667,73 @@ export function StoreProvider({ children }) {
 
   const refreshCurrent = useCallback(() => refresh(businessId()), [businessId, refresh])
 
+  /* En mode réel, la semaine sélectionnée peut être antérieure à la semaine
+     courante : on charge ses opérations (et celles de la semaine précédente
+     pour les écarts) depuis l'API, puis on les fusionne au registre déjà
+     chargé. Sans cela, seules les 200 dernières opérations seraient filtrées. */
+  useEffect(() => {
+    if (mode !== 'live') return undefined
+    const businessId = auth.businessIds?.[0]
+    if (!businessId) return undefined
+    const currentBounds = weekBounds(new Date())
+    const knownStarts = Array.from({ length: 8 }, (_, i) => shiftWeek(currentBounds, -i).start)
+    const weeksAgo = knownStarts.includes(app.weekKey)
+      ? Math.round((parseIso(currentBounds.start).getTime() - parseIso(app.weekKey).getTime()) / (7 * 86400000))
+      : 0
+    const selected = shiftWeek(currentBounds, -weeksAgo)
+    const previous = shiftWeek(selected, -1)
+    let cancelled = false
+    ;(async () => {
+      try {
+        const [selectedRows, previousRows] = await Promise.all([
+          transactionsApi.list(businessId, { from: selected.start, to: selected.end, limit: 500 }),
+          transactionsApi.list(businessId, { from: previous.start, to: previous.end, limit: 500 }),
+        ])
+        if (cancelled) return
+        const incoming = [...(selectedRows || []), ...(previousRows || [])].map(adaptTransaction)
+        if (!incoming.length) return
+        setLive((prev) => {
+          const byId = new Map(prev.transactions.map((tx) => [tx.id, tx]))
+          incoming.forEach((tx) => byId.set(tx.id, tx))
+          const merged = [...byId.values()].sort((a, b) =>
+            `${b.date}${b.time || ''}`.localeCompare(`${a.date}${a.time || ''}`),
+          )
+          return { ...prev, transactions: merged }
+        })
+      } catch (error) {
+        if (!cancelled) {
+          notify(
+            'Période indisponible',
+            error?.message || 'Impossible de charger les opérations de cette semaine.',
+          )
+        }
+      }
+    })()
+    return () => {
+      cancelled = true
+    }
+  }, [mode, app.weekKey, auth, notify])
+
   /* ------------------------------- Mutations ------------------------------- */
 
   const createProduct = useCallback(
     async (payload) => {
+      if (modeRef.current !== 'live') {
+        const product = {
+          id: `local-${Date.now()}`,
+          name: payload.name,
+          categoryId: payload.category_id || null,
+          unit: payload.unit,
+          purchasePrice: payload.purchase_price ?? null,
+          salePrice: payload.sale_price ?? null,
+          imageUrl: payload.image_url || null,
+          trackStock: Boolean(payload.track_stock),
+          quantity: payload.initial_quantity ?? 0,
+          isActive: true,
+        }
+        dispatchAction({ type: 'demo-add-product', payload: product })
+        return product
+      }
       await catalogApi.createProduct(businessId(), payload)
       await refreshCurrent()
     },
@@ -668,6 +742,20 @@ export function StoreProvider({ children }) {
 
   const updateProduct = useCallback(
     async (id, payload) => {
+      if (modeRef.current !== 'live') {
+        const patch = {}
+        if ('name' in payload) patch.name = payload.name
+        if ('category_id' in payload) patch.categoryId = payload.category_id
+        if ('unit' in payload) patch.unit = payload.unit
+        if ('purchase_price' in payload) patch.purchasePrice = payload.purchase_price
+        if ('sale_price' in payload) patch.salePrice = payload.sale_price
+        if ('image_url' in payload) patch.imageUrl = payload.image_url
+        if ('track_stock' in payload) patch.trackStock = payload.track_stock
+        if ('quantity' in payload) patch.quantity = payload.quantity
+        if ('is_active' in payload) patch.isActive = payload.is_active
+        dispatchAction({ type: 'demo-update-product', payload: { id, patch } })
+        return
+      }
       await catalogApi.updateProduct(businessId(), id, payload)
       await refreshCurrent()
     },
@@ -676,6 +764,10 @@ export function StoreProvider({ children }) {
 
   const toggleProduct = useCallback(
     async (id, isActive) => {
+      if (modeRef.current !== 'live') {
+        dispatchAction({ type: 'demo-update-product', payload: { id, patch: { isActive } } })
+        return
+      }
       await catalogApi.updateProduct(businessId(), id, { is_active: isActive })
       await refreshCurrent()
     },
@@ -684,6 +776,11 @@ export function StoreProvider({ children }) {
 
   const createCategory = useCallback(
     async (name) => {
+      if (modeRef.current !== 'live') {
+        const category = { id: `local-cat-${Date.now()}`, name, isActive: true }
+        dispatchAction({ type: 'demo-add-category', payload: category })
+        return category
+      }
       await catalogApi.createCategory(businessId(), { name })
       await refreshCurrent()
     },
@@ -692,6 +789,10 @@ export function StoreProvider({ children }) {
 
   const renameCategory = useCallback(
     async (id, name) => {
+      if (modeRef.current !== 'live') {
+        dispatchAction({ type: 'demo-rename-category', payload: { id, name } })
+        return
+      }
       await catalogApi.updateCategory(businessId(), id, { name })
       await refreshCurrent()
     },
@@ -700,6 +801,10 @@ export function StoreProvider({ children }) {
 
   const deleteCategory = useCallback(
     async (id) => {
+      if (modeRef.current !== 'live') {
+        dispatchAction({ type: 'demo-delete-category', payload: { id } })
+        return
+      }
       await catalogApi.deleteCategory(businessId(), id)
       await refreshCurrent()
     },
@@ -927,14 +1032,26 @@ export function StoreProvider({ children }) {
 
   /* ------------------------------ Valeurs dérivées ------------------------------ */
 
-  const liveWeek = useMemo(() => {
+  const liveWeeks = useMemo(() => {
     const bounds = weekBounds(new Date())
-    return { key: bounds.start, start: bounds.start, end: bounds.end, label: 'Semaine en cours', current: true }
+    return Array.from({ length: 8 }, (_, i) => {
+      const shifted = shiftWeek(bounds, -i)
+      return {
+        key: shifted.start,
+        start: shifted.start,
+        end: shifted.end,
+        label: i === 0 ? 'Semaine en cours' : i === 1 ? 'Semaine dernière' : `Il y a ${i} semaines`,
+        current: i === 0,
+      }
+    })
   }, [])
 
+  const liveWeek = liveWeeks[0]
+
   const demoWeek = WEEKS.find((w) => w.key === app.weekKey) || WEEKS[0]
-  const week = isLive ? liveWeek : demoWeek
-  const weeks = isLive ? [liveWeek] : WEEKS
+  const selectedLiveWeek = liveWeeks.find((w) => w.key === app.weekKey) || liveWeek
+  const week = isLive ? selectedLiveWeek : demoWeek
+  const weeks = isLive ? liveWeeks : WEEKS
 
   const liveName =
     auth.user?.display_name?.trim() ||
@@ -944,10 +1061,10 @@ export function StoreProvider({ children }) {
   const business = isLive
     ? {
         name: liveName,
-        type: '—',
-        city: '—',
-        neighborhood: '—',
-        phone: auth.user?.phone_number || '—',
+        type: 'Non renseigné',
+        city: 'Non renseigné',
+        neighborhood: 'Non renseigné',
+        phone: auth.user?.phone_number || 'Non renseigné',
         currency: 'FCFA (XOF)',
         language: 'Français',
         timezone: 'Africa/Lomé',
@@ -1036,8 +1153,8 @@ export function StoreProvider({ children }) {
       : (app.notifications || []).length,
     sales: isLive ? live.sales : [],
     pendingSales,
-    products: isLive ? live.products : [],
-    categories: isLive ? live.categories : [],
+    products: isLive ? live.products : app.products || [],
+    categories: isLive ? live.categories : app.categories || [],
     todayStats,
 
     // chargement

@@ -59,20 +59,20 @@ export default function AdminTransactionDetail({ transactionId }) {
             </header>
             <dl className="admin-kv admin-kv--detail">
               <div><dt>Identifiant</dt><dd className="admin-kv__mono">{tx.id}</dd></div>
-              <div><dt>Commerce</dt><dd>{tx.business_name || tx.business_id || '—'}</dd></div>
-              <div><dt>Compte</dt><dd className="admin-kv__mono">{tx.account_id || '—'}</dd></div>
-              <div><dt>Compte lié</dt><dd className="admin-kv__mono">{tx.counter_account_id || '—'}</dd></div>
+              <div><dt>Commerce</dt><dd>{tx.business_name || tx.business_id || '·'}</dd></div>
+              <div><dt>Compte</dt><dd className="admin-kv__mono">{tx.account_id || '·'}</dd></div>
+              <div><dt>Compte lié</dt><dd className="admin-kv__mono">{tx.counter_account_id || '·'}</dd></div>
               <div><dt>Date d’opération</dt><dd>{formatAdminDateTime(tx.occurred_at)}</dd></div>
               <div><dt>Devise</dt><dd>{tx.currency}</dd></div>
-              <div><dt>Moyen de paiement</dt><dd>{tx.payment_method || '—'}</dd></div>
-              <div><dt>Catégorie</dt><dd>{tx.category || '—'}</dd></div>
-              <div><dt>Description</dt><dd>{tx.description || '—'}</dd></div>
-              <div><dt>Référence</dt><dd className="admin-kv__mono">{tx.reference || '—'}</dd></div>
-              <div><dt>Écriture d’annulation</dt><dd className="admin-kv__mono">{tx.reversalOfId || tx.reversal_of_id || '—'}</dd></div>
-              <div><dt>Client lié</dt><dd className="admin-kv__mono">{tx.customerId || tx.customer_id || '—'}</dd></div>
-              <div><dt>Créance liée</dt><dd className="admin-kv__mono">{tx.receivableId || tx.related_receivable_id || '—'}</dd></div>
-              <div><dt>Vente liée</dt><dd className="admin-kv__mono">{tx.saleId || tx.sale_id || '—'}</dd></div>
-              <div><dt>Clé d’idempotence</dt><dd className="admin-kv__mono">{tx.idempotencyKey || tx.idempotency_key || '—'}</dd></div>
+              <div><dt>Moyen de paiement</dt><dd>{tx.payment_method || '·'}</dd></div>
+              <div><dt>Catégorie</dt><dd>{tx.category || '·'}</dd></div>
+              <div><dt>Description</dt><dd>{tx.description || '·'}</dd></div>
+              <div><dt>Référence</dt><dd className="admin-kv__mono">{tx.reference || '·'}</dd></div>
+              <div><dt>Écriture d’annulation</dt><dd className="admin-kv__mono">{tx.reversalOfId || tx.reversal_of_id || '·'}</dd></div>
+              <div><dt>Client lié</dt><dd className="admin-kv__mono">{tx.customerId || tx.customer_id || '·'}</dd></div>
+              <div><dt>Créance liée</dt><dd className="admin-kv__mono">{tx.receivableId || tx.related_receivable_id || '·'}</dd></div>
+              <div><dt>Vente liée</dt><dd className="admin-kv__mono">{tx.saleId || tx.sale_id || '·'}</dd></div>
+              <div><dt>Clé d’idempotence</dt><dd className="admin-kv__mono">{tx.idempotencyKey || tx.idempotency_key || '·'}</dd></div>
             </dl>
           </section>
 

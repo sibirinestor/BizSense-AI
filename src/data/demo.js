@@ -45,7 +45,7 @@ export const notifications = [
   {
     id: 'n2',
     title: 'Votre résumé hebdomadaire est prêt',
-    text: 'Semaine 46 · 09 – 15 novembre.',
+    text: 'Semaine 46 · du 9 au 15 novembre.',
     time: 'Ce matin à 08:00',
     to: '/rapports',
   },
@@ -245,8 +245,26 @@ export const seedCredits = [
 ]
 
 /* Agrégats mensuels (octobre – novembre), utilisés par le rapport mensuel. */
+export const seedCategories = [
+  { id: 'cat-epicerie', name: 'Épicerie', isActive: true },
+  { id: 'cat-boissons', name: 'Boissons', isActive: true },
+  { id: 'cat-maison', name: 'Maison', isActive: true },
+  { id: 'cat-frais', name: 'Produits frais', isActive: true },
+]
+
+export const seedProducts = [
+  { id: 'prod-riz', name: 'Riz local 25 kg', categoryId: 'cat-epicerie', unit: 'sac', purchasePrice: 32000, salePrice: 36000, imageUrl: null, trackStock: true, quantity: 14, isActive: true },
+  { id: 'prod-huile', name: 'Huile végétale 1 L', categoryId: 'cat-epicerie', unit: 'litre', purchasePrice: 1750, salePrice: 2200, imageUrl: null, trackStock: true, quantity: 48, isActive: true },
+  { id: 'prod-lait', name: 'Lait en poudre 400 g', categoryId: 'cat-epicerie', unit: 'paquet', purchasePrice: 2400, salePrice: 2900, imageUrl: null, trackStock: true, quantity: 26, isActive: true },
+  { id: 'prod-eau', name: 'Eau minérale 1,5 L x6', categoryId: 'cat-boissons', unit: 'carton', purchasePrice: 1800, salePrice: 2400, imageUrl: null, trackStock: true, quantity: 30, isActive: true },
+  { id: 'prod-soda', name: 'Boisson gazeuse 1,5 L', categoryId: 'cat-boissons', unit: 'bidon', purchasePrice: 700, salePrice: 1000, imageUrl: null, trackStock: false, quantity: null, isActive: true },
+  { id: 'prod-detergent', name: 'Détergent en poudre 1 kg', categoryId: 'cat-maison', unit: 'paquet', purchasePrice: 1600, salePrice: 2000, imageUrl: null, trackStock: true, quantity: 22, isActive: true },
+  { id: 'prod-savon', name: 'Savon de ménage 250 g', categoryId: 'cat-maison', unit: 'pièce', purchasePrice: 450, salePrice: 600, imageUrl: null, trackStock: false, quantity: null, isActive: true },
+  { id: 'prod-oeufs', name: 'Œufs frais x30', categoryId: 'cat-frais', unit: 'carton', purchasePrice: 2800, salePrice: 3400, imageUrl: null, trackStock: true, quantity: 9, isActive: true },
+]
+
 export const monthlySnapshot = {
-  label: 'Octobre – novembre 2026',
+  label: 'Octobre · novembre 2026',
   sales: 1940000,
   expenses: 690000,
   transactions: 268,

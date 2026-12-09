@@ -72,8 +72,9 @@ def test_reference_scenario_unknown_products_are_free_and_price_is_clarified(
     assert "Vital d'eau vital : 2 × 8 000 FCFA = 16 000 FCFA" in body
     assert "Total : 20 800 FCFA" in body
     assert "produit libre" in body.lower()
-    assert "stock non mis à jour" in body.lower()
-    assert "aucune fiche" in body.lower()
+    assert "produits libres :" in body.lower()
+    assert "stock non mis à jour" not in body.lower()
+    assert "aucune fiche" not in body.lower()
     assert _sales(db_session) == []
 
     body = _body(_sim(client, number, "1"))

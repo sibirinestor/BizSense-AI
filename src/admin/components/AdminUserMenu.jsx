@@ -78,7 +78,7 @@ export function AdminUserMenu() {
             </span>
             <div>
               <strong>{admin?.display_name || 'Administrateur'}</strong>
-              <span>{admin?.email || '—'}</span>
+              <span>{admin?.email || '·'}</span>
             </div>
           </div>
           <button

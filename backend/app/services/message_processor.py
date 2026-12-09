@@ -1669,6 +1669,13 @@ async def _handle_awaiting_confirmation(
     if any(marker in _lower for marker in _correction_markers):
         return await _handle_correction(db, provider, conversation, wa_id, text)
 
+    # Après une première correction, l'état revient en confirmation : les
+    # mots-clés de correction (« montant 3000 », « catégorie transport »)
+    # doivent continuer à être reconnus sans repasser par « modifier ».
+    _correction_keywords = ("montant", "catégorie", "categorie", "type ", "moyen ", "prix ")
+    if any(keyword in _lower for keyword in _correction_keywords) or _lower.startswith("client "):
+        return await _handle_correction(db, provider, conversation, wa_id, text)
+
     # Une question de consultation reste une question, même si une opération
     # attend une confirmation : on l'annule et on répond aux chiffres, sans
     # jamais écrire l'opération en attente.

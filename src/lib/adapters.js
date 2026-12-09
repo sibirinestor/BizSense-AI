@@ -142,8 +142,8 @@ export function adaptReceivable(receivable) {
     customerId: receivable.customer_id,
     saleId: receivable.sale_id || null,
     name: receivable.customer_name || 'Client',
-    phone: '—',
-    neighborhood: '—',
+    phone: '·',
+    neighborhood: '·',
     balance: outstanding,
     originalAmount: toInt(receivable.original_amount),
     paidAmount: toInt(receivable.original_amount) - outstanding,
@@ -199,6 +199,7 @@ export function adaptProduct(product) {
     unit: product.unit,
     purchasePrice: product.purchase_price,
     salePrice: product.sale_price,
+    imageUrl: product.image_url || null,
     isActive: product.is_active,
     updatedAt: product.updated_at,
   }

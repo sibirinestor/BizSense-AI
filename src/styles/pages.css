@@ -28,7 +28,7 @@
   font-weight: 700;
   letter-spacing: 0.14em;
   text-transform: uppercase;
-  color: #b9d3c9;
+  color: var(--on-dark-muted);
 }
 
 .balance__arrow {
@@ -66,7 +66,7 @@
 .balance__unit {
   font-size: 14px;
   font-weight: 500;
-  color: #b3cec4;
+  color: var(--green-200);
 }
 
 .balance__meta {
@@ -80,7 +80,7 @@
 
 .balance__caption {
   font-size: 11px;
-  color: #a9c6bd;
+  color: var(--on-dark-muted);
   line-height: 1.35;
 }
 
@@ -200,7 +200,7 @@
 
 .treasury__flow span {
   font-size: 11px;
-  color: #a9c6bd;
+  color: var(--on-dark-muted);
 }
 
 .treasury__flow strong {
@@ -280,7 +280,7 @@
   background: var(--cream);
 }
 .stat--cream .stat__label {
-  color: #8b7250;
+  color: var(--warn-ink);
 }
 .stat--cream .stat__foot {
   color: var(--warn-ink);
@@ -291,13 +291,13 @@
   color: #fff;
 }
 .stat--ink .stat__label {
-  color: #b9d3c9;
+  color: var(--on-dark-muted);
 }
 .stat--ink .stat__value {
   color: #fff;
 }
 .stat--ink .stat__foot {
-  color: #a9c6bd;
+  color: var(--on-dark-muted);
 }
 
 /* ---------------- Graphique ---------------- */
@@ -337,7 +337,7 @@
   background: var(--green-800);
 }
 .legend__swatch--muted {
-  background: #dbe3dc;
+  background: var(--green-100);
 }
 .legend__swatch--lime {
   background: var(--lime);
@@ -417,7 +417,7 @@
 }
 
 .chart__bar--expense {
-  background: #dbe3dc;
+  background: var(--green-100);
 }
 
 .chart__bar--accent {
@@ -485,7 +485,7 @@
 .insight__text {
   font-size: 12.5px;
   line-height: 1.55;
-  color: #3f5a53;
+  color: var(--ink-2);
   margin-top: 12px;
 }
 
@@ -895,7 +895,7 @@
 }
 
 .insight-card--cream .insight-card__num {
-  background: #f3e3c6;
+  background: var(--cream-deep);
   color: var(--warn-ink);
 }
 
@@ -956,7 +956,7 @@
 
 .big-insight__text {
   font-size: 12.5px;
-  color: #b9d3c9;
+  color: var(--on-dark-muted);
   margin-top: 12px;
   line-height: 1.5;
 }
@@ -975,13 +975,13 @@
 
 .big-insight__caption {
   font-size: 11.5px;
-  color: #b9d3c9;
+  color: var(--on-dark-muted);
   margin-top: 8px;
 }
 
 .big-insight__note {
   font-size: 10px;
-  color: #8fb3a8;
+  color: var(--on-dark-muted);
   margin-top: 18px;
 }
 
@@ -1337,12 +1337,12 @@
 
 .chat__sub {
   font-size: 10.5px;
-  color: #b9d3c9;
+  color: var(--on-dark-muted);
   margin-top: 2px;
 }
 
 .chat__body {
-  background: #e9efdd;
+  background: var(--green-050);
   padding: 18px 16px 20px;
   display: flex;
   flex-direction: column;
@@ -1476,7 +1476,7 @@
 
 .promise__text {
   font-size: 12px;
-  color: #b9d3c9;
+  color: var(--on-dark-muted);
   margin-top: 8px;
   line-height: 1.5;
 }
@@ -1499,7 +1499,7 @@
   font-weight: 700;
   letter-spacing: 0.14em;
   text-transform: uppercase;
-  color: #b9d3c9;
+  color: var(--on-dark-muted);
 }
 
 .amount-hero__field {
@@ -1528,7 +1528,7 @@
 
 .amount-hero__unit {
   font-size: 12.5px;
-  color: #b9d3c9;
+  color: var(--on-dark-muted);
   flex-shrink: 0;
 }
 
@@ -1574,7 +1574,7 @@
   font-weight: 700;
   letter-spacing: 0.13em;
   text-transform: uppercase;
-  color: #b9d3c9;
+  color: var(--on-dark-muted);
 }
 
 .customer-hero__value {
@@ -1586,7 +1586,7 @@
 
 .customer-hero__meta {
   font-size: 11px;
-  color: #b9d3c9;
+  color: var(--on-dark-muted);
   margin-top: 6px;
 }
 
@@ -1612,7 +1612,7 @@
 
 .cta-band__text {
   font-size: 12.5px;
-  color: #3f5a53;
+  color: var(--ink-2);
   margin-top: 4px;
 }
 
@@ -1983,7 +1983,7 @@
   }
 
   .summary-strip__label {
-    color: #b9d3c9;
+    color: var(--on-dark-muted);
   }
 
   .summary-strip__value {
@@ -2023,7 +2023,7 @@
   }
 
   .credits-stats > :first-child .stat__label {
-    color: #b9d3c9;
+    color: var(--on-dark-muted);
   }
 
   .credits-stats > :first-child .stat__value {
@@ -2031,7 +2031,7 @@
   }
 
   .credits-stats > :first-child .stat__foot {
-    color: #a9c6bd;
+    color: var(--on-dark-muted);
   }
 }
 
@@ -2177,7 +2177,7 @@
 .auth-intro__headline {
   max-width: 460px;
   color: var(--on-dark);
-  font-family: 'Prompt', var(--font);
+  font-family: var(--font-display);
   font-size: clamp(34px, 4.1vw, 56px);
   font-weight: 600;
   line-height: 1.06;
@@ -2247,7 +2247,7 @@
 
 .auth-card__title {
   margin: 0;
-  font-family: 'Prompt', var(--font);
+  font-family: var(--font-display);
   font-size: 32px;
   font-weight: 600;
   line-height: 1.1;
@@ -2350,7 +2350,7 @@
 }
 
 .auth-card .input:hover:not(:disabled) {
-  border-color: #c7bfae;
+  border-color: var(--line-strong);
 }
 
 .auth-card .input:focus {
@@ -2518,9 +2518,9 @@
   align-items: flex-start;
   gap: 9px;
   padding: 12px 14px;
-  border: 1px solid #edcabb;
+  border: 1px solid var(--cream-deep);
   border-radius: 12px;
-  background: #fdf1ec;
+  background: var(--danger-bg);
   color: var(--danger-ink);
   font-size: 12.5px;
   line-height: 1.5;

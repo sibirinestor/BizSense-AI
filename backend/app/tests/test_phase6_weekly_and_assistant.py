@@ -293,3 +293,39 @@ def test_bare_consultation_words_are_understood(client, auth_context, db_session
         reply = response.json()["outbound_messages"][0]["body_text"]
         assert "pas bien compris" not in reply.lower()
         assert expected.lower() in reply.lower()
+
+
+def test_health_message_no_duplicate_account_label_or_empty_evolution(
+    client, auth_context, db_session
+):
+    """Compte Mobile Money négatif : pas de « Mobile Money (Mobile Money) »,
+    et pas de comparaison détaillée contre une semaine précédente vide."""
+    mobile = _account(
+        db_session,
+        auth_context["business_id"],
+        opening=0,
+        account_type="mobile_money",
+    )
+    _tx(
+        db_session,
+        auth_context["business_id"],
+        mobile,
+        tx_type=TransactionType.EXPENSE,
+        amount=20500,
+        category="transport",
+        method=PaymentMethod.MOBILE_MONEY,
+    )
+    db_session.commit()
+
+    number = "+22873000005"
+    client.post("/api/simulate/whatsapp", json={"from_number": number, "text": "Bonjour"})
+    response = client.post(
+        "/api/simulate/whatsapp",
+        json={"from_number": number, "text": "Comment se porte mon commerce ?"},
+    )
+    assert response.status_code == 200
+    reply = response.json()["outbound_messages"][0]["body_text"]
+    assert "Mobile Money (Mobile Money)" not in reply
+    assert "argent attendu -20 500 FCFA" in reply
+    assert "Pas encore de période précédente pour comparer" in reply
+    assert "pourcentage non calculable" not in reply

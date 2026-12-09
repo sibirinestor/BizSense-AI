@@ -62,9 +62,9 @@ function channelLabel(channel) {
 }
 
 function formatStamp(iso) {
-  if (!iso) return '—'
+  if (!iso) return ''
   const date = new Date(iso)
-  if (Number.isNaN(date.getTime())) return '—'
+  if (Number.isNaN(date.getTime())) return ''
   return date.toLocaleString('fr-FR', {
     day: '2-digit',
     month: 'short',
@@ -307,7 +307,7 @@ export default function VoiceAssistant() {
     setAutoListenPending(false)
   }, [speakEnabled, stopSpeaking])
 
-  const lastSaved = business?.updated_at ? formatStamp(business.updated_at) : '—'
+  const lastSaved = business?.updated_at ? formatStamp(business.updated_at) : ''
 
   const leaveVoiceMode = () => navigate(readLastClassicPath())
 
@@ -630,7 +630,7 @@ export default function VoiceAssistant() {
           </span>
           <span className="voice__sync">
             <span className="dot dot--ok" />
-            {lastSaved === '—' ? 'Synchronisation…' : `À jour · ${lastSaved}`}
+            {!lastSaved ? 'Synchronisation…' : `À jour · ${lastSaved}`}
           </span>
         </div>
 

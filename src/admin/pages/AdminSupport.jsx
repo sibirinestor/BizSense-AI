@@ -86,7 +86,7 @@ export default function AdminSupport() {
       ),
     },
     { key: 'comments', label: 'Commentaires', render: (row) => (row.comments || []).length },
-    { key: 'created_at', label: 'Créé le', render: (row) => row.created_at ? row.created_at.slice(0, 10) : '—' },
+    { key: 'created_at', label: 'Créé le', render: (row) => row.created_at ? row.created_at.slice(0, 10) : '·' },
     {
       key: 'actions',
       label: 'Actions',
@@ -95,7 +95,7 @@ export default function AdminSupport() {
           <button type="button" className="admin-btn admin-btn--ghost admin-btn--sm" onClick={() => openDialog('comment', row)}>Commenter</button>
           <button type="button" className="admin-btn admin-btn--ghost admin-btn--sm" onClick={() => openDialog('update', row)}>Modifier</button>
         </div>
-      ) : '—',
+      ) : '·',
     },
   ]
 

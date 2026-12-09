@@ -8,6 +8,7 @@ import './styles/pages.css'
 import './styles/voice.css'
 import './styles/landing.css'
 import './styles/print.css'
+import './styles/platform.css'
 import './admin/styles/admin.css'
 
 ReactDOM.createRoot(document.getElementById('root')).render(

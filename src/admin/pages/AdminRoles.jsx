@@ -133,8 +133,8 @@ export default function AdminRoles() {
       label: 'Compte',
       render: (row) => (
         <span>
-          <strong>{row.display_name || '—'}</strong>
-          <small> · {row.email || '—'}</small>
+          <strong>{row.display_name || '·'}</strong>
+          <small> · {row.email || '·'}</small>
         </span>
       ),
     },
@@ -167,7 +167,7 @@ export default function AdminRoles() {
             </button>
           ) : null}
         </div>
-      ) : '—',
+      ) : '·',
     },
   ]
 

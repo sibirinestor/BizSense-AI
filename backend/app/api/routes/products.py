@@ -79,6 +79,7 @@ def create_product(
         unit=payload.unit,
         purchase_price=payload.purchase_price,
         sale_price=payload.sale_price,
+        image_url=payload.image_url,
         track_stock=bool(payload.track_stock or payload.initial_quantity is not None),
         quantity=payload.initial_quantity if payload.initial_quantity is not None else Decimal("0"),
     )
@@ -128,6 +129,8 @@ def update_product(
         product.purchase_price = payload.purchase_price
     if "sale_price" in payload.model_fields_set:
         product.sale_price = payload.sale_price
+    if "image_url" in payload.model_fields_set:
+        product.image_url = payload.image_url
     if "track_stock" in payload.model_fields_set and payload.track_stock is not None:
         product.track_stock = payload.track_stock
     if "quantity" in payload.model_fields_set and payload.quantity is not None:

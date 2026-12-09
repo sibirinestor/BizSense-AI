@@ -181,12 +181,79 @@ function AuthFeedback({ notice, error }) {
   )
 }
 
+const LIVE_SALES = [
+  { label: 'Vente de riz', amount: 12500 },
+  { label: 'Vente de boissons', amount: 4800 },
+  { label: 'Vente épicerie', amount: 7300 },
+  { label: 'Vente produits frais', amount: 2500 },
+]
+
+const LIVE_WEEK_BARS = [42, 63, 54, 78, 61, 92, 70]
+
+/* Aperçu vivant du registre : les ventes du jour s’additionnent au fil du temps. */
+function LiveRegisterPreview() {
+  const [count, setCount] = useState(3)
+  const [reducedMotion] = useState(
+    () =>
+      typeof window !== 'undefined' &&
+      typeof window.matchMedia === 'function' &&
+      window.matchMedia('(prefers-reduced-motion: reduce)').matches,
+  )
+
+  useEffect(() => {
+    if (reducedMotion) return undefined
+    const id = window.setInterval(() => setCount((value) => value + 1), 3600)
+    return () => window.clearInterval(id)
+  }, [reducedMotion])
+
+  const cycleTotal = LIVE_SALES.reduce((sum, sale) => sum + sale.amount, 0)
+  const fullCycles = Math.floor(count / LIVE_SALES.length)
+  const remainder = LIVE_SALES.slice(0, count % LIVE_SALES.length).reduce((sum, sale) => sum + sale.amount, 0)
+  const total = 38600 + fullCycles * cycleTotal + remainder
+  const lastSale = LIVE_SALES[(count - 1) % LIVE_SALES.length]
+
+  return (
+    <div className="auth-live" aria-hidden="true">
+      <div className="auth-live__head">
+        <span className="auth-live__dot" />
+        <span>Registre · aujourd’hui</span>
+        <span className="auth-live__tag">En direct</span>
+      </div>
+      <div className="auth-live__row">
+        <div>
+          <p className="auth-live__label">Ventes du jour</p>
+          <p className="auth-live__amount">
+            {total.toLocaleString('fr-FR')} <span>FCFA</span>
+          </p>
+          <p className="auth-live__last" key={count}>
+            <Icon name="plus" size={11} strokeWidth={2.6} />
+            {lastSale.label} · +{lastSale.amount.toLocaleString('fr-FR')} FCFA
+          </p>
+        </div>
+        <div className="auth-live__bars">
+          {LIVE_WEEK_BARS.map((height, index) => (
+            <span
+              key={index}
+              className={`auth-live__bar${height === 92 ? ' is-peak' : ''}`}
+              style={{ height: `${height}%`, animationDelay: `${index * 90}ms` }}
+            />
+          ))}
+        </div>
+      </div>
+    </div>
+  )
+}
+
 function AuthAside({ titleTop, titleBottom, lead }) {
   return (
     <section className="auth-intro" aria-label="Présentation de BizSense AI">
-      <Logo tone="light" />
+      <div className="auth-intro__top">
+        <Logo tone="light" />
+        <span className="auth-intro__badge">Espace marchand</span>
+      </div>
+
       <div className="auth-intro__message">
-        <p className="auth-eyebrow auth-eyebrow--light">Espace marchand</p>
+        <p className="auth-eyebrow auth-eyebrow--light">Vos chiffres, sans détour</p>
         <h1 className="auth-intro__headline">
           {titleTop}
           <br />
@@ -194,15 +261,34 @@ function AuthAside({ titleTop, titleBottom, lead }) {
         </h1>
         <p className="auth-intro__lead">{lead}</p>
       </div>
+
+      <div className="auth-chat" aria-hidden="true">
+        <p className="auth-chat__head">
+          <Icon name="whatsapp" size={13} />
+          Sur WhatsApp
+        </p>
+        <p className="auth-chat__bubble auth-chat__bubble--in">
+          J’ai vendu 5 sacs de riz à 4 800, en cash.
+          <span className="auth-chat__time">09:14</span>
+        </p>
+        <p className="auth-chat__bubble auth-chat__bubble--out">
+          C’est enregistré ✅
+          <span className="auth-chat__time">09:15</span>
+        </p>
+      </div>
+
+      <LiveRegisterPreview />
+
       <ul className="auth-assurances">
-        {BENEFITS.map(([, text]) => (
+        {BENEFITS.map(([icon, text]) => (
           <li key={text}>
-            <span className="auth-assurance__dot" aria-hidden="true" />
+            <Icon name={icon} size={14} />
             {text}
           </li>
         ))}
       </ul>
-      <p className="auth-intro__foot">BizSense AI · Votre espace commerçant</p>
+
+      <p className="auth-intro__foot">BizSense AI · Lomé, Togo</p>
     </section>
   )
 }
@@ -963,7 +1049,7 @@ export default function Auth() {
           )}
 
           {pending.canRequestOtp && pending.email && (
-            <div style={{ marginBottom: 20, paddingBottom: 16, borderBottom: '1px solid var(--border, #e5e7eb)' }}>
+            <div style={{ marginBottom: 20, paddingBottom: 16, borderBottom: '1px solid var(--line)' }}>
               <VerificationPanel
                 title="Vérifier par code à 6 chiffres (e-mail)"
                 channels={['email']}

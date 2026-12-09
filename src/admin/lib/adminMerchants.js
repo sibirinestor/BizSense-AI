@@ -191,18 +191,18 @@ const MERCHANT_ROLE_LABELS = {
  * reste affiché tel quel plutôt que masqué.
  */
 export function merchantRoleLabel(role) {
-  if (typeof role !== 'string') return '—'
+  if (typeof role !== 'string') return '·'
   const value = role.trim()
-  if (!value) return '—'
+  if (!value) return '·'
   return MERCHANT_ROLE_LABELS[value] || value
 }
 
 export function formatMerchantDate(iso) {
-  if (!iso || typeof iso !== 'string') return '—'
+  if (!iso || typeof iso !== 'string') return '·'
   // Le backend peut renvoyer un horodatage ISO ou un datetime SQLite
   // (« 2026-11-28 05:17:41 »). On ne garde que la partie date.
   const datePart = iso.slice(0, 10)
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(datePart)) return '—'
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(datePart)) return '·'
   return formatDateShort(datePart)
 }
 

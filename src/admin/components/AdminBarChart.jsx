@@ -19,7 +19,7 @@ export function AdminBarChart({ title, series, empty = 'Aucune donnée sur la p�
     <section className="admin-panel" aria-labelledby={`admin-bars-${title.replace(/\W+/g, '-')}`}>
       <header className="admin-panel__head">
         <h2 id={`admin-bars-${title.replace(/\W+/g, '-')}`}>{title}</h2>
-        <span className="admin-meta">{formatAdminDate(series[0].date)} – {formatAdminDate(series[series.length - 1].date)}</span>
+        <span className="admin-meta">{formatAdminDate(series[0].date)} au {formatAdminDate(series[series.length - 1].date)}</span>
       </header>
       <ol className="admin-bars" aria-label={`${title} : journées`}>
         {series.map((row) => (

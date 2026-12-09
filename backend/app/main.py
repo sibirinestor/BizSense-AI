@@ -157,8 +157,10 @@ def validate_runtime_security(cfg=None) -> None:
             "or development/local/test."
         )
     whatsapp_provider = (getattr(s, "whatsapp_provider", "") or "").strip().lower()
-    if whatsapp_provider not in {"simulated", "cloud", "meta"}:
-        raise RuntimeError("WHATSAPP_PROVIDER must be one of: simulated, cloud, meta.")
+    if whatsapp_provider not in {"simulated", "cloud", "meta", "hybrid", "baileys"}:
+        raise RuntimeError(
+            "WHATSAPP_PROVIDER must be one of: simulated, cloud, meta, hybrid, baileys."
+        )
     restricted_env = env in PRODUCTION_ENVS or env in STAGING_ENVS
     # Autorisation explicite et réversible d'utiliser des fournisseurs simulés
     # en staging uniquement. Jamais en production, même si le drapeau est posé.
@@ -243,7 +245,7 @@ def validate_runtime_security(cfg=None) -> None:
                 "WHATSAPP_PROVIDER=simulated is not allowed in production or staging "
                 "unless ALLOW_SIMULATED_PROVIDERS=true is set explicitly in staging."
             )
-        if whatsapp_provider in {"cloud", "meta"}:
+        if whatsapp_provider in {"cloud", "meta", "hybrid"}:
             missing = _missing_whatsapp_cloud_settings(s)
             if missing:
                 raise RuntimeError(
@@ -251,7 +253,14 @@ def validate_runtime_security(cfg=None) -> None:
                     + ", ".join(missing)
                     + "."
                 )
-            if not (getattr(s, "whatsapp_otp_template_name", "") or "").strip():
+            # En hybride avec gateway Baileys active, les codes OTP partent en
+            # texte libre par la gateway : le template Meta n'est pas requis.
+            baileys_otp = whatsapp_provider == "hybrid" and bool(
+                getattr(s, "baileys_internal_enabled", False)
+            )
+            if not baileys_otp and not (
+                getattr(s, "whatsapp_otp_template_name", "") or ""
+            ).strip():
                 raise RuntimeError(
                     "WHATSAPP_OTP_TEMPLATE_NAME must reference an approved Meta "
                     "authentication template when WHATSAPP_PROVIDER=cloud."
@@ -337,7 +346,7 @@ def validate_runtime_security(cfg=None) -> None:
             "WHATSAPP_PROVIDER=simulated is not allowed in production: no real "
             "message can be delivered. Configure the WhatsApp Cloud API."
         )
-    if whatsapp_provider in {"meta", "cloud"}:
+    if whatsapp_provider in {"meta", "cloud", "hybrid"}:
         verify_token = (getattr(s, "whatsapp_verify_token", "") or "").strip()
         if verify_token in weak:
             raise RuntimeError(
@@ -349,6 +358,12 @@ def validate_runtime_security(cfg=None) -> None:
             raise RuntimeError("WHATSAPP_ACCESS_TOKEN must be configured in production.")
         if not (getattr(s, "whatsapp_phone_number_id", "") or "").strip():
             raise RuntimeError("WHATSAPP_PHONE_NUMBER_ID must be configured in production.")
+    if whatsapp_provider in {"baileys", "hybrid"}:
+        if len((getattr(s, "baileys_internal_token", "") or "").strip()) < 32:
+            raise RuntimeError(
+                "BAILEYS_INTERNAL_TOKEN must be at least 32 characters in production "
+                "when WHATSAPP_PROVIDER is baileys or hybrid."
+            )
 
     if (getattr(s, "financial_analysis_provider", "") or "none").strip().lower() == "rodium":
         if not (getattr(s, "rodium_api_key", "") or "").strip():

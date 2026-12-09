@@ -83,6 +83,7 @@ export default function Transactions() {
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase()
     return transactions
+      .filter((t) => t.date >= week.start && t.date <= week.end)
       .filter((t) =>
         tab === 'all'
           ? true
@@ -99,7 +100,7 @@ export default function Transactions() {
       .filter((t) => (from ? t.date >= from : true))
       .filter((t) => (to ? t.date <= to : true))
       .filter((t) => (minAmount ? t.amount >= Number(minAmount) : true))
-  }, [transactions, tab, query, method, from, to, minAmount])
+  }, [transactions, tab, query, method, from, to, minAmount, week.start, week.end])
 
   const pages = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE))
   const safePage = Math.min(page, pages)
@@ -149,12 +150,25 @@ export default function Transactions() {
     notify('Téléchargement prêt', `${filtered.length} opérations exportées.`)
   }
 
+  if (!isLive && !isCurrentWeek) {
+    return (
+      <>
+        <PageHeader
+          eyebrow="Opérations"
+          title="Chaque opération, au même endroit."
+          subtitle="Ventes, dépenses et remboursements : rien ne passe inaperçu."
+        />
+        <ArchivedState text="Le détail des opérations de cette semaine n’est plus disponible en aperçu." />
+      </>
+    )
+  }
+
   return (
     <>
       <PageHeader
         eyebrow="Opérations"
         title="Chaque opération, au même endroit."
-        subtitle="Ventes, dépenses et remboursements — rien ne passe inaperçu."
+        subtitle="Ventes, dépenses et remboursements : rien ne passe inaperçu."
       />
 
       {isLive && dataError && (
@@ -184,7 +198,7 @@ export default function Transactions() {
         </div>
         <div className="summary-strip__item">
           <p className="summary-strip__label">Opérations enregistrées</p>
-          <p className="summary-strip__value num">{isCurrentWeek ? stats.count : '—'}</p>
+          <p className="summary-strip__value num">{isCurrentWeek ? stats.count : '·'}</p>
         </div>
       </div>
 
@@ -359,7 +373,7 @@ export default function Transactions() {
                                 Corriger
                               </button>
                             ) : (
-                              <span className="tiny muted">—</span>
+                              <span className="tiny muted">·</span>
                             )}
                           </td>
                         )}
