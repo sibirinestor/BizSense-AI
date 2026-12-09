@@ -52,8 +52,8 @@ _PERIOD_PHRASES = {
 }
 
 _FOLLOWUP_PERIOD_RE = re.compile(
-    r"^\s*(?:et\s+)?(hier|aujourd'hui|aujourd’hui|ce mois|cette semaine|"
-    r"la semaine pass[ée]e|le mois dernier)\s*\??\s*$",
+    r"^\s*(?:et\s+)?(?:pour\s+)?(hier|aujourd'hui|aujourd’hui|aujourdhui|ce mois|cette semaine|"
+    r"la semaine pass[ée]e|la semaine passee|le mois dernier)\s*\??\s*$",
     re.I,
 )
 _FOLLOWUP_METRIC_RE = re.compile(
@@ -105,7 +105,7 @@ def _period_from_followup(token: str) -> str | None:
     lowered = token.lower()
     if lowered == "hier":
         return "yesterday"
-    if lowered in {"aujourd'hui", "aujourd’hui"}:
+    if lowered in {"aujourd'hui", "aujourd’hui", "aujourdhui"}:
         return "today"
     if lowered == "ce mois":
         return "month"

@@ -75,6 +75,14 @@ def _normalize(text: str) -> str:
         (r"\bjai\b", "j'ai"),
         (r"\bje veut\b", "je veux"),
         (r"\bvandu\b", "vendu"),
+        (r"\bremboursment\b", "remboursement"),
+        (r"\brembourssement\b", "remboursement"),
+        (r"\bremboursm\w*\b", "remboursement"),
+        (r"\bajd\b", "aujourd'hui"),
+        (r"\baujourdhui\b", "aujourd'hui"),
+        (r"\bbjr\b", "bonjour"),
+        (r"\bslt\b", "salut"),
+        (r"\bpr\b", "pour"),
         (r"\bcaise\b", "caisse"),
         (r"\brecettes?\b", "ventes"),
         (r"\brevenus?\b", "ventes"),
@@ -111,9 +119,18 @@ def _collapse_repeated_words(text: str) -> str:
 
     words = (text or "").split()
     collapsed: list[str] = []
+    # Ne pas confondre une hésitation orale (« trois trois ») avec une
+    # expression invalide (« mille mille ») ni avec deux montants répétés.
+    protected_repeats = {
+        "mille", "millier", "milliers", "million", "millions",
+        "milliard", "milliards", "cent", "cents",
+    }
     for word in words:
-        if collapsed and collapsed[-1].lower().strip(".,!?;:") == word.lower().strip(".,!?;:"):
-            continue
+        key = word.lower().strip(".,!?;:")
+        if collapsed:
+            previous_key = collapsed[-1].lower().strip(".,!?;:")
+            if previous_key == key and key not in protected_repeats and not key.isdigit():
+                continue
         collapsed.append(word)
     return " ".join(collapsed)
 
@@ -397,6 +414,9 @@ _NAME_FILLER_WORDS = {
     # « rembourse » un nom de famille.
     "rembourse",
     "remboursement",
+    "remis",
+    "rendu",
+    "recu",
     "doit",
     "doivent",
     "devra",
@@ -514,11 +534,16 @@ def _looks_like_transfer(text: str) -> bool:
     # interne, pas un retrait personnel (qui ne cite qu'un seul compte).
     has_cash = _contains_any(text, _CASH_ACCOUNT_TOKENS)
     has_momo = _contains_any(text, _MOBILE_MONEY_ACCOUNT_TOKENS)
-    return (
-        has_cash
-        and has_momo
-        and _contains_any(text, ["retire", "retirer", "mis", "mettre", "verse", "depose"])
+    has_transfer_verb = _contains_any(
+        text,
+        ["retire", "retirer", "mis", "mettre", "verse", "depose", "envoye", "envoyer"],
     )
+    if has_cash and has_momo and has_transfer_verb:
+        return True
+    # « J'ai envoyé l'argent du cash vers le mobile money » désigne deux
+    # comptes et un verbe d'envoi. « l'argent » seul ne suffit pas sans les
+    # deux sources + destination explicites vérifiées ci-dessus.
+    return has_cash and has_momo and _contains_any(text, ["j'ai envoye", "j ai envoye", "j'ai envoyer", "j ai envoyer"])
 
 
 def _looks_like_credit_sale(text: str) -> bool:
@@ -555,9 +580,10 @@ def _looks_like_repayment(text: str) -> bool:
         return True
     # « Le client m'a payé les 10 000 qu'il me devait » : verbe de paiement
     # + référence à la dette = remboursement, même sans le mot « rembourser ».
-    return _contains_any(text, ["paye", "paie", "regle"]) and _contains_any(
-        text, ["devait", "dette", "me doit"]
-    )
+    return _contains_any(
+        text,
+        ["paye", "paie", "regle", "remis", "rendu", "verse", "complete", "rempli"],
+    ) and _contains_any(text, ["devait", "dette", "me doit", "sa dette", "sa creance"])
 
 
 def _looks_like_supplier_payment(text: str) -> bool:
@@ -568,6 +594,19 @@ def _looks_like_supplier_payment(text: str) -> bool:
 
 def _looks_like_stock_purchase(text: str) -> bool:
     if _contains_any(text, ["achat stock", "acheter stock", "achat de stock", "stock", "stocks", "sachet", "sachets", "marchandise", "marchandises", "inventaire", "approvisionnement", "reapprovisionnement"]):
+        return True
+    has_purchase_item = _contains_any(
+        text,
+        ["sac", "sacs", "paquet", "paquets", "carton", "cartons", "bidon", "bidons", "marchandise", "marchandises", "stock"],
+    )
+    # « J'ai pris 3 cartons chez le fournisseur » = réapprovisionnement,
+    # pas vente ni prise dans le stock. Sans explicit purchase source/context,
+    # un simple « j'ai pris » reste ambigu et n'est pas forcé en achat.
+    if (
+        _contains_any(text, ["j'ai pris", "j ai pris"])
+        and has_purchase_item
+        and _contains_any(text, ["fournisseur", "chez le fournisseur", "chez un fournisseur", "approvisionnement"])
+    ):
         return True
     # « acheté 10 sacs à 4000 » est un approvisionnement. Le verbe d'achat est
     # obligatoire : « vendu 2 sacs » reste une vente.
@@ -631,6 +670,8 @@ def _looks_like_sale(text: str) -> bool:
             "vdu",
             "j'ai vendu",
             "j ai vendu",
+            "j'ai fait",
+            "j ai fait",
             "encaisse",
             "encaissement",
             "recu",

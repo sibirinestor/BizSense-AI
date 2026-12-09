@@ -176,6 +176,37 @@ def parse_french_number(words: str | None) -> int | None:
     if not tokens:
         return None
 
+    # Rejet explicite d'échelles répétées consécutives (« mille mille »,
+    # « million million ») : une phrase invalide n'est jamais transformée en
+    # un montant approximatif. Les échelles distinctes (million + mille)
+    # restent possibles.
+    scale_groups = {
+        "mille": "mille",
+        "millier": "mille",
+        "milliers": "mille",
+        "million": "million",
+        "millions": "million",
+        "milliard": "milliard",
+        "milliards": "milliard",
+    }
+    aliases: dict[str, set[str]] = {
+        "mille": {"mille", "millier", "milliers"},
+        "million": {"million", "millions"},
+        "milliard": {"milliard", "milliards"},
+    }
+    for token_index, token in enumerate(tokens[:-1]):
+        group = scale_groups.get(token)
+        if group is None:
+            continue
+        following_index = token_index + 1
+        if tokens[following_index] == "et" and following_index + 1 < len(tokens):
+            following_index += 1
+        if (
+            following_index < len(tokens)
+            and tokens[following_index] in aliases[group]
+        ):
+            return None
+
     total: Decimal | int = 0
     current: Decimal | int = 0
     for token in tokens:
@@ -217,7 +248,6 @@ def parse_french_number(words: str | None) -> int | None:
     if value != value.to_integral_value():
         return None
     return int(value)
-
 
 def find_word_amounts(text: str | None) -> list[WordAmount]:
     """Retourne les montants en lettres explicitement monétaires.

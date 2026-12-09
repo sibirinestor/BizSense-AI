@@ -1,0 +1,972 @@
+{
+  "version": 1,
+  "language": "fr",
+  "notes": "Corpus synthétique. Aucune expression Mina/Éwé inventée. Aucune donnée personnelle.",
+  "accents": [
+    {
+      "id": "acc-001",
+      "accented": "J'ai dépensé 5 000 cash pour le transport.",
+      "unaccented": "J'ai depense 5 000 cash pour le transport."
+    },
+    {
+      "id": "acc-002",
+      "accented": "J'ai payé 3 000 FCFA pour la trésorerie du commerce.",
+      "unaccented": "J'ai paye 3 000 FCFA pour la tresorerie du commerce."
+    },
+    {
+      "id": "acc-003",
+      "accented": "Le crédit de Koffi est en retard.",
+      "unaccented": "Le credit de Koffi est en retard."
+    },
+    {
+      "id": "acc-004",
+      "accented": "Quelles sont mes échéances passées ?",
+      "unaccented": "Quelles sont mes echeances passees ?"
+    },
+    {
+      "id": "acc-005",
+      "accented": "Le bénéfice n'est pas bon aujourd'hui.",
+      "unaccented": "Le benefice n'est pas bon aujourd'hui."
+    },
+    {
+      "id": "acc-006",
+      "accented": "J'ai récupéré 10 000 aujourd'hui.",
+      "unaccented": "J'ai recupere 10 000 aujourd'hui."
+    },
+    {
+      "id": "acc-007",
+      "accented": "J'ai acheté du stock pour 8 000 cash.",
+      "unaccented": "J'ai achete du stock pour 8 000 cash."
+    },
+    {
+      "id": "acc-008",
+      "accented": "J'ai encaissé 15 000 par mobile money.",
+      "unaccented": "J'ai encaisse 15 000 par mobile money."
+    },
+    {
+      "id": "acc-009",
+      "accented": "Le client a payé 4 000 sur sa dette.",
+      "unaccented": "Le client a paye 4 000 sur sa dette."
+    },
+    {
+      "id": "acc-010",
+      "accented": "Remboursement reçu pour la facture.",
+      "unaccented": "Remboursement recu pour la facture."
+    },
+    {
+      "id": "acc-011",
+      "accented": "Dépense enregistrée pour l'électricité.",
+      "unaccented": "Depense enregistree pour l'electricite."
+    },
+    {
+      "id": "acc-012",
+      "accented": "Vente à crédit à Koffi pour 12 000.",
+      "unaccented": "Vente a credit a Koffi pour 12 000."
+    },
+    {
+      "id": "acc-013",
+      "accented": "Marchandise achetée chez le fournisseur.",
+      "unaccented": "Marchandise achetee chez le fournisseur."
+    },
+    {
+      "id": "acc-014",
+      "accented": "Créance client réglée aujourd'hui.",
+      "unaccented": "Creance client reglee aujourd'hui."
+    },
+    {
+      "id": "acc-015",
+      "accented": "Achat de marchandises pour le commerce.",
+      "unaccented": "Achat de marchandises pour le commerce."
+    },
+    {
+      "id": "acc-016",
+      "accented": "Paiement reçu pour une vente.",
+      "unaccented": "Paiement recu pour une vente."
+    },
+    {
+      "id": "acc-017",
+      "accented": "Retour remboursé au client.",
+      "unaccented": "Retour rembourse au client."
+    },
+    {
+      "id": "acc-018",
+      "accented": "Écart de caisse à expliquer.",
+      "unaccented": "Ecart de caisse a expliquer."
+    },
+    {
+      "id": "acc-019",
+      "accented": "Données incohérentes dans les ventes.",
+      "unaccented": "Donnees incoherentes dans les ventes."
+    },
+    {
+      "id": "acc-020",
+      "accented": "Informations manquantes pour le bilan.",
+      "unaccented": "Informations manquantes pour le bilan."
+    },
+    {
+      "id": "acc-021",
+      "accented": "Le fournisseur a reçu 1 000.",
+      "unaccented": "Le fournisseur a recu 1 000."
+    },
+    {
+      "id": "acc-022",
+      "accented": "La trésorerie est à vérifier.",
+      "unaccented": "La tresorerie est a verifier."
+    },
+    {
+      "id": "acc-023",
+      "accented": "La bénéfice n'est pas bon.",
+      "unaccented": "La benefice n'est pas bon."
+    },
+    {
+      "id": "acc-024",
+      "accented": "C'est une faute de frappe, mais la phrase reste claire.",
+      "unaccented": "C'est une faute de frappe, mais la phrase reste claire."
+    },
+    {
+      "id": "acc-025",
+      "accented": "J'ai dépensé 15 000 cash.",
+      "unaccented": "J'ai depense 15 000 cash."
+    },
+    {
+      "id": "acc-026",
+      "accented": "J'ai payé 20 000 pour le transport.",
+      "unaccented": "J'ai paye 20 000 pour le transport."
+    },
+    {
+      "id": "acc-027",
+      "accented": "J'ai acheté du stock pour 30 mille.",
+      "unaccented": "J'ai achete du stock pour 30 mille."
+    },
+    {
+      "id": "acc-028",
+      "accented": "J'ai encaissé 50 mille en espèces.",
+      "unaccented": "J'ai encaisse 50 mille en especes."
+    },
+    {
+      "id": "acc-029",
+      "accented": "Le client a récupéré 100 mille.",
+      "unaccented": "Le client a recupere 100 mille."
+    },
+    {
+      "id": "acc-030",
+      "accented": "Le client a payé 1,5 million sur sa créance.",
+      "unaccented": "Le client a paye 1,5 million sur sa creance."
+    },
+    {
+      "id": "acc-031",
+      "accented": "La dépense de 1 000 est enregistrée.",
+      "unaccented": "La depense de 1 000 est enregistree."
+    },
+    {
+      "id": "acc-032",
+      "accented": "Une vente encaissée pour 2 500.",
+      "unaccented": "Une vente encaissee pour 2 500."
+    },
+    {
+      "id": "acc-033",
+      "accented": "Le fournisseur a reçu 5 000.",
+      "unaccented": "Le fournisseur a recu 5 000."
+    },
+    {
+      "id": "acc-034",
+      "accented": "La trésorerie est à vérifier.",
+      "unaccented": "La tresorerie est a verifier."
+    },
+    {
+      "id": "acc-035",
+      "accented": "La bénéfice n'est pas bon.",
+      "unaccented": "La benefice n'est pas bon."
+    },
+    {
+      "id": "acc-036",
+      "accented": "C'est une faute de frappe, mais la phrase reste claire.",
+      "unaccented": "C'est une faute de frappe, mais la phrase reste claire."
+    },
+    {
+      "id": "acc-037",
+      "accented": "J'ai dépensé 30 mille cash.",
+      "unaccented": "J'ai depense 30 mille cash."
+    },
+    {
+      "id": "acc-038",
+      "accented": "J'ai payé 50 mille pour le transport.",
+      "unaccented": "J'ai paye 50 mille pour le transport."
+    },
+    {
+      "id": "acc-039",
+      "accented": "J'ai acheté du stock pour 100 mille.",
+      "unaccented": "J'ai achete du stock pour 100 mille."
+    },
+    {
+      "id": "acc-040",
+      "accented": "J'ai encaissé 1,5 million en espèces.",
+      "unaccented": "J'ai encaisse 1,5 million en especes."
+    },
+    {
+      "id": "acc-041",
+      "accented": "Le client a récupéré 1 000.",
+      "unaccented": "Le client a recupere 1 000."
+    },
+    {
+      "id": "acc-042",
+      "accented": "Le client a payé 2 500 sur sa créance.",
+      "unaccented": "Le client a paye 2 500 sur sa creance."
+    },
+    {
+      "id": "acc-043",
+      "accented": "La dépense de 5 000 est enregistrée.",
+      "unaccented": "La depense de 5 000 est enregistree."
+    },
+    {
+      "id": "acc-044",
+      "accented": "Une vente encaissée pour 10 000.",
+      "unaccented": "Une vente encaissee pour 10 000."
+    },
+    {
+      "id": "acc-045",
+      "accented": "Le fournisseur a reçu 15 000.",
+      "unaccented": "Le fournisseur a recu 15 000."
+    },
+    {
+      "id": "acc-046",
+      "accented": "La trésorerie est à vérifier.",
+      "unaccented": "La tresorerie est a verifier."
+    },
+    {
+      "id": "acc-047",
+      "accented": "La bénéfice n'est pas bon.",
+      "unaccented": "La benefice n'est pas bon."
+    },
+    {
+      "id": "acc-048",
+      "accented": "C'est une faute de frappe, mais la phrase reste claire.",
+      "unaccented": "C'est une faute de frappe, mais la phrase reste claire."
+    },
+    {
+      "id": "acc-049",
+      "accented": "J'ai dépensé 100 mille cash.",
+      "unaccented": "J'ai depense 100 mille cash."
+    },
+    {
+      "id": "acc-050",
+      "accented": "J'ai payé 1,5 million pour le transport.",
+      "unaccented": "J'ai paye 1,5 million pour le transport."
+    },
+    {
+      "id": "acc-051",
+      "accented": "J'ai acheté du stock pour 1 000.",
+      "unaccented": "J'ai achete du stock pour 1 000."
+    },
+    {
+      "id": "acc-052",
+      "accented": "J'ai encaissé 2 500 en espèces.",
+      "unaccented": "J'ai encaisse 2 500 en especes."
+    },
+    {
+      "id": "acc-053",
+      "accented": "Le client a récupéré 5 000.",
+      "unaccented": "Le client a recupere 5 000."
+    },
+    {
+      "id": "acc-054",
+      "accented": "Le client a payé 10 000 sur sa créance.",
+      "unaccented": "Le client a paye 10 000 sur sa creance."
+    },
+    {
+      "id": "acc-055",
+      "accented": "La dépense de 15 000 est enregistrée.",
+      "unaccented": "La depense de 15 000 est enregistree."
+    },
+    {
+      "id": "acc-056",
+      "accented": "Une vente encaissée pour 20 000.",
+      "unaccented": "Une vente encaissee pour 20 000."
+    },
+    {
+      "id": "acc-057",
+      "accented": "Le fournisseur a reçu 30 mille.",
+      "unaccented": "Le fournisseur a recu 30 mille."
+    },
+    {
+      "id": "acc-058",
+      "accented": "La trésorerie est à vérifier.",
+      "unaccented": "La tresorerie est a verifier."
+    },
+    {
+      "id": "acc-059",
+      "accented": "La bénéfice n'est pas bon.",
+      "unaccented": "La benefice n'est pas bon."
+    },
+    {
+      "id": "acc-060",
+      "accented": "C'est une faute de frappe, mais la phrase reste claire.",
+      "unaccented": "C'est une faute de frappe, mais la phrase reste claire."
+    },
+    {
+      "id": "acc-061",
+      "accented": "J'ai dépensé 1 000 cash.",
+      "unaccented": "J'ai depense 1 000 cash."
+    },
+    {
+      "id": "acc-062",
+      "accented": "J'ai payé 2 500 pour le transport.",
+      "unaccented": "J'ai paye 2 500 pour le transport."
+    },
+    {
+      "id": "acc-063",
+      "accented": "J'ai acheté du stock pour 5 000.",
+      "unaccented": "J'ai achete du stock pour 5 000."
+    },
+    {
+      "id": "acc-064",
+      "accented": "J'ai encaissé 10 000 en espèces.",
+      "unaccented": "J'ai encaisse 10 000 en especes."
+    },
+    {
+      "id": "acc-065",
+      "accented": "Le client a récupéré 15 000.",
+      "unaccented": "Le client a recupere 15 000."
+    },
+    {
+      "id": "acc-066",
+      "accented": "Le client a payé 20 000 sur sa créance.",
+      "unaccented": "Le client a paye 20 000 sur sa creance."
+    },
+    {
+      "id": "acc-067",
+      "accented": "La dépense de 30 mille est enregistrée.",
+      "unaccented": "La depense de 30 mille est enregistree."
+    },
+    {
+      "id": "acc-068",
+      "accented": "Une vente encaissée pour 50 mille.",
+      "unaccented": "Une vente encaissee pour 50 mille."
+    },
+    {
+      "id": "acc-069",
+      "accented": "Le fournisseur a reçu 100 mille.",
+      "unaccented": "Le fournisseur a recu 100 mille."
+    },
+    {
+      "id": "acc-070",
+      "accented": "La trésorerie est à vérifier.",
+      "unaccented": "La tresorerie est a verifier."
+    },
+    {
+      "id": "acc-071",
+      "accented": "La bénéfice n'est pas bon.",
+      "unaccented": "La benefice n'est pas bon."
+    },
+    {
+      "id": "acc-072",
+      "accented": "C'est une faute de frappe, mais la phrase reste claire.",
+      "unaccented": "C'est une faute de frappe, mais la phrase reste claire."
+    },
+    {
+      "id": "acc-073",
+      "accented": "J'ai dépensé 5 000 cash.",
+      "unaccented": "J'ai depense 5 000 cash."
+    },
+    {
+      "id": "acc-074",
+      "accented": "J'ai payé 10 000 pour le transport.",
+      "unaccented": "J'ai paye 10 000 pour le transport."
+    },
+    {
+      "id": "acc-075",
+      "accented": "J'ai acheté du stock pour 15 000.",
+      "unaccented": "J'ai achete du stock pour 15 000."
+    },
+    {
+      "id": "acc-076",
+      "accented": "J'ai encaissé 20 000 en espèces.",
+      "unaccented": "J'ai encaisse 20 000 en especes."
+    },
+    {
+      "id": "acc-077",
+      "accented": "Le client a récupéré 30 mille.",
+      "unaccented": "Le client a recupere 30 mille."
+    },
+    {
+      "id": "acc-078",
+      "accented": "Le client a payé 50 mille sur sa créance.",
+      "unaccented": "Le client a paye 50 mille sur sa creance."
+    },
+    {
+      "id": "acc-079",
+      "accented": "La dépense de 100 mille est enregistrée.",
+      "unaccented": "La depense de 100 mille est enregistree."
+    },
+    {
+      "id": "acc-080",
+      "accented": "Une vente encaissée pour 1,5 million.",
+      "unaccented": "Une vente encaissee pour 1,5 million."
+    },
+    {
+      "id": "acc-081",
+      "accented": "Le fournisseur a reçu 1 000.",
+      "unaccented": "Le fournisseur a recu 1 000."
+    },
+    {
+      "id": "acc-082",
+      "accented": "La trésorerie est à vérifier.",
+      "unaccented": "La tresorerie est a verifier."
+    },
+    {
+      "id": "acc-083",
+      "accented": "La bénéfice n'est pas bon.",
+      "unaccented": "La benefice n'est pas bon."
+    },
+    {
+      "id": "acc-084",
+      "accented": "C'est une faute de frappe, mais la phrase reste claire.",
+      "unaccented": "C'est une faute de frappe, mais la phrase reste claire."
+    },
+    {
+      "id": "acc-085",
+      "accented": "J'ai dépensé 15 000 cash.",
+      "unaccented": "J'ai depense 15 000 cash."
+    },
+    {
+      "id": "acc-086",
+      "accented": "J'ai payé 20 000 pour le transport.",
+      "unaccented": "J'ai paye 20 000 pour le transport."
+    },
+    {
+      "id": "acc-087",
+      "accented": "J'ai acheté du stock pour 30 mille.",
+      "unaccented": "J'ai achete du stock pour 30 mille."
+    },
+    {
+      "id": "acc-088",
+      "accented": "J'ai encaissé 50 mille en espèces.",
+      "unaccented": "J'ai encaisse 50 mille en especes."
+    },
+    {
+      "id": "acc-089",
+      "accented": "Le client a récupéré 100 mille.",
+      "unaccented": "Le client a recupere 100 mille."
+    },
+    {
+      "id": "acc-090",
+      "accented": "Le client a payé 1,5 million sur sa créance.",
+      "unaccented": "Le client a paye 1,5 million sur sa creance."
+    },
+    {
+      "id": "acc-091",
+      "accented": "La dépense de 1 000 est enregistrée.",
+      "unaccented": "La depense de 1 000 est enregistree."
+    },
+    {
+      "id": "acc-092",
+      "accented": "Une vente encaissée pour 2 500.",
+      "unaccented": "Une vente encaissee pour 2 500."
+    },
+    {
+      "id": "acc-093",
+      "accented": "Le fournisseur a reçu 5 000.",
+      "unaccented": "Le fournisseur a recu 5 000."
+    },
+    {
+      "id": "acc-094",
+      "accented": "La trésorerie est à vérifier.",
+      "unaccented": "La tresorerie est a verifier."
+    },
+    {
+      "id": "acc-095",
+      "accented": "La bénéfice n'est pas bon.",
+      "unaccented": "La benefice n'est pas bon."
+    },
+    {
+      "id": "acc-096",
+      "accented": "C'est une faute de frappe, mais la phrase reste claire.",
+      "unaccented": "C'est une faute de frappe, mais la phrase reste claire."
+    },
+    {
+      "id": "acc-097",
+      "accented": "J'ai dépensé 30 mille cash.",
+      "unaccented": "J'ai depense 30 mille cash."
+    },
+    {
+      "id": "acc-098",
+      "accented": "J'ai payé 50 mille pour le transport.",
+      "unaccented": "J'ai paye 50 mille pour le transport."
+    },
+    {
+      "id": "acc-099",
+      "accented": "J'ai acheté du stock pour 100 mille.",
+      "unaccented": "J'ai achete du stock pour 100 mille."
+    },
+    {
+      "id": "acc-100",
+      "accented": "J'ai encaissé 1,5 million en espèces.",
+      "unaccented": "J'ai encaisse 1,5 million en especes."
+    }
+  ],
+  "oral": [
+    {
+      "id": "oral-001",
+      "text": "J'ai vendu 30 mille."
+    },
+    {
+      "id": "oral-002",
+      "text": "J'ai fait 30k aujourd'hui."
+    },
+    {
+      "id": "oral-003",
+      "text": "Le client m'a remis 5 mille."
+    },
+    {
+      "id": "oral-004",
+      "text": "Il me doit encore 10 mille."
+    },
+    {
+      "id": "oral-005",
+      "text": "J'ai sorti 2 mille pour le transport."
+    },
+    {
+      "id": "oral-006",
+      "text": "J'ai pris 3 cartons chez le fournisseur pour 12 000 cash."
+    },
+    {
+      "id": "oral-007",
+      "text": "Le bénéfice n'est pas bon aujourd'hui."
+    },
+    {
+      "id": "oral-008",
+      "text": "La caisse ne correspond pas."
+    },
+    {
+      "id": "oral-009",
+      "text": "J'ai encaissé mais l'argent n'est pas encore arrivé sur mon compte."
+    },
+    {
+      "id": "oral-010",
+      "text": "Le client a pris la marchandise à crédit."
+    },
+    {
+      "id": "oral-011",
+      "text": "Il a complété ce qu'il devait."
+    },
+    {
+      "id": "oral-012",
+      "text": "J'ai envoyé l'argent du cash vers le mobile money."
+    },
+    {
+      "id": "oral-013",
+      "text": "Il m'a encore payé."
+    },
+    {
+      "id": "oral-014",
+      "text": "Le même client."
+    },
+    {
+      "id": "oral-015",
+      "text": "Ajoute ça à la dépense précédente."
+    },
+    {
+      "id": "oral-016",
+      "text": "Non, c'était 25 mille."
+    },
+    {
+      "id": "oral-017",
+      "text": "Je voulais dire 15 mille."
+    },
+    {
+      "id": "oral-018",
+      "text": "Annuler la dernière opération."
+    },
+    {
+      "id": "oral-019",
+      "text": "Et pour hier ?"
+    },
+    {
+      "id": "oral-020",
+      "text": "Combien il me reste ?"
+    },
+    {
+      "id": "oral-021",
+      "text": "J'ai vendu 30 mille. pour le commerce"
+    },
+    {
+      "id": "oral-022",
+      "text": "J'ai fait 30k aujourd'hui."
+    },
+    {
+      "id": "oral-023",
+      "text": "Le client m'a remis 5 mille. svp"
+    },
+    {
+      "id": "oral-024",
+      "text": "Il me doit encore 10 mille. stp"
+    },
+    {
+      "id": "oral-025",
+      "text": "J'ai sorti 2 mille pour le transport. bjr"
+    },
+    {
+      "id": "oral-026",
+      "text": "J'ai pris 3 cartons chez le fournisseur pour 12 000 cash. ajd"
+    },
+    {
+      "id": "oral-027",
+      "text": "Le bénéfice n'est pas bon aujourd'hui. pr la vente"
+    },
+    {
+      "id": "oral-028",
+      "text": "La caisse ne correspond pas. pour le commerce"
+    },
+    {
+      "id": "oral-029",
+      "text": "J'ai encaissé mais l'argent n'est pas encore arrivé sur mon compte."
+    },
+    {
+      "id": "oral-030",
+      "text": "Le client a pris la marchandise à crédit. svp"
+    },
+    {
+      "id": "oral-031",
+      "text": "Il a complété ce qu'il devait. stp"
+    },
+    {
+      "id": "oral-032",
+      "text": "J'ai envoyé l'argent du cash vers le mobile money. bjr"
+    },
+    {
+      "id": "oral-033",
+      "text": "Il m'a encore payé. ajd"
+    },
+    {
+      "id": "oral-034",
+      "text": "Le même client. pr la vente"
+    },
+    {
+      "id": "oral-035",
+      "text": "Ajoute ça à la dépense précédente. pour le commerce"
+    },
+    {
+      "id": "oral-036",
+      "text": "Non, c'était 25 mille."
+    },
+    {
+      "id": "oral-037",
+      "text": "Je voulais dire 15 mille. svp"
+    },
+    {
+      "id": "oral-038",
+      "text": "Annuler la dernière opération. stp"
+    },
+    {
+      "id": "oral-039",
+      "text": "Et pour hier ? bjr"
+    },
+    {
+      "id": "oral-040",
+      "text": "Combien il me reste ? ajd"
+    },
+    {
+      "id": "oral-041",
+      "text": "J'ai vendu 30 mille. pr la vente"
+    },
+    {
+      "id": "oral-042",
+      "text": "J'ai fait 30k aujourd'hui. pour le commerce"
+    },
+    {
+      "id": "oral-043",
+      "text": "Le client m'a remis 5 mille."
+    },
+    {
+      "id": "oral-044",
+      "text": "Il me doit encore 10 mille. svp"
+    },
+    {
+      "id": "oral-045",
+      "text": "J'ai sorti 2 mille pour le transport. stp"
+    },
+    {
+      "id": "oral-046",
+      "text": "J'ai pris 3 cartons chez le fournisseur pour 12 000 cash. bjr"
+    },
+    {
+      "id": "oral-047",
+      "text": "Le bénéfice n'est pas bon aujourd'hui. ajd"
+    },
+    {
+      "id": "oral-048",
+      "text": "La caisse ne correspond pas. pr la vente"
+    },
+    {
+      "id": "oral-049",
+      "text": "J'ai encaissé mais l'argent n'est pas encore arrivé sur mon compte. pour le commerce"
+    },
+    {
+      "id": "oral-050",
+      "text": "Le client a pris la marchandise à crédit."
+    },
+    {
+      "id": "oral-051",
+      "text": "Il a complété ce qu'il devait. svp"
+    },
+    {
+      "id": "oral-052",
+      "text": "J'ai envoyé l'argent du cash vers le mobile money. stp"
+    },
+    {
+      "id": "oral-053",
+      "text": "Il m'a encore payé. bjr"
+    },
+    {
+      "id": "oral-054",
+      "text": "Le même client. ajd"
+    },
+    {
+      "id": "oral-055",
+      "text": "Ajoute ça à la dépense précédente. pr la vente"
+    },
+    {
+      "id": "oral-056",
+      "text": "Non, c'était 25 mille. pour le commerce"
+    },
+    {
+      "id": "oral-057",
+      "text": "Je voulais dire 15 mille."
+    },
+    {
+      "id": "oral-058",
+      "text": "Annuler la dernière opération. svp"
+    },
+    {
+      "id": "oral-059",
+      "text": "Et pour hier ? stp"
+    },
+    {
+      "id": "oral-060",
+      "text": "Combien il me reste ? bjr"
+    },
+    {
+      "id": "oral-061",
+      "text": "J'ai vendu 30 mille. ajd"
+    },
+    {
+      "id": "oral-062",
+      "text": "J'ai fait 30k aujourd'hui. pr la vente"
+    },
+    {
+      "id": "oral-063",
+      "text": "Le client m'a remis 5 mille. pour le commerce"
+    },
+    {
+      "id": "oral-064",
+      "text": "Il me doit encore 10 mille."
+    },
+    {
+      "id": "oral-065",
+      "text": "J'ai sorti 2 mille pour le transport. svp"
+    },
+    {
+      "id": "oral-066",
+      "text": "J'ai pris 3 cartons chez le fournisseur pour 12 000 cash. stp"
+    },
+    {
+      "id": "oral-067",
+      "text": "Le bénéfice n'est pas bon aujourd'hui. bjr"
+    },
+    {
+      "id": "oral-068",
+      "text": "La caisse ne correspond pas. ajd"
+    },
+    {
+      "id": "oral-069",
+      "text": "J'ai encaissé mais l'argent n'est pas encore arrivé sur mon compte. pr la vente"
+    },
+    {
+      "id": "oral-070",
+      "text": "Le client a pris la marchandise à crédit. pour le commerce"
+    },
+    {
+      "id": "oral-071",
+      "text": "Il a complété ce qu'il devait."
+    },
+    {
+      "id": "oral-072",
+      "text": "J'ai envoyé l'argent du cash vers le mobile money. svp"
+    },
+    {
+      "id": "oral-073",
+      "text": "Il m'a encore payé. stp"
+    },
+    {
+      "id": "oral-074",
+      "text": "Le même client. bjr"
+    },
+    {
+      "id": "oral-075",
+      "text": "Ajoute ça à la dépense précédente. ajd"
+    },
+    {
+      "id": "oral-076",
+      "text": "Non, c'était 25 mille. pr la vente"
+    },
+    {
+      "id": "oral-077",
+      "text": "Je voulais dire 15 mille. pour le commerce"
+    },
+    {
+      "id": "oral-078",
+      "text": "Annuler la dernière opération."
+    },
+    {
+      "id": "oral-079",
+      "text": "Et pour hier ? svp"
+    },
+    {
+      "id": "oral-080",
+      "text": "Combien il me reste ? stp"
+    },
+    {
+      "id": "oral-081",
+      "text": "J'ai vendu 30 mille. bjr"
+    },
+    {
+      "id": "oral-082",
+      "text": "J'ai fait 30k aujourd'hui. ajd"
+    },
+    {
+      "id": "oral-083",
+      "text": "Le client m'a remis 5 mille. pr la vente"
+    },
+    {
+      "id": "oral-084",
+      "text": "Il me doit encore 10 mille. pour le commerce"
+    },
+    {
+      "id": "oral-085",
+      "text": "J'ai sorti 2 mille pour le transport."
+    },
+    {
+      "id": "oral-086",
+      "text": "J'ai pris 3 cartons chez le fournisseur pour 12 000 cash. svp"
+    },
+    {
+      "id": "oral-087",
+      "text": "Le bénéfice n'est pas bon aujourd'hui. stp"
+    },
+    {
+      "id": "oral-088",
+      "text": "La caisse ne correspond pas. bjr"
+    },
+    {
+      "id": "oral-089",
+      "text": "J'ai encaissé mais l'argent n'est pas encore arrivé sur mon compte. ajd"
+    },
+    {
+      "id": "oral-090",
+      "text": "Le client a pris la marchandise à crédit. pr la vente"
+    },
+    {
+      "id": "oral-091",
+      "text": "Il a complété ce qu'il devait. pour le commerce"
+    },
+    {
+      "id": "oral-092",
+      "text": "J'ai envoyé l'argent du cash vers le mobile money."
+    },
+    {
+      "id": "oral-093",
+      "text": "Il m'a encore payé. svp"
+    },
+    {
+      "id": "oral-094",
+      "text": "Le même client. stp"
+    },
+    {
+      "id": "oral-095",
+      "text": "Ajoute ça à la dépense précédente. bjr"
+    },
+    {
+      "id": "oral-096",
+      "text": "Non, c'était 25 mille. ajd"
+    },
+    {
+      "id": "oral-097",
+      "text": "Je voulais dire 15 mille. pr la vente"
+    },
+    {
+      "id": "oral-098",
+      "text": "Annuler la dernière opération. pour le commerce"
+    },
+    {
+      "id": "oral-099",
+      "text": "Et pour hier ?"
+    },
+    {
+      "id": "oral-100",
+      "text": "Combien il me reste ? svp"
+    }
+  ],
+  "abbreviations": [
+    {
+      "id": "abbr-01",
+      "text": "J'ai vendu 30k ajd.",
+      "meaning": "30 000 aujourd'hui"
+    },
+    {
+      "id": "abbr-02",
+      "text": "J'ai payé 2 mille pr le transport.",
+      "meaning": "2 000 pour le transport"
+    },
+    {
+      "id": "abbr-03",
+      "text": "J'ai vendu 5000 FCFA svp.",
+      "meaning": "demande polie"
+    },
+    {
+      "id": "abbr-04",
+      "text": "J'ai vendu 5000 FCFA stp.",
+      "meaning": "demande polie"
+    },
+    {
+      "id": "abbr-05",
+      "text": "bjr, j'ai vendu 5000 cash.",
+      "meaning": "bonjour"
+    },
+    {
+      "id": "abbr-06",
+      "text": "slt, j'ai payé 1000 transport cash.",
+      "meaning": "salut"
+    },
+    {
+      "id": "abbr-07",
+      "text": "J'ai vendu 1m cash.",
+      "meaning": "montant 1m ambigu ; clarification, pas conversion inventée"
+    },
+    {
+      "id": "abbr-08",
+      "text": "J'ai vendu 2,5k cash.",
+      "meaning": "2500"
+    },
+    {
+      "id": "abbr-09",
+      "text": "J'ai vendu 30k cash.",
+      "meaning": "30000"
+    },
+    {
+      "id": "abbr-10",
+      "text": "J'ai payé 1000 F cash.",
+      "meaning": "FCFA"
+    }
+  ],
+  "multilingual_preparation": {
+    "english": [],
+    "mina": {
+      "status": "corpus_to_collect_with_native_speakers",
+      "cases": []
+    },
+    "ewe": {
+      "status": "corpus_to_collect_with_native_speakers",
+      "cases": []
+    }
+  }
+}
