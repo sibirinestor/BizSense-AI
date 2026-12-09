@@ -5,8 +5,8 @@ import { ArchivedState } from '../components/Archived.jsx'
 import { useRouter } from '../lib/router.jsx'
 import { creditsStats, dailySeries, useStore, weekStats } from '../lib/store.jsx'
 import { previousWeeks } from '../data/demo.js'
-import { bestSalesDay, largestExpenseCategory } from '../lib/metrics.js'
-import { formatDateShort, formatFCFA, formatNumber, formatPercent, formatRange, formatSigned } from '../lib/format.js'
+import { bestSalesDay, largestExpenseCategory, shiftWeek, statsForRange } from '../lib/metrics.js'
+import { formatDateShort, formatFCFA, formatNumber, formatPercent, formatRange, formatSigned, formatWeekdayLong } from '../lib/format.js'
 
 const CONFIDENCE_LABELS = { low: 'faible', medium: 'moyenne', high: 'élevée' }
 const ANALYSIS_STATUS_LABELS = {
@@ -71,6 +71,14 @@ export default function Insights() {
     const topExpense = largestExpenseCategory(transactions, week.start, week.end)
     const creditRows = transactions.filter((tx) => tx.type === 'credit')
     const creditGross = creditRows.reduce((total, tx) => total + tx.amount, 0)
+    const previousBounds = shiftWeek(week, -1)
+    const previousStats = statsForRange(transactions, previousBounds.start, previousBounds.end)
+    const salesGapLive = stats.sales - previousStats.sales
+    const expenseGapLive = previousStats.expenses - stats.expenses
+    const cashGapLive = stats.net - (previousStats.sales - previousStats.expenses)
+    const bestShare = best && stats.sales ? (best.amount / stats.sales) * 100 : 0
+    const bestWeekdayRaw = best ? formatWeekdayLong(best.iso).split(' ')[0] : ''
+    const bestWeekday = bestWeekdayRaw ? bestWeekdayRaw[0].toUpperCase() + bestWeekdayRaw.slice(1) : ''
     const latestClose = closes[0] || null
     // Le backend est la source de vérité : le mouvement net inclut les
     // remboursements clients, contrairement au calcul local ventes - dépenses.
@@ -281,6 +289,104 @@ export default function Insights() {
             </div>
           )}
         </section>
+
+        {stats.sales > 0 && best && (
+          <>
+            <div className="grid grid--3 mt-gap">
+              <article className="insight-card insight-card--cream">
+                <span className="insight-card__num">01</span>
+                <h3 className="insight-card__title">Relancez les crédits en retard</h3>
+                <p className="insight-card__value insight-card__value--danger num">
+                  {formatFCFA(credits.overdueTotal)}
+                </p>
+                <p className="insight-card__text">
+                  {credits.overdueCount} clients ont dépassé leur échéance. Un rappel aimable peut faire
+                  rentrer de l’argent dans la boutique.
+                </p>
+                <button
+                  type="button"
+                  className="btn btn--block"
+                  style={{ marginTop: 18 }}
+                  onClick={() => navigate('/credits?status=overdue')}
+                >
+                  Voir les crédits en retard
+                  <Icon name="arrowRight" size={13} />
+                </button>
+              </article>
+
+              <article className="insight-card">
+                <span className="insight-card__num">02</span>
+                <h3 className="insight-card__title">Préparez {bestWeekdayRaw}</h3>
+                <p className="insight-card__value num" style={{ color: 'var(--green-700)' }}>
+                  {formatFCFA(best.amount)}
+                </p>
+                <p className="insight-card__text">
+                  {bestWeekday} a représenté {bestShare.toFixed(1).replace('.', ',')} % des ventes de la
+                  semaine. Vérifiez le stock des produits qui partent vite avant le week-end.
+                </p>
+                <button
+                  type="button"
+                  className="btn btn--soft btn--block"
+                  style={{ marginTop: 18 }}
+                  onClick={() => navigate(`/transactions?from=${best.iso}&to=${best.iso}`)}
+                >
+                  Voir les ventes de {bestWeekdayRaw}
+                  <Icon name="arrowRight" size={13} />
+                </button>
+              </article>
+
+              <article className="insight-card">
+                <span className="insight-card__num">03</span>
+                <h3 className="insight-card__title">Gardez les dépenses sous contrôle</h3>
+                <p className="insight-card__value num" style={{ color: 'var(--green-700)' }}>
+                  {expenseGapLive > 0
+                    ? `${formatPercent(stats.expensesDelta).replace('+', '').replace('-', '')} % de moins`
+                    : formatFCFA(stats.expenses)}
+                </p>
+                <p className="insight-card__text">
+                  {expenseGapLive > 0
+                    ? `Vous avez dépensé ${formatFCFA(expenseGapLive)} de moins que la semaine dernière. Le stock reste votre premier poste de dépense.`
+                    : `Les dépenses de la semaine s’élèvent à ${formatFCFA(stats.expenses)}. Le stock reste votre premier poste de dépense.`}
+                </p>
+                <button
+                  type="button"
+                  className="btn btn--soft btn--block"
+                  style={{ marginTop: 18 }}
+                  onClick={() => navigate('/transactions?type=expense')}
+                >
+                  Explorer les dépenses
+                  <Icon name="arrowRight" size={13} />
+                </button>
+              </article>
+            </div>
+
+            <section className="card mt-gap" aria-labelledby="live-compare-title">
+              <h2 className="card-title" id="live-compare-title">
+                Pourquoi y a-t-il plus d’argent cette semaine ?
+              </h2>
+              <p className="card-sub">Comparaison simple avec la période du {formatRange(previousBounds.start, previousBounds.end)}</p>
+
+              <div className="compare" style={{ marginTop: 12 }}>
+                <div className="compare__row">
+                  <span>Ventes plus élevées</span>
+                  <span className="compare__value num">{formatSigned(salesGapLive)}</span>
+                </div>
+                <div className="compare__row">
+                  <span>Dépenses plus faibles</span>
+                  <span className="compare__value num">{formatSigned(expenseGapLive)}</span>
+                </div>
+                <div className="compare__row compare__row--total">
+                  <span>Argent supplémentaire</span>
+                  <span className="compare__value num">{formatSigned(cashGapLive)}</span>
+                </div>
+              </div>
+
+              <p className="tiny" style={{ marginTop: 14 }}>
+                {formatNumber(stats.count)} opérations prises en compte, du {formatRange(week.start, week.end)}.
+              </p>
+            </section>
+          </>
+        )}
 
         <section className="card mt-gap" aria-labelledby="weekly-summary-title">
           <div className="row row--between" style={{ alignItems: 'flex-start', gap: 18, flexWrap: 'wrap' }}>

@@ -1,5 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react'
 import { applyDemoClose } from './demoClose.js'
+import { applyDemoCatalogueAction } from './demoCatalogue.js'
 import {
   WEEK,
   balances as seedBalances,
@@ -8,6 +9,8 @@ import {
   previousClose,
   previousWeeks,
   seedCredits,
+  seedCategories,
+  seedProducts,
   seedTransactions,
   user as seedUser,
 } from '../data/demo.js'
@@ -133,6 +136,8 @@ const demoInitialState = {
   user: seedUser,
   transactions: seedTransactions,
   credits: seedCredits,
+  products: seedProducts,
+  categories: seedCategories,
   balances: seedBalances,
   notifications: seedNotifications,
   weekKey: WEEK.start,
@@ -161,6 +166,8 @@ function clockLabel(iso) {
 }
 
 export function appReducer(state, action) {
+  const catalogueState = applyDemoCatalogueAction(state, action)
+  if (catalogueState) return catalogueState
   switch (action.type) {
     case 'add-transaction': {
       const tx = action.payload
@@ -711,6 +718,22 @@ export function StoreProvider({ children }) {
 
   const createProduct = useCallback(
     async (payload) => {
+      if (modeRef.current !== 'live') {
+        const product = {
+          id: `local-${Date.now()}`,
+          name: payload.name,
+          categoryId: payload.category_id || null,
+          unit: payload.unit,
+          purchasePrice: payload.purchase_price ?? null,
+          salePrice: payload.sale_price ?? null,
+          imageUrl: payload.image_url || null,
+          trackStock: Boolean(payload.track_stock),
+          quantity: payload.initial_quantity ?? 0,
+          isActive: true,
+        }
+        dispatchAction({ type: 'demo-add-product', payload: product })
+        return product
+      }
       await catalogApi.createProduct(businessId(), payload)
       await refreshCurrent()
     },
@@ -719,6 +742,20 @@ export function StoreProvider({ children }) {
 
   const updateProduct = useCallback(
     async (id, payload) => {
+      if (modeRef.current !== 'live') {
+        const patch = {}
+        if ('name' in payload) patch.name = payload.name
+        if ('category_id' in payload) patch.categoryId = payload.category_id
+        if ('unit' in payload) patch.unit = payload.unit
+        if ('purchase_price' in payload) patch.purchasePrice = payload.purchase_price
+        if ('sale_price' in payload) patch.salePrice = payload.sale_price
+        if ('image_url' in payload) patch.imageUrl = payload.image_url
+        if ('track_stock' in payload) patch.trackStock = payload.track_stock
+        if ('quantity' in payload) patch.quantity = payload.quantity
+        if ('is_active' in payload) patch.isActive = payload.is_active
+        dispatchAction({ type: 'demo-update-product', payload: { id, patch } })
+        return
+      }
       await catalogApi.updateProduct(businessId(), id, payload)
       await refreshCurrent()
     },
@@ -727,6 +764,10 @@ export function StoreProvider({ children }) {
 
   const toggleProduct = useCallback(
     async (id, isActive) => {
+      if (modeRef.current !== 'live') {
+        dispatchAction({ type: 'demo-update-product', payload: { id, patch: { isActive } } })
+        return
+      }
       await catalogApi.updateProduct(businessId(), id, { is_active: isActive })
       await refreshCurrent()
     },
@@ -735,6 +776,11 @@ export function StoreProvider({ children }) {
 
   const createCategory = useCallback(
     async (name) => {
+      if (modeRef.current !== 'live') {
+        const category = { id: `local-cat-${Date.now()}`, name, isActive: true }
+        dispatchAction({ type: 'demo-add-category', payload: category })
+        return category
+      }
       await catalogApi.createCategory(businessId(), { name })
       await refreshCurrent()
     },
@@ -743,6 +789,10 @@ export function StoreProvider({ children }) {
 
   const renameCategory = useCallback(
     async (id, name) => {
+      if (modeRef.current !== 'live') {
+        dispatchAction({ type: 'demo-rename-category', payload: { id, name } })
+        return
+      }
       await catalogApi.updateCategory(businessId(), id, { name })
       await refreshCurrent()
     },
@@ -751,6 +801,10 @@ export function StoreProvider({ children }) {
 
   const deleteCategory = useCallback(
     async (id) => {
+      if (modeRef.current !== 'live') {
+        dispatchAction({ type: 'demo-delete-category', payload: { id } })
+        return
+      }
       await catalogApi.deleteCategory(businessId(), id)
       await refreshCurrent()
     },
@@ -1099,8 +1153,8 @@ export function StoreProvider({ children }) {
       : (app.notifications || []).length,
     sales: isLive ? live.sales : [],
     pendingSales,
-    products: isLive ? live.products : [],
-    categories: isLive ? live.categories : [],
+    products: isLive ? live.products : app.products || [],
+    categories: isLive ? live.categories : app.categories || [],
     todayStats,
 
     // chargement
