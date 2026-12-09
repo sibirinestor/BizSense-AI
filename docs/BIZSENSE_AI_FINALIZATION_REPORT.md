@@ -3,7 +3,7 @@
 **Date :** 2026-12-09
 **Branche isolée :** `feat/ai-finalization`
 **Base mission :** `origin/dev` `cb57aa2`
-**Commits mission :** `260d9d8`, `9913df8`, `d2ca463`, + rapport final présent
+**Commits mission :** `260d9d8`, `9913df8`, `d2ca463`, `9866f3d` + corrections / rapport final présent
 **Statut final honnête : `NOT READY FOR CLOSED PILOT`**
 **Condition de statut mission :** ne jamais déclarer `READY FOR CLOSED PILOT` si anomalie financière critique, fuite, écriture non confirmée ou sauvegarde faible. Aucune anomalie critique *non résolue* n'a été reproduite dans les tests locaux listés ; **en revanche, conditions pilote réelles + arbitrages + sauvegarde opérationnelle + PR #36 + résultats pilote restent non satisfaits.** Ce n'est pas `READY FOR CLOSED PILOT`.
 
