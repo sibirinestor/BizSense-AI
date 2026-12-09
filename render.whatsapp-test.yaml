@@ -144,6 +144,8 @@ services:
         value: "true"
       - key: WHATSAPP_QR_DISPLAY_ENABLED
         value: "false"
+      - key: WHATSAPP_PAIRING_QR_TOKEN
+        generateValue: true
       - key: WHATSAPP_DEBUG_FILES
         value: "false"
       - key: WHATSAPP_PAIRING_PHONE
