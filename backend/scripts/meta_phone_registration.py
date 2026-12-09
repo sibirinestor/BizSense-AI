@@ -110,6 +110,7 @@ def main(argv: list[str] | None = None) -> int:
     reg.add_argument("--pin", default="", help="PIN de la vérification en deux étapes, si défini")
 
     sub.add_parser("subscribe", help="Abonner l'application au webhook de la WABA")
+    sub.add_parser("phones", help="Lister les numéros WhatsApp de la WABA (identifiants Cloud)")
     sub.add_parser("status", help="Afficher l'état du numéro et de la WABA")
 
     args = parser.parse_args(argv)
@@ -142,6 +143,15 @@ def main(argv: list[str] | None = None) -> int:
             print("Identifiant WABA manquant (WHATSAPP_BUSINESS_ACCOUNT_ID).", file=sys.stderr)
             return 2
         return report(*call("POST", f"{waba_id}/subscribed_apps", token, {}))
+
+    if args.command == "phones":
+        if not waba_id:
+            print("Identifiant WABA manquant (WHATSAPP_BUSINESS_ACCOUNT_ID).", file=sys.stderr)
+            return 2
+        phone_fields = urllib.parse.urlencode(
+            {"fields": "display_phone_number,quality_rating,status,verified_name,platform_type"}
+        )
+        return report(*call("GET", f"{waba_id}/phone_numbers?{phone_fields}", token))
 
     if not phone_id:
         print("Identifiant de numéro manquant (WHATSAPP_PHONE_NUMBER_ID).", file=sys.stderr)
@@ -176,6 +186,12 @@ def main(argv: list[str] | None = None) -> int:
         wstatus, wbody = call("GET", f"{waba_id}?{waba_fields}", token)
         if wstatus < 400:
             print(json.dumps(wbody, ensure_ascii=False))
+        phones_fields = urllib.parse.urlencode(
+            {"fields": "display_phone_number,quality_rating,status,verified_name,platform_type"}
+        )
+        pstatus, pbody = call("GET", f"{waba_id}/phone_numbers?{phones_fields}", token)
+        if pstatus < 400:
+            print(json.dumps(pbody, ensure_ascii=False))
     return 0
 
 
