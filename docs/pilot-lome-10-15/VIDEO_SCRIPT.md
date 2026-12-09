@@ -10,69 +10,69 @@ Commerçants à Lomé ; français simple ; montrer contrôle, confiance et utili
 
 ### 0:00-0:08 — Problème
 
-**Image :** petit commerce, carnet ouvert, sacs produits synthétiques, téléphone ; exemples sans données réelles.  
-**Voix off :** « Entre ventes, dépenses, crédits et corrections, la journée peut vite devenir difficile à reconstituer. »  
-**Écran :** questions `Que reste-t-il à réconcilier ?`, `Pourquoi ma caisse baisse ?`.  
+**Image :** petit commerce, carnet ouvert, sacs produits synthétiques, téléphone ; exemples sans données réelles.
+**Voix off :** « Entre ventes, dépenses, crédits et corrections, la journée peut vite devenir difficile à reconstituer. »
+**Écran :** questions `Que reste-t-il à réconcilier ?`, `Pourquoi ma caisse baisse ?`.
 **Sous-titre :** Lomé · commerces actifs · pilote fermé.
 
 ### 0:08-0:20 — Message simple
 
-**Image :** web ou WhatsApp *si `linked`, sinon web* ; message `J'ai vendu 30 mille cash`.  
-**Voix off :** « Je dis simplement ce qui s'est passé. BizSense reconnaît « trente mille » comme `30 000`, montant en FCFA. »  
-**Écran zoom :** aperçu **non écrit** : `vente espèces · 30 000 FCFA · aujourd'hui · à confirmer`.  
-**Important :** ne pas confirmer tant que `1` n'apparaît pas explicitement ; appuyer / répondre `1`.  
+**Image :** web ou WhatsApp *si `linked`, sinon web* ; message `J'ai vendu 30 mille cash`.
+**Voix off :** « Je dis simplement ce qui s'est passé. BizSense reconnaît « trente mille » comme `30 000`, montant en FCFA. »
+**Écran zoom :** aperçu **non écrit** : `vente espèces · 30 000 FCFA · aujourd'hui · à confirmer`.
+**Important :** ne pas confirmer tant que `1` n'apparaît pas explicitement ; appuyer / répondre `1`.
 **Sous-titre :** `30 mille` = `30 000` · **rien sans confirmation**.
 
 ### 0:20-0:40 — Multi-opérations
 
-**Image :** saisir `Hier j'ai vendu 30 mille cash, payé 2 mille de transport cash et Koffi m'a remis 5 mille cash sur sa dette.`  
-**Voix off :** « Un message peut contenir plusieurs opérations. Je vérifie chaque ligne. »  
+**Image :** saisir `Hier j'ai vendu 30 mille cash, payé 2 mille de transport cash et Koffi m'a remis 5 mille cash sur sa dette.`
+**Voix off :** « Un message peut contenir plusieurs opérations. Je vérifie chaque ligne. »
 **Écran :** 3 lignes synthétiques :
 
 1. `Vente espèces · 30 000 · hier`
 2. `Dépense transport · 2 000 · cash · hier`
 3. `Remboursement Koffi · 5 000 · cash · hier · détail de créance`
 
-**Voix off :** « Vente trente mille, transport deux mille, remboursement cinq mille. Si une information manque, BizSense pose une question. »  
-**Écran :** correction `opération 2 montant 3000`, relire, puis `1`.  
+**Voix off :** « Vente trente mille, transport deux mille, remboursement cinq mille. Si une information manque, BizSense pose une question. »
+**Écran :** correction `opération 2 montant 3000`, relire, puis `1`.
 **Sous-titre :** aucune ligne perdue · aucune ligne dupliquée · confirmation après revue.
 
 ### 0:40-1:02 — Consultation et diagnostic
 
-**Image :** `Combien ai-je vendu cette semaine ?`, puis `Pourquoi ma caisse baisse cette semaine ?`.  
-**Voix off :** « Je peux retrouver les chiffres et poser une question de diagnostic. »  
-**Écran synthétique :** période ; observation ; preuves (exemple chiffres du dataset synthétique vérifiés en tournage) ; causes **possibles à vérifier** ; confiance ; limites ; action.  
-**Voix off :** « Les chiffres viennent du backend. Une cause reste une hypothèse tant qu'elle n'est pas vérifiée. Rien n'est inventé si une donnée manque. »  
+**Image :** `Combien ai-je vendu cette semaine ?`, puis `Pourquoi ma caisse baisse cette semaine ?`.
+**Voix off :** « Je peux retrouver les chiffres et poser une question de diagnostic. »
+**Écran synthétique :** période ; observation ; preuves (exemple chiffres du dataset synthétique vérifiés en tournage) ; causes **possibles à vérifier** ; confiance ; limites ; action.
+**Voix off :** « Les chiffres viennent du backend. Une cause reste une hypothèse tant qu'elle n'est pas vérifiée. Rien n'est inventé si une donnée manque. »
 **Sous-titre :** Preuves · causes possibles · confiance · limites · action.
 
 ### 1:02-1:12 — Voix + proactivité, séparées
 
-**Image :** icône vocale puis menu `Rappels`.  
-**Voix off :** « La voix utilise la même confirmation. Les rappels et la voix restent **opt-in**, désactivés par défaut. »  
-**Écran :** `Rappels → Activer`, `Rappels → Désactiver`, `Proactivité`, `Voix`, pas données privées.  
+**Image :** icône vocale puis menu `Rappels`.
+**Voix off :** « La voix utilise la même confirmation. Les rappels et la voix restent **opt-in**, désactivés par défaut. »
+**Écran :** `Rappels → Activer`, `Rappels → Désactiver`, `Proactivité`, `Voix`, pas données privées.
 **Sous-titre :** voix + proactivité en choix explicite.
 
 ### 1:12-1:24 — Confiance
 
-**Image :** historique + reversal + autre commerce P02 marqué inaccessible synthétique.  
-**Voix off :** « Les corrections sont explicites. Une annulation conserve l'historique ; les opérations déjà confirmées ne sont pas réécrites en silence. »  
-**Écran :** `original + reversal + remplacement si nécessaire`, `business_id côté serveur`, `aucun accès inter-commerce`, `LLM : lecture/planification ; backend : validation/calcul/écriture`.  
+**Image :** historique + reversal + autre commerce P02 marqué inaccessible synthétique.
+**Voix off :** « Les corrections sont explicites. Une annulation conserve l'historique ; les opérations déjà confirmées ne sont pas réécrites en silence. »
+**Écran :** `original + reversal + remplacement si nécessaire`, `business_id côté serveur`, `aucun accès inter-commerce`, `LLM : lecture/planification ; backend : validation/calcul/écriture`.
 **Sous-titre :** correction sans corruption · isolation par commerce.
 
 ### 1:24-1:32 — Pilote
 
-**Image :** 10 à 15 silhouettes anonymisées ou icônes commerces, Lomé ; carnet + BizSense comparaison.  
-**Voix off :** « On recherche dix à quinze commerçants volontaires à Lomé pour un pilote fermé et des comparaisons réelles, sans mettre la comptabilité critique en jeu. »  
-**Écran :** conditions `sauvegarde + coûts + données + support validés`, `consentement`, `D1/D4/D5 à arbitrer`, `aucun résultat inventé`.  
-**Appel :** contact `[à désigner]`, lien `[à valider]`.  
+**Image :** 10 à 15 silhouettes anonymisées ou icônes commerces, Lomé ; carnet + BizSense comparaison.
+**Voix off :** « On recherche dix à quinze commerçants volontaires à Lomé pour un pilote fermé et des comparaisons réelles, sans mettre la comptabilité critique en jeu. »
+**Écran :** conditions `sauvegarde + coûts + données + support validés`, `consentement`, `D1/D4/D5 à arbitrer`, `aucun résultat inventé`.
+**Appel :** contact `[à désigner]`, lien `[à valider]`.
 **Sous-titre :** pilote gratuit proposé sous réserve de validation · données synthétiques pour la démo.
 
 ## Version courte — 45 secondes
 
-**0-6 s :** carnet + téléphone ; « Ventes, dépenses, crédits… on perd vite le fil. »  
-**6-15 s :** `J'ai vendu 30 mille cash` -> aperçu `30 000`, puis `1`. « Rien sans confirmation. »  
-**15-30 s :** message Hier 3 opérations synthétiques -> 3 lignes vérifiées ; correction `opération 2 montant 3000`.  
-**30-39 s :** `Pourquoi ma caisse baisse ?` -> `Période · Preuves · Causes possibles · Confiance · Limites · Action`; « pas de chiffre inventé. »  
+**0-6 s :** carnet + téléphone ; « Ventes, dépenses, crédits… on perd vite le fil. »
+**6-15 s :** `J'ai vendu 30 mille cash` -> aperçu `30 000`, puis `1`. « Rien sans confirmation. »
+**15-30 s :** message Hier 3 opérations synthétiques -> 3 lignes vérifiées ; correction `opération 2 montant 3000`.
+**30-39 s :** `Pourquoi ma caisse baisse ?` -> `Période · Preuves · Causes possibles · Confiance · Limites · Action`; « pas de chiffre inventé. »
 **39-45 s :** pilote 10-15 à Lomé ; voix + rappels opt-in ; contact `[à désigner]`. Sous-titre : `sous réserve de validation`.
 
 ## Storyboard détaillé

@@ -18,11 +18,11 @@ Ce qui sera testé, si les contrôles de démarrage sont validés :
 
 Principes :
 
-✅ **Rien n'est enregistré sans confirmation explicite.**  
-✅ Aucun montant inventé ; clarification si l'information manque.  
-✅ Le backend valide, calcule et écrit ; le LLM ne calcule pas et n'écrit jamais directement.  
-✅ Données isolées par commerce ; pas de données client ou commerçant dans la démo.  
-✅ Proactivité et voix séparées, désactivées par défaut.  
+✅ **Rien n'est enregistré sans confirmation explicite.**
+✅ Aucun montant inventé ; clarification si l'information manque.
+✅ Le backend valide, calcule et écrit ; le LLM ne calcule pas et n'écrit jamais directement.
+✅ Données isolées par commerce ; pas de données client ou commerçant dans la démo.
+✅ Proactivité et voix séparées, désactivées par défaut.
 ✅ Consentement, minimisation, sécurité, sauvegarde et coûts IA mesurés/plafonnés avant ouverture.
 
 On recherche des commerces **actifs, intéressés par tester sans mettre en péril leur comptabilité**, disponibles pour comparer quelques journées avec leur source habituelle et faire des retours précis. Pilote gratuit proposé, sous réserve de validation ; aucun paiement, aucun achat.
