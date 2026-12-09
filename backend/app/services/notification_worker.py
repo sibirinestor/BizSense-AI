@@ -58,15 +58,18 @@ def build_whatsapp_sender() -> Callable[[Any, str], dict[str, Any]]:
     def sender(notification, recipient):
         provider = get_messaging_provider()
         payload = build_whatsapp_payload(notification)
-        if payload.get("template_name"):
+        send_template = getattr(provider, "send_template", None)
+        if payload.get("template_name") and callable(send_template):
             result = asyncio.run(
-                provider.send_template(
+                send_template(
                     recipient,
                     name=payload["template_name"],
                     language_code="fr",
                 )
             )
         else:
+            # Fournisseur sans send_template (simulé, hybride, Baileys) :
+            # repli sûr sur le texte plein plutôt qu'un AttributeError.
             result = asyncio.run(provider.send_text(recipient, payload["text"]))
         external_id = None
         if isinstance(result, dict):
