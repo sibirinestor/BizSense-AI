@@ -15,10 +15,12 @@ from zoneinfo import ZoneInfo
 
 from app.models.enums import PaymentMethod, TransactionType
 from app.schemas.transaction import ExtractionResult, TransactionOperationDraft
-from app.services.french_numbers import find_word_amounts
+from app.services.french_numbers import _SCALE_AFTER_NUMBER_RE, find_word_amounts
 
 AMOUNT_TOKEN_RE = re.compile(
-    r"(?<!\d)(\d{1,3}(?:[ \u00A0.,]\d{3})+|\d+)(?:\s*(fcfa|f\s*cfa|cfa|f|xof))?(?!\d)",
+    # L'alternative « milliers » reste en premier : « 30,000 » est trente mille,
+    # pas trente virgule zéro. La seconde accepte les décimales pour « 2,5k ».
+    r"(?<!\d)(\d{1,3}(?:[ \u00A0.,]\d{3})+|\d+(?:[.,]\d+)?)(?:\s*(fcfa|f\s*cfa|cfa|f|xof))?(?!\d)",
     re.IGNORECASE,
 )
 _NEGATIVE_AMOUNT_RE = re.compile(r"(?<![\w\d])[-−]\s*\d+(?:[ \u00A0.,]\d{3})*(?![\d-])")
@@ -73,6 +75,14 @@ def _normalize(text: str) -> str:
         (r"\bjai\b", "j'ai"),
         (r"\bje veut\b", "je veux"),
         (r"\bvandu\b", "vendu"),
+        (r"\bremboursment\b", "remboursement"),
+        (r"\brembourssement\b", "remboursement"),
+        (r"\bremboursm\w*\b", "remboursement"),
+        (r"\bajd\b", "aujourd'hui"),
+        (r"\baujourdhui\b", "aujourd'hui"),
+        (r"\bbjr\b", "bonjour"),
+        (r"\bslt\b", "salut"),
+        (r"\bpr\b", "pour"),
         (r"\bcaise\b", "caisse"),
         (r"\brecettes?\b", "ventes"),
         (r"\brevenus?\b", "ventes"),
@@ -109,9 +119,18 @@ def _collapse_repeated_words(text: str) -> str:
 
     words = (text or "").split()
     collapsed: list[str] = []
+    # Ne pas confondre une hésitation orale (« trois trois ») avec une
+    # expression invalide (« mille mille ») ni avec deux montants répétés.
+    protected_repeats = {
+        "mille", "millier", "milliers", "million", "millions",
+        "milliard", "milliards", "cent", "cents",
+    }
     for word in words:
-        if collapsed and collapsed[-1].lower().strip(".,!?;:") == word.lower().strip(".,!?;:"):
-            continue
+        key = word.lower().strip(".,!?;:")
+        if collapsed:
+            previous_key = collapsed[-1].lower().strip(".,!?;:")
+            if previous_key == key and key not in protected_repeats and not key.isdigit():
+                continue
         collapsed.append(word)
     return " ".join(collapsed)
 
@@ -138,8 +157,24 @@ def _mask_dates(text: str) -> str:
 def _extract_amounts(text: str) -> list[_Candidate]:
     candidates: list[_Candidate] = []
     masked = _mask_dates(text)
+    # Les expressions mixtes (« 30 mille », « 1,5 million ») sont lues par
+    # find_word_amounts. On repère leurs bornes pour empêcher le scan numérique
+    # de capter le seul « 30 » ou le seul « 500 » de l'expression.
+    word_amounts = find_word_amounts(text)
+    mixed_spans = [
+        (word_amount.start, word_amount.end)
+        for word_amount in word_amounts
+        if any(char.isdigit() for char in word_amount.text)
+    ]
     for match in AMOUNT_TOKEN_RE.finditer(masked):
         raw = match.group(1)
+        if any(start <= match.start() and match.end() <= end for start, end in mixed_spans):
+            continue
+        # Filet de sécurité si les bornes ont été décalées par la normalisation :
+        # un nombre suivi immédiatement d'une échelle est déjà traité comme une
+        # expression mixte.
+        if _SCALE_AFTER_NUMBER_RE.match(masked[match.end():]):
+            continue
         amount = _parse_amount(raw)
         # Suffixe « k » des commerçants (« 5k » = 5 000, « 2,5k » = 2 500).
         next_char = masked[match.end(): match.end() + 1].lower()
@@ -258,6 +293,14 @@ def _detect_occurred_at(text: str, now: datetime) -> tuple[datetime, str | None]
     du jour. Les dates futures sont refusées : une opération ne peut pas être
     enregistrée avant d'avoir eu lieu.
     """
+    if re.search(
+        r"\b(?:demain|lendemain|la\s+semaine\s+prochaine|le\s+mois\s+prochain)\b",
+        text,
+        re.I,
+    ):
+        return now, (
+            "Cette date est dans le futur. Indique une date passée pour l'opération."
+        )
     if "avant-hier" in text or "avant hier" in text:
         return now - timedelta(days=2), None
     if "hier" in text:
@@ -323,9 +366,12 @@ def _detect_customer_name(text: str, tx_type: TransactionType) -> str | None:
         r"\b([a-z][a-z\-']+(?:\s+[a-z][a-z\-']+){0,2})\s+a\s+rembourse\b",
         # « Kossi a payé sa dette de 5 000 » : le nom précède le verbe payer.
         r"\b([a-z][a-z\-']+(?:\s+[a-z][a-z\-']+){0,2})\s+a\s+(?:paye|regle)\s+sa\s+dette\b",
-        r"\b([a-z][a-z\-']+)\s+m'?a\s+(?:paye|regle)\b[^.]*\bdette\b",
+        r"\b([a-z][a-z\-']+)\s+m'?a\s+(?:paye|regle|remis|rendu)\b[^.]*\b(?:dette|devait)\b",
+        r"\b([a-z][a-z\-']+(?:\s+[a-z][a-z\-']+){0,2})\s+m'?a\s+(?:remis|rendu)\b[^.]*\b(?:dette|devait)\b",
         r"\bremboursement\s+(?:de|du|d')\s*([a-z][a-z\-']+(?:\s+[a-z][a-z\-']+){0,2})",
         r"\bcredit\s+(?:a|au|pour)\s+([a-z][a-z\-']+(?:\s+[a-z][a-z\-']+){0,2})",
+        # « vendu à crédit 10 000 à Koffi » : le nom vient après le montant.
+        r"\bcredit\b[^.]*\b(?:a|au|pour)\s+([a-z][a-z\-']+(?:\s+[a-z][a-z\-']+){0,2})",
         r"\bclient\s+([a-z][a-z\-']+(?:\s+[a-z][a-z\-']+){0,2})",
     ]
     for pattern in patterns:
@@ -368,6 +414,10 @@ _NAME_FILLER_WORDS = {
     # « rembourse » un nom de famille.
     "rembourse",
     "remboursement",
+    "remis",
+    "rendu",
+    "encore",
+    "recu",
     "doit",
     "doivent",
     "devra",
@@ -485,11 +535,39 @@ def _looks_like_transfer(text: str) -> bool:
     # interne, pas un retrait personnel (qui ne cite qu'un seul compte).
     has_cash = _contains_any(text, _CASH_ACCOUNT_TOKENS)
     has_momo = _contains_any(text, _MOBILE_MONEY_ACCOUNT_TOKENS)
-    return (
-        has_cash
-        and has_momo
-        and _contains_any(text, ["retire", "retirer", "mis", "mettre", "verse", "depose"])
+    has_transfer_verb = _contains_any(
+        text,
+        ["retire", "retirer", "mis", "mettre", "verse", "depose", "envoye", "envoyer"],
     )
+    if has_cash and has_momo and has_transfer_verb:
+        return True
+    # « J'ai envoyé l'argent du cash vers le mobile money » désigne deux
+    # comptes et un verbe d'envoi. « l'argent » seul ne suffit pas sans les
+    # deux sources + destination explicites vérifiées ci-dessus.
+    return has_cash and has_momo and _contains_any(text, ["j'ai envoye", "j ai envoye", "j'ai envoyer", "j ai envoyer"])
+
+
+def _looks_like_ambiguous_credit_direction(text: str) -> bool:
+    """Achat + « à crédit » : faut-il payer le fournisseur ou créer une dette client ?"""
+    normalized = _normalize_for_match(text)
+    if not _contains_any(normalized, ["credit", "dette"]):
+        return False
+    purchase = _contains_any(
+        normalized,
+        ["achete", "acheter", "achat", "j'ai pris", "j ai pris", "marchandise", "marchandises", "stock"],
+    )
+    if not purchase:
+        return False
+    customer_sale = _contains_any(
+        normalized,
+        [
+            "vendu", "vendre", "vente", "vdu",
+            "client a pris", "le client a pris", "un client a pris",
+            "a pris la marchandise", "pris la marchandise a credit",
+            "marchandise vendue", "marchandises vendues",
+        ],
+    )
+    return not customer_sale
 
 
 def _looks_like_credit_sale(text: str) -> bool:
@@ -517,11 +595,19 @@ def _looks_like_merchant_refund(text: str) -> bool:
 def _looks_like_repayment(text: str) -> bool:
     if _contains_any(text, ["rembourse", "remboursement", "a paye sa dette", "regle sa dette"]):
         return True
+    # « Koffi m'a remis 5 000 sur sa dette » : verbe de remise + référence
+    # explicite à la dette = remboursement. Sans référence à la dette,
+    # « remis » reste une simple remise de paiement (fournisseur, etc.).
+    if _contains_any(text, ["remis", "rendu", "verse"]) and _contains_any(
+        text, ["devait", "dette", "me doit", "sa dette"]
+    ):
+        return True
     # « Le client m'a payé les 10 000 qu'il me devait » : verbe de paiement
     # + référence à la dette = remboursement, même sans le mot « rembourser ».
-    return _contains_any(text, ["paye", "paie", "regle"]) and _contains_any(
-        text, ["devait", "dette", "me doit"]
-    )
+    return _contains_any(
+        text,
+        ["paye", "paie", "regle", "remis", "rendu", "verse", "complete", "rempli"],
+    ) and _contains_any(text, ["devait", "dette", "me doit", "sa dette", "sa creance"])
 
 
 def _looks_like_supplier_payment(text: str) -> bool:
@@ -531,7 +617,29 @@ def _looks_like_supplier_payment(text: str) -> bool:
 
 
 def _looks_like_stock_purchase(text: str) -> bool:
-    return _contains_any(text, ["achat stock", "acheter stock", "achat de stock", "stock", "stocks", "sachet", "sachets", "marchandise", "marchandises", "inventaire", "approvisionnement", "reapprovisionnement"])
+    if _contains_any(text, ["achat stock", "acheter stock", "achat de stock", "stock", "stocks", "sachet", "sachets", "marchandise", "marchandises", "inventaire", "approvisionnement", "reapprovisionnement"]):
+        return True
+    has_purchase_item = _contains_any(
+        text,
+        ["sac", "sacs", "paquet", "paquets", "carton", "cartons", "bidon", "bidons", "marchandise", "marchandises", "stock"],
+    )
+    # « J'ai pris 3 cartons chez le fournisseur » = réapprovisionnement,
+    # pas vente ni prise dans le stock. Sans explicit purchase source/context,
+    # un simple « j'ai pris » reste ambigu et n'est pas forcé en achat.
+    if (
+        _contains_any(text, ["j'ai pris", "j ai pris"])
+        and has_purchase_item
+        and _contains_any(text, ["fournisseur", "chez le fournisseur", "chez un fournisseur", "approvisionnement"])
+    ):
+        return True
+    # « acheté 10 sacs à 4000 » est un approvisionnement. Le verbe d'achat est
+    # obligatoire : « vendu 2 sacs » reste une vente.
+    return bool(
+        re.search(
+            r"\b(?:achete|acheter|achat)\b[^.]*\b(?:sacs?|paquets?|cartons?|bidons?|bouteilles?|kilos?|kg|litres?)\b",
+            text,
+        )
+    )
 
 
 def _looks_like_personal_withdrawal(text: str) -> bool:
@@ -586,6 +694,8 @@ def _looks_like_sale(text: str) -> bool:
             "vdu",
             "j'ai vendu",
             "j ai vendu",
+            "j'ai fait",
+            "j ai fait",
             "encaisse",
             "encaissement",
             "recu",
@@ -721,6 +831,40 @@ def _needs_clarification_for_type(text: str, tx_type: TransactionType, payment_m
     return False, None
 
 
+_PAYMENT_PRECISION_START_RE = re.compile(
+    r"^(?:j'?ai\s+)?(?:paye|paie|regle|verse|remis)\b", re.IGNORECASE
+)
+_OPERATION_NOUNS = (
+    "transport", "taxi", "carburant", "essence", "gasoil", "loyer",
+    "electricite", "courant", "internet", "forfait", "telephone",
+    "fournisseur", "stock", "marchandise", "salaire", "facture", "eau",
+    "frais", "dette", "devait", "rembourse", "transfert", "retrait",
+    "achat", "vente", "vendu", "credit",
+)
+
+
+def _is_payment_precision_only(fragment: str) -> bool:
+    """« payé 40 000 en cash » précise le règlement, ce n'est pas un 2e fait."""
+    normalized = _normalize_for_match(fragment)
+    if not _PAYMENT_PRECISION_START_RE.match(normalized):
+        return False
+    return not _contains_any(normalized, list(_OPERATION_NOUNS))
+
+
+def _estimated_total_for_fragment(fragment: str) -> int | None:
+    amounts = _extract_amounts(fragment)
+    if not amounts:
+        return None
+    normalized = _normalize_for_match(fragment)
+    base = amounts[0].amount
+    tx_type = _detect_transaction_type(normalized, PaymentMethod.UNKNOWN)
+    if tx_type == TransactionType.STOCK_PURCHASE:
+        return _stock_purchase_total(normalized, base)
+    if tx_type in {TransactionType.CASH_SALE, TransactionType.MOBILE_MONEY_SALE}:
+        return _generic_sale_total(fragment, base)
+    return base
+
+
 def _split_operations(text: str) -> list[str]:
     raw_parts = [p.strip(" .,!?:;\n\t") for p in SPLIT_RE.split(text) if p.strip(" .,!?:;\n\t")]
     if len(raw_parts) <= 1:
@@ -730,14 +874,19 @@ def _split_operations(text: str) -> list[str]:
     # fragment courant en a déjà un. Les virgules de montants (« 2,5k ») restent
     # dans le fragment courant car le segment seul n'a pas de montant exploitable.
     expanded: list[str] = []
+    numeric_comma_marker = "\x00"
     for part in raw_parts:
-        segments = [s.strip() for s in part.split(",") if s.strip()]
+        # Les virgules décimales (« 1,5 million », « 2,5k ») ne sont pas des
+        # séparateurs de clauses. On les protège avant de scanner les virgules,
+        # sinon « 1,5 million » est recollé « 1, 5 million » et change de montant.
+        masked_part = re.sub(r"(?<=\d),(?=\d)", numeric_comma_marker, part)
+        segments = [s.strip() for s in masked_part.split(",") if s.strip()]
         if len(segments) <= 1:
-            expanded.append(part)
+            expanded.append(part.replace(numeric_comma_marker, ","))
             continue
         current = ""
         for segment in segments:
-            seg_norm = _normalize_for_match(segment)
+            seg_norm = _normalize_for_match(segment.replace(numeric_comma_marker, ","))
             # Nouveau fragment seulement si le segment COMMENCE par une autre
             # opération (poste de dépense, stock, transfert, remboursement,
             # nouvelle vente) — jamais une simple précision de la même
@@ -752,21 +901,74 @@ def _split_operations(text: str) -> list[str]:
                     "rembours", "achete", "vendu", "vdu", "vente",
                 )
             )
+            # « payé 2 mille de transport » ou « acheté 3 sacs » démarre une
+            # nouvelle opération, mais « payé 40 000 » reste une précision de
+            # paiement de l'opération précédente.
+            if not starts_other_op and re.match(
+                r"^(?:j'?ai\s+)?(?:paye|paie|achete|achat|acheter)\b", seg_norm
+            ):
+                starts_other_op = _contains_any(
+                    seg_norm,
+                    [
+                        "transport", "taxi", "carburant", "essence", "gasoil",
+                        "loyer", "electricite", "courant", "internet", "forfait",
+                        "telephone", "fournisseur", "stock", "marchandise",
+                        "salaire", "salaire", "facture", "eau", "frais",
+                    ],
+                )
+            # « Koffi m'a remis 5 mille sur sa dette » est un remboursement,
+            # pas une précision de la vente précédente.
+            if not starts_other_op and "remis" in seg_norm and _contains_any(
+                seg_norm, ["dette", "devait", "me doit", "sa dette"]
+            ):
+                starts_other_op = True
+            plain_segment = segment.replace(numeric_comma_marker, ",")
             if (
                 current
                 and starts_other_op
-                and _extract_amounts(segment)
-                and _extract_amounts(current)
+                and _extract_amounts(plain_segment)
+                and _extract_amounts(current.replace(numeric_comma_marker, ","))
             ):
-                expanded.append(current)
+                expanded.append(current.replace(numeric_comma_marker, ","))
                 current = segment
             else:
                 current = f"{current}, {segment}" if current else segment
         if current:
-            expanded.append(current)
+            expanded.append(current.replace(numeric_comma_marker, ","))
+
+    # « acheté 10 sacs à 4000 et payé 40 000 » : le second fragment ne crée
+    # pas une dépense supplémentaire, il confirme le règlement du premier.
+    # S'il correspond au total estimé, on le retire. S'il ne correspond pas,
+    # on renvoie le message entier pour clarification plutôt que d'inventer
+    # deux opérations.
+    merged: list[str] = []
+    for part in expanded:
+        if merged and _is_payment_precision_only(part):
+            part_amounts = _extract_amounts(part)
+            estimated = _estimated_total_for_fragment(merged[-1])
+            if (
+                len(part_amounts) == 1
+                and estimated is not None
+                and part_amounts[0].amount == estimated
+            ):
+                continue
+            return [text.strip()]
+        merged.append(part)
+    expanded = merged
+
     # Keep only parts that look like operation fragments; if split is noisy, fallback to full text.
     plausible = [p for p in expanded if _extract_amounts(p) or _detect_transaction_type(_normalize_for_match(p), PaymentMethod.UNKNOWN)]
     return plausible if plausible else [text.strip()]
+
+
+def _has_explicit_date(text: str) -> bool:
+    """Vrai si le fragment porte lui-même une date (absolue ou relative)."""
+    normalized = _normalize_for_match(text)
+    if re.search(
+        r"\b(?:avant[- ]hier|hier|aujourd'hui|ce jour)\b", normalized, re.IGNORECASE
+    ):
+        return True
+    return bool(_MONTH_DATE_RE.search(normalized) or _NUMERIC_DATE_RE.search(normalized))
 
 
 def _build_operation(
@@ -777,6 +979,7 @@ def _build_operation(
     *,
     tx_type: TransactionType | None = None,
     payment_method_override: PaymentMethod | None = None,
+    occurred_at_override: datetime | None = None,
 ) -> TransactionOperationDraft:
     normalized = _normalize_for_match(fragment)
     payment_method = _detect_payment_method(normalized)
@@ -789,7 +992,14 @@ def _build_operation(
         # Ne jamais transformer un montant isolé en dépense par défaut.
         raise ValueError("operation_type_required")
     # Refine sale type once clarification is not needed by explicit method.
-    if _looks_like_sale(normalized) and not _looks_like_credit_sale(normalized):
+    # Ne requalifier en vente que si l'opération est déjà une vente : un apport,
+    # une dépense, un achat de stock ou un remboursement ne sont jamais rendus
+    # en vente simplement parce qu'un mot comme « reçu » est présent.
+    if (
+        tx_type in {TransactionType.CASH_SALE, TransactionType.MOBILE_MONEY_SALE}
+        and _looks_like_sale(normalized)
+        and not _looks_like_credit_sale(normalized)
+    ):
         if payment_method == PaymentMethod.MOBILE_MONEY:
             tx_type = TransactionType.MOBILE_MONEY_SALE
         elif payment_method == PaymentMethod.CASH:
@@ -804,6 +1014,10 @@ def _build_operation(
     needs_clarification, question = _needs_clarification_for_type(normalized, tx_type, payment_method, amount)
     category = _detect_category(normalized, tx_type)
     occurred_at, date_error = _detect_occurred_at(normalized, now)
+    if occurred_at_override is not None and not _has_explicit_date(normalized):
+        # « Hier j'ai vendu…, payé…, Koffi m'a remis… » : la date en tête de
+        # message vaut pour toutes les opérations qui n'en portent pas.
+        occurred_at = occurred_at_override
     if date_error:
         needs_clarification = True
         question = date_error
@@ -887,6 +1101,30 @@ class DeterministicTransactionExtractor:
                 errors=["empty_message"],
                 original_text=original,
             )
+        # Un montant négatif n'est jamais transformé silencieusement en montant
+        # positif : l'opération doit être reformulée explicitement.
+        if has_negative_amount(original):
+            return ExtractionResult(
+                success=False,
+                needs_clarification=True,
+                clarification_question="Le montant doit être positif. Reformule l'opération avec un montant exact en FCFA.",
+                errors=["invalid_amount"],
+                original_text=original,
+            )
+        # Un achat « à crédit » ne permet pas de deviner si l'on crée une
+        # dette client ou une achat fournisseur. Cette direction doit être
+        # précisée avant toute création d'opération.
+        if _looks_like_ambiguous_credit_direction(original):
+            return ExtractionResult(
+                success=False,
+                needs_clarification=True,
+                clarification_question=(
+                    "À crédit signifie achat fournisseur ou vente client à crédit ? "
+                    "Précise aussi le montant, le paiement et le client ou fournisseur."
+                ),
+                errors=["ambiguous_credit_direction"],
+                original_text=original,
+            )
 
         # Les notes vocales contiennent souvent des répétitions (« j'ai j'ai payé »).
         # On les réduit avant toute extraction pour éviter les faux montants.
@@ -905,6 +1143,11 @@ class DeterministicTransactionExtractor:
         # décrit une seule opération : on ne doit pas la décomposer.
         if len(fragments) > 1 and len(_extract_amounts(working)) == 1:
             fragments = [working]
+        # Contexte temporel porté par le message entier (« Hier j'ai vendu…,
+        # payé…, Koffi m'a remis… »). Il ne s'applique qu'aux fragments sans
+        # date propre ; une date explicite dans un fragment reste prioritaire.
+        whole_occurred_at, whole_date_error = _detect_occurred_at(normalized, now_dt)
+        shared_occurred_at = None if whole_date_error else whole_occurred_at
         operations: list[TransactionOperationDraft] = []
         errors: list[str] = []
         questions: list[str] = []
@@ -955,6 +1198,7 @@ class DeterministicTransactionExtractor:
                 payment_method_override=(
                     whole_payment if fragment_payment == PaymentMethod.UNKNOWN else None
                 ),
+                occurred_at_override=shared_occurred_at,
             )
             operations.append(op)
             if op.needs_clarification and op.clarification_question:

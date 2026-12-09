@@ -107,12 +107,36 @@ async def run_conversation_planner(
         exclude_message_id=source_message_id,
         limit=settings.conversation_history_max_messages,
     )
+    # Business Context Engine : profil + produits bornés du seul commerce
+    # courant, partagé entre WhatsApp et web. Best-effort : ne casse jamais un
+    # tour, et le budget d'entrée reste partagé avec l'historique.
+    business_context: dict[str, Any] = {}
+    try:
+        from app.services.business_context_service import (
+            MAX_CONTEXT_CHARS,
+            build_business_context,
+        )
+
+        history_chars = sum(len(str(item.get("text") or "")) for item in context)
+        source_chars = len((text or "").strip())
+        budget = settings.conversation_planner_max_input_chars - (
+            history_chars + source_chars + 600
+        )
+        if budget > 0:
+            business_context = build_business_context(
+                db,
+                business_id=business_id,
+                max_chars=min(MAX_CONTEXT_CHARS, budget),
+            )
+    except Exception as exc:  # noqa: BLE001 - contexte facultatif, jamais bloquant
+        logger.warning("business_context_retrieve_failed (%s)", type(exc).__name__)
     try:
         plan = await planner.plan(
             db=db,
             text=text,
             context=context,
             locale=locale,
+            business_context=business_context,
             merchant_id=business_id,
             user_id=user.id if user else None,
             channel=conversation.channel,

@@ -1470,6 +1470,7 @@ _CONFIRMED_CANCELLABLE_TYPES = {
     TransactionType.CASH_SALE,
     TransactionType.MOBILE_MONEY_SALE,
     TransactionType.INTERNAL_TRANSFER,
+    TransactionType.OWNER_CONTRIBUTION,
 }
 
 
@@ -1486,6 +1487,7 @@ def _transaction_label(tx: Transaction) -> str:
         TransactionType.CASH_SALE: "une vente en espèces",
         TransactionType.MOBILE_MONEY_SALE: "une vente Mobile Money",
         TransactionType.INTERNAL_TRANSFER: "un transfert interne",
+        TransactionType.OWNER_CONTRIBUTION: "un apport",
     }
     return labels.get(TransactionType(tx.type), "une opération")
 
@@ -2028,30 +2030,16 @@ async def _handle_new_sale_attempt(
 
     if sale_extraction_provider is None or not looks_like_sale_description(text):
         return None
-    # Plusieurs opérations dans un même message (« vendu 2 sacs à 1500 chacun,
-    # transport 500 cash ») : le chemin générique les prévisualise toutes
-    # ensemble plutôt que d'en perdre une silencieusement. Une simple précision
-    # de paiement (« payé 36 000 en cash ») reste dans le brouillon de vente.
-    _parts = _split_operations(text)
-    if len(_parts) > 1:
-        _other_op_starters = (
-            "transport", "taxi", "carburant", "essence", "gasoil", "loyer",
-            "électricité", "electricite", "courant", "internet", "forfait",
-            "téléphone", "telephone", "fournisseur", "stock", "marchandise",
-            "transfert", "retrait", "rembours", "acheté", "achat",
-        )
-
-        def _starts_other_op(part: str) -> bool:
-            head = " ".join(part.lower().split()[:3])
-            return any(word in head for word in _other_op_starters)
-
-        if any(
-            _extract_amounts(part)
-            and not looks_like_sale_description(part)
-            and _starts_other_op(part)
-            for part in _parts
-        ):
-            return None
+    # Plusieurs opérations dans un même message : le chemin déterministe les
+    # prévisualise toutes ensemble plutôt que d'en perdre une silencieusement.
+    # Le brouillon de vente ne doit jamais capter un message qui contient aussi
+    # une dépense, un remboursement ou un transfert. Une simple précision de
+    # paiement (« payé 36 000 en cash ») reste, elle, dans le brouillon.
+    _deterministic_preview = get_transaction_extractor(
+        get_settings().default_timezone
+    ).extract(text)
+    if len(_deterministic_preview.operations) > 1:
+        return None
     if has_negative_amount(text):
         msg = await _reply(db, provider, conversation, wa_id, INVALID_AMOUNT_MESSAGE)
         return [msg], ConversationState.IDLE
@@ -2856,6 +2844,26 @@ async def _handle_turn(
     # déterministe pour éviter un appel LLM inutile ; les autres demandes
     # passent par la compréhension du planificateur.
     if not looks_like_new_transaction(text):
+        # Les diagnostics structurés ont priorité sur un plan LLM : leur
+        # période, preuves, causes prudentes, confiance, limites et action
+        # viennent du backend, pas d'une réponse libre aux outils génériques.
+        try:
+            from app.services.business_reasoning_service import detect_diagnostic_kind
+
+            if detect_diagnostic_kind(text) is not None:
+                diagnostic_answer = answer_business_intelligence(
+                    db,
+                    business_id=conversation.business_id,
+                    text=text,
+                )
+                if diagnostic_answer:
+                    msg = await _reply(
+                        db, provider, conversation, wa_id, diagnostic_answer
+                    )
+                    return [msg], ConversationState.IDLE
+        except Exception:  # pragma: no cover - repli planificateur/déterministe
+            logger.exception("Diagnostic structuré indisponible ; repli sûr.")
+
         planned_answer = await run_conversation_planner(
             db,
             business_id=conversation.business_id,

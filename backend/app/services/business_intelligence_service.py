@@ -9,6 +9,7 @@ from typing import Any
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session, selectinload
 
+from app.core.time_utils import as_utc
 from app.models.catalog import Product
 from app.models.finance import CustomerReceivable, Transaction
 from app.models.sales import Sale, SaleLine
@@ -140,7 +141,7 @@ def _gross_margin(sales: list[Sale]) -> tuple[int | None, int]:
     return revenue - cogs, 0
 
 
-def _receivables_summary(db: Session, business_id: str, now: datetime) -> tuple[int, int, int, int, int, int, int]:
+def _receivables_summary(db: Session, business_id: str, now: datetime) -> tuple[int, int, int, int, int]:
     receivables = list(
         db.execute(
             select(CustomerReceivable).where(CustomerReceivable.business_id == business_id)
@@ -151,14 +152,31 @@ def _receivables_summary(db: Session, business_id: str, now: datetime) -> tuple[
     # temporels ci-dessous restent ceux de D5, inchangés.
     open_rows = [r for r in receivables if is_open_receivable(r)]
     outstanding = sum(receivable_remaining(r) for r in open_rows)
-    overdue = [r for r in open_rows if r.outstanding_amount and r.due_date is not None and r.due_date <= now]
+    # SQLite relit les dates sans fuseau, PostgreSQL les relit avec fuseau.
+    # Sans normalisation, comparer une échéance naïve à ``now`` aware lève
+    # une TypeError et prive tout le bilan de ses créances.
+    now_utc = as_utc(now) or now
     today = now.date()
-    due_today = [r for r in open_rows if r.outstanding_amount and r.due_date is not None and r.due_date.date() == today]
+    due_rows = [
+        (row, as_utc(row.due_date))
+        for row in open_rows
+        if receivable_remaining(row) > 0
+    ]
+    overdue = [
+        row
+        for row, due in due_rows
+        if due is not None and due <= now_utc
+    ]
+    due_today = [
+        row
+        for row, due in due_rows
+        if due is not None and due.date() == today
+    ]
     return (
         len(overdue),
-        sum(int(r.outstanding_amount or 0) for r in overdue),
+        sum(receivable_remaining(r) for r in overdue),
         len(due_today),
-        sum(int(r.outstanding_amount or 0) for r in due_today),
+        sum(receivable_remaining(r) for r in due_today),
         outstanding,
     )
 
@@ -278,10 +296,14 @@ def build_daily_report(
     for tx in transactions:
         if tx.type == "expense":
             if tx.category and tx.category.strip():
-                expense_by_category[tx.category.strip()] += int(tx.amount)
+                # Une dépense annulée ne doit pas rester dans le classement
+                # des postes de sortie.
+                sign = -1 if tx.reversal_of_id else 1
+                expense_by_category[tx.category.strip()] += sign * int(tx.amount)
     expense_categories = [
         CategoryAmount(category=name, amount=amount)
         for name, amount in sorted(expense_by_category.items(), key=lambda item: item[1], reverse=True)
+        if amount > 0
     ]
 
     overdue_count, overdue_amount, due_today_count, due_today_amount, outstanding = _receivables_summary(

@@ -15,7 +15,7 @@ Décisions appliquées : **G1 OUI** (alias legacy `partial` en lecture seule),
 encours avec traçabilité technique**. Périmètre strict respecté : D1, D4, D5,
 règles de CA, retours, reversals, frais MM, écrivains financiers, snapshots
 historiques, modèles IA, configurations et migrations **non modifiés**.
-Aucun commit, push, PR ou déploiement (travail local non commité).
+Aucun commit, push, PR ou déploiement n’a été effectué dans la session historique P0-1. État actualisé : le correctif P0-1 est committé dans `bf4f12c`, intégré dans `3280e13` ; rien n’a été pushed / mergé / déployé pour cette mission.
 
 ---
 
@@ -247,5 +247,4 @@ qui relèvent d’autorisations séparées.
 - **P0-1 : GO**
 - **P0-2 : GO** (mission séparée, non commencée automatiquement)
 
-*Aucun commit, push, PR ou déploiement effectué. PR #36 non touchée.
-Aucun accès à une base de production.*
+*Bilan historique P0-1 : aucun commit, push, PR ou déploiement effectué dans cette session ; le correctif est committé dans `bf4f12c`, intégré dans `3280e13`. PR #36 non touchée. Aucun accès à une base de production. État actualisé par la validation pré-pilote interne.*

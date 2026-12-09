@@ -23,6 +23,7 @@ from app.models.merchant import Business, FinancialAccount
 from app.services import business_advisor as advisor
 from app.services.financial_account_service import get_account_balances
 from app.services.financial_calendar import business_today
+from app.services.receivable_rules import receivable_remaining
 from app.services.stock_service import is_low_stock
 
 logger = logging.getLogger(__name__)
@@ -205,7 +206,7 @@ def _receivables(db: Session, business_id: str, args: LimitArgs) -> dict[str, An
     items = [
         {
             "customer": row.customer_name,
-            "outstanding": int(row.outstanding_amount),
+            "outstanding": receivable_remaining(row),
             "overdue": row.is_overdue,
         }
         for row in rows

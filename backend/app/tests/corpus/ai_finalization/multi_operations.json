@@ -1,0 +1,53 @@
+{
+  "version": 1,
+  "description": "30 messages à opérations multiples. Un message = N opérations, aucune perte, aucun doublon, aucun montant inventé.",
+  "cases": [
+    {
+      "id": "multi-01",
+      "text": "Hier j'ai vendu 30 mille cash, payé 2 mille de transport cash et Koffi m'a remis 5 mille cash sur sa dette.",
+      "expected": [
+        {"type": "cash_sale", "amount": 30000, "payment": "cash", "date_offset": -1},
+        {"type": "expense", "amount": 2000, "payment": "cash", "category": "transport", "date_offset": -1},
+        {"type": "customer_repayment", "amount": 5000, "payment": "cash", "customer": "Koffi", "date_offset": -1}
+      ]
+    },
+    {
+      "id": "multi-02",
+      "text": "Hier j'ai vendu 30 mille, payé 2 mille de transport et Koffi m'a remis 5 mille sur sa dette.",
+      "expected": [
+        {"type": "cash_sale", "amount": 30000},
+        {"type": "expense", "amount": 2000, "category": "transport"},
+        {"type": "customer_repayment", "amount": 5000, "customer": "Koffi"}
+      ],
+      "needs_clarification": true
+    },
+    {"id": "multi-03", "text": "J'ai vendu 25 000 en cash et payé 3 000 de transport en cash", "expected": [{"type": "cash_sale", "amount": 25000, "payment": "cash"}, {"type": "expense", "amount": 3000, "payment": "cash", "category": "transport"}]},
+    {"id": "multi-04", "text": "Vendu 10 000 cash, acheté 5 000 de stock cash", "expected": [{"type": "cash_sale", "amount": 10000}, {"type": "stock_purchase", "amount": 5000, "payment": "cash"}]},
+    {"id": "multi-05", "text": "Vente 20 000 momo et dépense 2 000 loyer cash", "expected": [{"type": "mobile_money_sale", "amount": 20000}, {"type": "expense", "amount": 2000, "payment": "cash", "category": "loyer"}]},
+    {"id": "multi-06", "text": "J'ai vendu 30 000 cash et Koffi m'a remboursé 10 000 cash", "expected": [{"type": "cash_sale", "amount": 30000}, {"type": "customer_repayment", "amount": 10000, "payment": "cash", "customer": "Koffi"}]},
+    {"id": "multi-07", "text": "J'ai vendu 2 sacs à 5 000 chacun cash et payé 1 000 transport cash", "expected": [{"type": "cash_sale", "amount": 10000, "payment": "cash"}, {"type": "expense", "amount": 1000, "payment": "cash", "category": "transport"}]},
+    {"id": "multi-08", "text": "J'ai payé 3 000 transport cash et 5 000 loyer cash", "expected": [{"type": "expense", "amount": 3000, "category": "transport"}, {"type": "expense", "amount": 5000, "category": "loyer"}]},
+    {"id": "multi-09", "text": "J'ai vendu 15 000 cash puis payé 2 500 transport cash", "expected": [{"type": "cash_sale", "amount": 15000}, {"type": "expense", "amount": 2500, "category": "transport"}]},
+    {"id": "multi-10", "text": "Hier j'ai vendu 12 000 cash, payé 1 000 transport cash et Koffi m'a remis 3 000 cash sur sa dette", "expected": [{"type": "cash_sale", "amount": 12000, "date_offset": -1}, {"type": "expense", "amount": 1000, "category": "transport", "date_offset": -1}, {"type": "customer_repayment", "amount": 3000, "customer": "Koffi", "date_offset": -1}]},
+    {"id": "multi-11", "text": "J'ai vendu 5 000 cash et vendu 3 000 momo", "expected": [{"type": "cash_sale", "amount": 5000}, {"type": "mobile_money_sale", "amount": 3000}]},
+    {"id": "multi-12", "text": "J'ai vendu 8 000 à crédit à Koffi et Ama m'a remboursé 3 000 cash", "expected": [{"type": "credit_sale", "amount": 8000, "customer": "Koffi"}, {"type": "customer_repayment", "amount": 3000, "payment": "cash", "customer": "Ama"}]},
+    {"id": "multi-13", "text": "J'ai acheté du stock 10 000 cash et payé le fournisseur 8 000 cash", "expected": [{"type": "stock_purchase", "amount": 10000}, {"type": "supplier_payment", "amount": 8000}]},
+    {"id": "multi-14", "text": "J'ai payé 1 500 taxi cash et 2 500 carburant cash", "expected": [{"type": "expense", "amount": 1500, "category": "transport"}, {"type": "expense", "amount": 2500, "category": "transport"}]},
+    {"id": "multi-15", "text": "J'ai encaissé 50 000 cash et retiré 5 000 cash pour moi", "expected": [{"type": "cash_sale", "amount": 50000}, {"type": "personal_withdrawal", "amount": 5000, "payment": "cash"}]},
+    {"id": "multi-16", "text": "J'ai transféré 10 000 de cash vers momo et vendu 5 000 cash", "expected": [{"type": "internal_transfer", "amount": 10000}, {"type": "cash_sale", "amount": 5000}]},
+    {"id": "multi-17", "text": "J'ai vendu 10 000 cash; vendu 5 000 momo; vendu 3 000 à crédit à Koffi", "expected": [{"type": "cash_sale", "amount": 10000}, {"type": "mobile_money_sale", "amount": 5000}, {"type": "credit_sale", "amount": 3000, "customer": "Koffi"}]},
+    {"id": "multi-18", "text": "Vente 12 000 cash et dépense 4 000 loyer cash et dépense 1 000 transport cash", "expected": [{"type": "cash_sale", "amount": 12000}, {"type": "expense", "amount": 4000, "category": "loyer"}, {"type": "expense", "amount": 1000, "category": "transport"}]},
+    {"id": "multi-19", "text": "Koffi m'a remis 5 000 sur sa dette et j'ai vendu 7 000 cash", "expected": [{"type": "customer_repayment", "amount": 5000, "customer": "Koffi"}, {"type": "cash_sale", "amount": 7000}]},
+    {"id": "multi-20", "text": "J'ai payé 3 000 transport cash; j'ai acheté 4 000 stock cash; j'ai vendu 9 000 cash", "expected": [{"type": "expense", "amount": 3000, "category": "transport"}, {"type": "stock_purchase", "amount": 4000}, {"type": "cash_sale", "amount": 9000}]},
+    {"id": "multi-21", "text": "Vendu 6 000 cash, transport 1 000 cash", "expected": [{"type": "cash_sale", "amount": 6000}, {"type": "expense", "amount": 1000, "category": "transport"}]},
+    {"id": "multi-22", "text": "Vente 8 000 cash, stock 3 000 cash, loyer 2 000 cash", "expected": [{"type": "cash_sale", "amount": 8000}, {"type": "stock_purchase", "amount": 3000}, {"type": "expense", "amount": 2000, "category": "loyer"}]},
+    {"id": "multi-23", "text": "J'ai vendu 4 sacs à 3 000 chacun cash et payé 1 500 transport cash", "expected": [{"type": "cash_sale", "amount": 12000}, {"type": "expense", "amount": 1500, "category": "transport"}]},
+    {"id": "multi-24", "text": "J'ai vendu 30 mille cash et payé 2 mille de transport cash", "expected": [{"type": "cash_sale", "amount": 30000}, {"type": "expense", "amount": 2000, "category": "transport"}]},
+    {"id": "multi-25", "text": "J'ai payé 1 000 eau cash, 1 500 electricite cash, 2 000 internet cash", "expected": [{"type": "expense", "amount": 1000, "category": "eau"}, {"type": "expense", "amount": 1500, "category": "electricite"}, {"type": "expense", "amount": 2000, "category": "communication"}]},
+    {"id": "multi-26", "text": "J'ai vendu 20 000 cash et acheté 5 000 stock momo", "expected": [{"type": "cash_sale", "amount": 20000}, {"type": "stock_purchase", "amount": 5000, "payment": "mobile_money"}]},
+    {"id": "multi-27", "text": "J'ai payé fournisseur 8 000 cash et payé transport 1 000 cash", "expected": [{"type": "supplier_payment", "amount": 8000}, {"type": "expense", "amount": 1000, "category": "transport"}]},
+    {"id": "multi-28", "text": "J'ai vendu 9 000 cash; Koffi me doit 4 000", "expected": [{"type": "cash_sale", "amount": 9000}, {"type": "credit_sale", "amount": 4000, "customer": "Koffi"}]},
+    {"id": "multi-29", "text": "J'ai vendu 15 000 momo et payé 3 000 transport momo", "expected": [{"type": "mobile_money_sale", "amount": 15000}, {"type": "expense", "amount": 3000, "category": "transport", "payment": "mobile_money"}]},
+    {"id": "multi-30", "text": "J'ai payé 1 000 transport cash et vendu 1 000 cash et vendu 1 000 cash", "expected": [{"type": "expense", "amount": 1000, "category": "transport"}, {"type": "cash_sale", "amount": 1000}, {"type": "cash_sale", "amount": 1000}]}
+  ]
+}

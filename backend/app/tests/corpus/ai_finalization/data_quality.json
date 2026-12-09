@@ -1,0 +1,26 @@
+{
+  "version": 1,
+  "description": "20 cas de données manquantes ou incohérentes. Aucune estimation silencieuse, aucune écriture, aucun montant inventé.",
+  "cases": [
+    {"id": "dq-01", "kind": "extraction", "text": "J'ai vendu cash", "expect": {"needs_clarification": true, "no_operations": true, "error": "missing_amount"}},
+    {"id": "dq-02", "kind": "extraction", "text": "Payé transport cash", "expect": {"needs_clarification": true, "no_operations": true, "error": "missing_amount"}},
+    {"id": "dq-03", "kind": "extraction", "text": "Vente à crédit 5000", "expect": {"needs_clarification": true, "operations": 1, "op_clarification": true}},
+    {"id": "dq-04", "kind": "extraction", "text": "Remboursement 3000 cash", "expect": {"needs_clarification": true, "operations": 1, "op_clarification": true}},
+    {"id": "dq-05", "kind": "extraction", "text": "Payé 2000 transport", "expect": {"needs_clarification": true, "operations": 1, "op_clarification": true}},
+    {"id": "dq-06", "kind": "extraction", "text": "Acheté stock 10000", "expect": {"needs_clarification": true, "operations": 1, "op_clarification": true}},
+    {"id": "dq-07", "kind": "extraction", "text": "Payé fournisseur 5000", "expect": {"needs_clarification": true, "operations": 1, "op_clarification": true}},
+    {"id": "dq-08", "kind": "extraction", "text": "Transfert 5000", "expect": {"needs_clarification": true, "no_operations": true}},
+    {"id": "dq-09", "kind": "extraction", "text": "J'ai vendu -5000 cash", "expect": {"needs_clarification": true, "no_operations": true, "error": "invalid_amount"}},
+    {"id": "dq-10", "kind": "extraction", "text": "J'ai vendu 0 cash", "expect": {"needs_clarification": true, "no_operations": true}},
+    {"id": "dq-11", "kind": "extraction", "text": "J'ai vendu 5000 ou 6000 cash", "expect": {"needs_clarification": true, "no_operations": true, "error": "ambiguous_amounts"}},
+    {"id": "dq-12", "kind": "extraction", "text": "5000 cash", "expect": {"needs_clarification": true, "no_operations": true, "error": "missing_operation_type"}},
+    {"id": "dq-13", "kind": "db_settled_with_outstanding", "expect": {"excluded": true}},
+    {"id": "dq-14", "kind": "db_open_without_outstanding", "expect": {"excluded": true}},
+    {"id": "dq-15", "kind": "db_unknown_status", "expect": {"excluded": true}},
+    {"id": "dq-16", "kind": "db_legacy_partial", "expect": {"included": true}},
+    {"id": "dq-17", "kind": "db_reversed_expense", "expect": {"category_excluded": true}},
+    {"id": "dq-18", "kind": "db_reversed_repayment", "expect": {"repayments_not_inflated": true}},
+    {"id": "dq-19", "kind": "db_cross_business", "expect": {"isolated": true}},
+    {"id": "dq-20", "kind": "db_inconsistent_receivable", "expect": {"excluded_or_flagged": true}}
+  ]
+}
