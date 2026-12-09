@@ -156,9 +156,9 @@ def _receivables_summary(db: Session, business_id: str, now: datetime) -> tuple[
     due_today = [r for r in open_rows if r.outstanding_amount and r.due_date is not None and r.due_date.date() == today]
     return (
         len(overdue),
-        sum(int(r.outstanding_amount or 0) for r in overdue),
+        sum(receivable_remaining(r) for r in overdue),
         len(due_today),
-        sum(int(r.outstanding_amount or 0) for r in due_today),
+        sum(receivable_remaining(r) for r in due_today),
         outstanding,
     )
 
@@ -278,10 +278,14 @@ def build_daily_report(
     for tx in transactions:
         if tx.type == "expense":
             if tx.category and tx.category.strip():
-                expense_by_category[tx.category.strip()] += int(tx.amount)
+                # Une dépense annulée ne doit pas rester dans le classement
+                # des postes de sortie.
+                sign = -1 if tx.reversal_of_id else 1
+                expense_by_category[tx.category.strip()] += sign * int(tx.amount)
     expense_categories = [
         CategoryAmount(category=name, amount=amount)
         for name, amount in sorted(expense_by_category.items(), key=lambda item: item[1], reverse=True)
+        if amount > 0
     ]
 
     overdue_count, overdue_amount, due_today_count, due_today_amount, outstanding = _receivables_summary(

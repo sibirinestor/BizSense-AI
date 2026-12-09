@@ -30,7 +30,12 @@ from app.services.financial_calendar import (
     week_bounds,
 )
 from app.services.financial_account_service import get_account_balances
-from app.services.receivable_rules import OPEN_RECEIVABLE_STATUSES
+from app.services.receivable_rules import (
+    OPEN_RECEIVABLE_STATUSES,
+    is_open_receivable,
+    receivable_remaining,
+    sum_open_receivables,
+)
 from app.services.sale_conversation_service import format_quantity
 from app.services.weekly_summary_service import build_weekly_summary, format_fcfa
 
@@ -276,34 +281,32 @@ def _expense_categories(
     totals: dict[str, int] = {}
     for tx in rows:
         label = (tx.category or "non catégorisé").strip() or "non catégorisé"
-        totals[label] = totals.get(label, 0) + int(tx.amount)
-    return sorted(totals.items(), key=lambda item: (-item[1], item[0]))[:limit]
+        # Une dépense annulée inverse son effet : sa catégorie ne doit pas
+        # continuer à peser dans le classement.
+        sign = -1 if tx.reversal_of_id else 1
+        totals[label] = totals.get(label, 0) + sign * int(tx.amount)
+    return sorted(
+        ((label, amount) for label, amount in totals.items() if amount > 0),
+        key=lambda item: (-item[1], item[0]),
+    )[:limit]
 
 
 def _receivables(db: Session, *, business_id: str, limit: int = 5) -> tuple[int, list[CustomerReceivable]]:
+    # Le helper central décide de l'ouverture et du montant canonique. On ne
+    # filtre pas en SQL sur ``outstanding_amount > 0`` avant le helper : une
+    # ligne legacy incohérente doit être exclue par la règle, pas par un
+    # prédicat SQL qui la rendrait invisible au diagnostic.
     rows = list(
         db.execute(
-            select(CustomerReceivable)
-            .where(
+            select(CustomerReceivable).where(
                 CustomerReceivable.business_id == business_id,
                 CustomerReceivable.status.in_(OPEN_RECEIVABLE_STATUSES),
-                CustomerReceivable.outstanding_amount > 0,
             )
-            .order_by(CustomerReceivable.outstanding_amount.desc())
-            .limit(limit)
         ).scalars().all()
     )
-    total = int(
-        db.execute(
-            select(func.sum(CustomerReceivable.outstanding_amount)).where(
-                CustomerReceivable.business_id == business_id,
-                CustomerReceivable.status.in_(OPEN_RECEIVABLE_STATUSES),
-                CustomerReceivable.outstanding_amount > 0,
-            )
-        ).scalar()
-        or 0
-    )
-    return total, rows
+    open_rows = [row for row in rows if is_open_receivable(row)]
+    open_rows.sort(key=lambda row: receivable_remaining(row), reverse=True)
+    return sum_open_receivables(open_rows), open_rows[:limit]
 
 
 def _cash_movement(
@@ -580,7 +583,7 @@ def _answer_receivables(db: Session, business: Business) -> str:
     for row in rows:
         name = row.customer_name or "Client"
         due = f" échéance {row.due_date.date().isoformat()}" if row.due_date else " sans échéance"
-        lines.append(f"• {name} : {format_fcfa(int(row.outstanding_amount))}{due}.")
+        lines.append(f"• {name} : {format_fcfa(receivable_remaining(row))}{due}.")
     lines.extend(
         [
             "",

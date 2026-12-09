@@ -406,9 +406,14 @@ def _build_receivables(
     repayments_after: dict[str, int] = defaultdict(int)
     unlinked_repayment_count = 0
     for transaction in after_close_repayments:
+        # Un reversal de remboursement annule le remboursement : il doit
+        # réduire le montant rajouté pour reconstituer le solde historique.
+        sign = -1 if transaction.reversal_of_id else 1
         if transaction.related_receivable_id:
-            repayments_after[transaction.related_receivable_id] += int(transaction.amount)
-        else:
+            repayments_after[transaction.related_receivable_id] += sign * int(
+                transaction.amount
+            )
+        elif not transaction.reversal_of_id:
             unlinked_repayment_count += 1
 
     open_count = 0
@@ -441,6 +446,17 @@ def _build_receivables(
         for transaction in period_transactions
         if transaction.type == TransactionType.CUSTOMER_REPAYMENT
     ]
+    reversed_repayment_ids = {
+        transaction.reversal_of_id
+        for transaction in period_repayments
+        if transaction.reversal_of_id
+    }
+    effective_repayments = [
+        transaction
+        for transaction in period_repayments
+        if not transaction.reversal_of_id
+        and transaction.id not in reversed_repayment_ids
+    ]
     result = SnapshotReceivables(
         as_of_date=close_date,
         open_count=open_count,
@@ -448,8 +464,13 @@ def _build_receivables(
         overdue_total=overdue_total,
         total_outstanding=total_outstanding,
         without_due_date_count=without_due_date_count,
-        repayments_count=len(period_repayments),
-        repayments_total=sum(int(transaction.amount) for transaction in period_repayments),
+        repayments_count=len(effective_repayments),
+        # Le total est net des annulations : un remboursement annulé ne doit
+        # pas rester compté comme argent reçu.
+        repayments_total=sum(
+            (-1 if transaction.reversal_of_id else 1) * int(transaction.amount)
+            for transaction in period_repayments
+        ),
         unlinked_repayment_count=unlinked_repayment_count,
     )
     return result, history_inconsistent, unlinked_repayment_count

@@ -335,8 +335,14 @@ def _top_expense_categories(
     totals: dict[str, int] = {}
     for tx in transactions:
         label = (tx.category or "non catégorisé").strip() or "non catégorisé"
-        totals[label] = totals.get(label, 0) + int(tx.amount)
-    return sorted(totals.items(), key=lambda item: (-item[1], item[0]))[:limit]
+        # Une dépense annulée inverse son effet et ne doit plus apparaître
+        # comme un poste de sortie.
+        sign = -1 if tx.reversal_of_id else 1
+        totals[label] = totals.get(label, 0) + sign * int(tx.amount)
+    return sorted(
+        ((label, amount) for label, amount in totals.items() if amount > 0),
+        key=lambda item: (-item[1], item[0]),
+    )[:limit]
 
 
 def _format_period(start: date, end: date) -> str:
