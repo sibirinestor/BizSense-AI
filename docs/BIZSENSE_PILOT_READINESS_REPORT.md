@@ -57,7 +57,7 @@ Previous commits :
 - `9866f3d` diagnostic routage + final report.
 - `a90ac68` docs.
 - Language Intelligence lot **à committer** (voir `git diff`, branch clean requirement final).
-- Reports lot **à committer**.
+- Reports lot prepared for independent commits on `feat/prepilot-internal-validation`.
 
 **Temporary PR36** `audit/pr36-prepilot-rebase`, commit `4467cc6` temporary, **not merged**. `/tmp/opencode/pr36-audit` read-only original. **No pushes.**
 
@@ -69,7 +69,8 @@ Main modified code : `transaction_extraction`, `french_numbers`, `conversation_c
 
 ## Full
 
-- **Backend `1693 passed`, `19 skipped`, `0 failed`, 2872 warnings, `516.42s`.**
+- **Baseline `3280e13` : Backend `1693 passed`, `19 skipped`, `0 failed`, 2872 warnings, `516.42s`.**
+- **Current internal validation `feat/prepilot-internal-validation` : backend `1698 passed`, `19 skipped`, `0 failed`, 2876 warnings, `559.28s` ; frontend `277` + build ; WA `37` + typecheck ; required `92 passed + 2 skipped`.** See `BIZSENSE_INTERNAL_VALIDATION_REPORT`.
 - Corpus Finalization **190 / 190 synthetic** ; Language Intelligence **135 passed**, which includes **100 accent pairs + 100 oral formulations** + tests.
 - Frontend **277 passed** + `vite build`.
 - WhatsApp gateway **37 passed** + typecheck, after `npm ci`.

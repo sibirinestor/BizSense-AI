@@ -24,7 +24,7 @@ Résultat principal final : **1693 passed, 19 skipped, 0 failed**. Cela inclut :
 - `test_phase3`, `test_phase8`, `test_mission11`, `test_mission13`, `test_internal_whatsapp`, `test_phase10_whatsapp_rodium`, `test_phase6_whatsapp_webhook`, `test_whatsapp*`, `test_voice*`, `test_lot*`, `test_conversational_intelligence`.
 - Scénarios WhatsApp + web `test_mission13_assistant_intelligence_recaps` `test_whatsapp_question...`, `test_web_question...`.
 - `_handle_turn`, `process_inbound_message`, `_handle_extraction_result`, `_handle_awaiting_confirmation`, `_handle_correction`, `_handle_cancellation_confirmation`, sale confirmation, sale correction.
-- Isolation `business_id`, `Conversation`, `PendingConfirmation`, `CANCELLATION_PENDING_KIND`, `_is_confirmation`, `_is_correction`, `_is_cancellation`, `_REPEAT`, `_is_cancel_last_request`, `_handle_repeat`.
+- Isolation `business_id`, `Conversation`, `PendingConfirmation`, `CANCELLATION_PENDING_KIND`, `_is_confirmation`, `_is_correction`, `_is_cancellation`, `_REPEAT_RE`, `_is_cancel_last_request`, `_handle_repeat_last_operation`.
 - Confirmation obligatoire, `1`, `2`, `3`, `oui`, `ok`, `confirmer`, `annuler`, `modifier`, `montant`, `catégorie`, `type`, `moyen`, `client`, `opération N`.
 - Multi-op `190` + `language_intelligence` + `test_ai_finalization_corpus`.
 - Proactivité consent + dedup + no-write + isolation.

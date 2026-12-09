@@ -98,7 +98,7 @@ Rapport transverse complet. Détail langue `BIZSENSE_LANGUAGE_INTELLIGENCE_REPOR
 
 ### Branches + commits
 
-**Mission commits before this lot** `260d9d8`, `9913df8`, `d2ca463`, `9866f3d`, `a90ac68`. **Current lot to commit** + reports. **Temp PR36** `audit/pr36-prepilot-rebase` local commit `4467cc6` + renumber + resolutions ; **not merged**.
+**Mission commits before this lot** `260d9d8`, `9913df8`, `d2ca463`, `9866f3d`, `a90ac68`. **Current lot committed independently on `feat/prepilot-internal-validation`** + reports. **Temp PR36** `audit/pr36-prepilot-rebase` local commit `4467cc6` + renumber + resolutions ; **not merged**.
 
 ---
 
@@ -106,7 +106,7 @@ Rapport transverse complet. Détail langue `BIZSENSE_LANGUAGE_INTELLIGENCE_REPOR
 
 ### Backend
 
-Final full `app/tests` : **1693 passed, 19 skipped, 0 failed**, 2872 warnings, `516.42s`. No warnings treated as hidden failure; no output requirement of zero warnings. `git diff --check`.
+Baseline `3280e13` full `app/tests` : **1693 passed, 19 skipped, 0 failed**, 2872 warnings, `516.42s`. Current internal validation `feat/prepilot-internal-validation` : **1698 passed, 19 skipped, 0 failed**, 2876 warnings, `559.28s`. See `BIZSENSE_INTERNAL_VALIDATION_REPORT`. No warnings treated as hidden failure; no output requirement of zero warnings. `git diff --check`.
 
 ### Frontend
 

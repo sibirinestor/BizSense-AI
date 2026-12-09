@@ -11,7 +11,7 @@ Aucune convention comptable, nomenclature ou sémantique de dates n'est inventé
 - `CustomerReceivable.outstanding_amount`, pas `Sale.amount_due`, source reste due.
 - `open`, `partially_paid`, `settled`, `partial` legacy read alias ; `partial` non écrit ; incohérent exclu + diagnostic.
 - Reversals inversent effets sans double comptage ; ventes, remboursements, dépenses, stock, fournisseur, transfert exclu revenue/depense selon règles existantes ; `reversal_of_id`, `idempotency_key`.
-- `cancel_transaction` reversal amount = original amount ; `correct_transaction` reversal + remplacement ; original conservée.
+- `cancel_transaction` reversal amount = original amount ; effets inversés ; originale conservée. `correct_transaction` correction simple confirmée : original montant/catégorie/description modifié + `TransactionCorrection` avant/après + audit + ajustement du solde ; type / compte / sale_id / related_receivable_id refusés. Pas `reversal + remplacement`.
 - `original_amount`, `outstanding_amount`, `repayments_total`, `repayments_count`, `cash_gap`, snapshot, reconstruction ; `_transaction_impact`, `aggregate_activity`.
 - Snapshot convention testée `gross_amount`, `inflow`, `outflow`, `signed` ; ne pas confondre `gross_amount` positif + flux nets.
 - Cash / mobile, cash sale, mobile sale, vente à crédit, remboursement, dépense, stock, fournisseur, retrait, apport, transfert.
@@ -54,7 +54,7 @@ Recommandation *technique non arbitrée* : exposer indicateurs séparés si poss
 
 ## Blocage
 
-Code contient `EXPENSE`, `STOCK_PURCHASE`, `SUPPLIER_PAYMENT`, `PERSONAL_WITHDRAWAL`, `OWNER_CONTRIBUTION`, `INTERNAL_TRANSFER`, `frais_mobile_money`, `mobile_money_fee`, `_MOBILE_MONEY_FEE_CATEGORIES`, `is_mobile_money_fee`, `_looks_like_merchant_refund`, `remboursement_sortant`, `retour_vente`. Ces classifications techniques ne prouvent pas nomenclature définitive ni compte cible.
+Code contient `EXPENSE`, `STOCK_PURCHASE`, `SUPPLIER_PAYMENT`, `PERSONAL_WITHDRAWAL`, `OWNER_CONTRIBUTION`, `INTERNAL_TRANSFER`, `frais_mobile_money`, `mobile_money_fee`, `MOBILE_MONEY_FEE_CATEGORIES`, `is_mobile_money_fee`, `_looks_like_merchant_refund`, `remboursement_sortant`, `retour_vente`. Ces classifications techniques ne prouvent pas nomenclature définitive ni compte cible.
 
 ## Questions humaines exactes
 
@@ -96,13 +96,13 @@ Techniques `occurred_at`, `created_at`, `updated_at`, `sale_date`, `due_date`, `
 7. Retard = `due_date < now`, `due_date <= start_of_day`, `due_date.date() == today`, business date, UTC date, `is_overdue`, `due_today`, `overdue`, `without_due_date`, `due_date` overlap. **D5 not resolved by `as_utc`.**
 8. `due_today`, `overdue`, `due_date` legacy + canonical, reversal remboursement annulé, `repayments_after`, `receivable_history_inconsistent`.
 9. Reversal `occurred_at=now` vs original `occurred_at`, insertion in période courante / clôture passée `close_date`, `period_start`, `period_end`, `DailyAccountClose`, `FinancialSnapshot`, reconstruction `repayments_after`.
-10. Correction `TransactionCorrection`, `cancel_transaction`, reversal + remplacement `occurred_at`, date originale à conserver / corriger ; `correct_transaction` transaction original `occurred_at`, reversal now, replacement occurred_at ?
+10. Correction simple `TransactionCorrection`, `cancel_transaction`. `correct_transaction` peut changer montant/catégorie/description, pas `occurred_at`, pas type/compte. Date originale à conserver / corriger ; annulation `reversal.occurred_at=now` ; reversal + remplacement éventuel vs correction in place restent **options D5**, pas comportement `correct_transaction`.
 11. Sale `sale_date`, stock `created_at`, transaction `occurred_at`, daily + weekly + monthly + `business_today`, clôture.
 
 ## Options à arbitrer
 
 - Date d'effet `occurred_at` + `recorded_at` séparés + `due_date`.
-- Toute correction crée reversal + remplacement date originale / date correction / date du jour, sans réécriture originale.
+- **Option D5, pas comportement actuel :** certaines corrections pourraient créer reversal + remplacement date originale / date correction / date du jour. `correct_transaction` actuel conserve `occurred_at` + audit + ajustement ; `cancel_transaction` crée reversal + reversal_at.
 - Période close nécessite reversal en période courante pour reconstitution historique (projet le fait déjà en partie) vs période originale interdite clôture immuable.
 
 Recommandation *non arbitrée* : conserver `occurred_at`, `recorded_at`, `due_date`, `reversal_at`, `corrected_at`, `closed_at`, `business timezone`. Pas convention silencieuse.
