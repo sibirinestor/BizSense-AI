@@ -23,7 +23,7 @@ from app.models.merchant import FinancialAccount
 from app.schemas.transaction import PendingConfirmationPayload, TransactionOperationDraft
 from app.services.db_locking import lock_instance
 from app.services.financial_rules import evaluate_operation, validate_operations
-from app.services.french_numbers import first_amount as first_french_amount
+from app.services.transaction_extraction import _extract_amounts
 
 
 def utcnow() -> datetime:
@@ -594,17 +594,6 @@ def _parse_payment_method(text: str) -> PaymentMethod | None:
     return None
 
 
-def _parse_amount(text: str) -> int | None:
-    m = re.search(r"(\d{1,3}(?:[ \u00A0.,]\d{3})+|\d+)", text)
-    if not m:
-        return None
-    raw = re.sub(r"[.,\s\u00A0]", "", m.group(1))
-    if not raw.isdigit():
-        return None
-    val = int(raw)
-    return val if val > 0 else None
-
-
 _CATEGORY_HINTS = {
     "transport": "transport",
     "loyer": "loyer",
@@ -616,6 +605,32 @@ _CATEGORY_HINTS = {
     "nourriture": "nourriture",
     "stock": "stock",
 }
+
+
+def _first_amount_in_correction(text: str) -> int | None:
+    """Premier montant quelconque (numérique, mixte ou en lettres)."""
+    found = _extract_amounts(text)
+    if found:
+        return found[0].amount
+    # Petit montant numérique (« montant 5 ») : _extract_amounts écarte les
+    # petits nombres qui ne sont pas monétaires ; une correction explicite,
+    # elle, vaut sans seuil.
+    m = re.search(r"(?<!\d)(\d+)(?!\d)", text)
+    if m:
+        value = int(m.group(1))
+        return value if value > 0 else None
+    return None
+
+
+def _extract_correction_amount(normalized: str) -> int | None:
+    montant_label = re.search(r"\bmontant\s*[:=]?\s*", normalized)
+    if montant_label:
+        rest = normalized[montant_label.end():]
+        return _first_amount_in_correction(rest)
+    if re.fullmatch(r"\d{1,3}(?:[ \u00A0.,]\d{3})+|\d+", normalized):
+        return _first_amount_in_correction(normalized)
+    amount_text = normalized.rsplit(" mais ", 1)[-1] if " mais " in normalized else normalized
+    return _first_amount_in_correction(amount_text)
 
 
 def _parse_tx_type(text: str) -> TransactionType | None:
@@ -668,33 +683,13 @@ def apply_correction(db: Session, *, pending: PendingConfirmation, text: str, no
 
     changed = False
 
-    amount_match = re.search(r"montant\s*[:=]?\s*(\d{1,3}(?:[ \u00A0.,]\d{3})+|\d+)", normalized)
-    if amount_match:
-        amount = _parse_amount(amount_match.group(1))
-        if amount:
-            op.amount = amount
-            changed = True
-    elif re.fullmatch(r"\d{1,3}(?:[ \u00A0.,]\d{3})+|\d+", normalized):
-        amount = _parse_amount(normalized)
-        if amount:
-            op.amount = amount
-            changed = True
-    else:
-        # « En fait, c'était 20 000 FCFA » : un montant numérique dicté dans
-        # une phrase naturelle reste une correction de montant valide.
-        # « Pas 25 000 mais 30 000 » : le montant voulu suit le « mais ».
-        amount_text = normalized.rsplit(" mais ", 1)[-1] if " mais " in normalized else normalized
-        amount = _parse_amount(amount_text)
-        if amount:
-            op.amount = amount
-            changed = True
-        else:
-            # « Non, je voulais dire vingt mille » : un montant dicté en lettres
-            # reste une correction de montant valide.
-            amount = first_french_amount(amount_text)
-            if amount:
-                op.amount = amount
-                changed = True
+    # Montant corrigé : nombre simple, milliers, décimale, suffixe k, échelle
+    # française (« vingt mille », « 1,5 million ») ou phrase naturelle.
+    # « Pas 25 000 mais 30 000 » : le montant voulu suit le « mais ».
+    amount = _extract_correction_amount(normalized)
+    if amount:
+        op.amount = amount
+        changed = True
 
     cat_match = re.search(r"(?:cat[eé]gorie|categorie)\s*[:=]?\s*([a-zà-ÿ0-9 _\-]{2,60})", normalized)
     if cat_match:

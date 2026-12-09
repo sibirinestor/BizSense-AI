@@ -1,0 +1,26 @@
+{
+  "version": 1,
+  "description": "20 questions de diagnostic. Chaque réponse doit être structurelle, tracée, prudente, et proposer une action. Le type attendu provient des intentions supportées.",
+  "cases": [
+    {"id": "diag-01", "question": "Pourquoi ma caisse baisse cette semaine ?", "kind": "cash_drop"},
+    {"id": "diag-02", "question": "La trésorerie diminue, que se passe-t-il ?", "kind": "cash_drop"},
+    {"id": "diag-03", "question": "Pourquoi mon argent manque ?", "kind": "cash_drop"},
+    {"id": "diag-04", "question": "Explique-moi cet écart de caisse", "kind": "cash_gap"},
+    {"id": "diag-05", "question": "Il y a une incohérence dans la caisse", "kind": "cash_gap"},
+    {"id": "diag-06", "question": "Quelles créances sont en retard ?", "kind": "overdue_receivables"},
+    {"id": "diag-07", "question": "Quels clients me doivent et ont dépassé leur échéance ?", "kind": "overdue_receivables"},
+    {"id": "diag-08", "question": "Mes impayés s'accumulent", "kind": "receivables_accumulation"},
+    {"id": "diag-09", "question": "Mes créances augmentent, pourquoi ?", "kind": "receivables_accumulation"},
+    {"id": "diag-10", "question": "Mes créances accumulées montent", "kind": "receivables_accumulation"},
+    {"id": "diag-11", "question": "Pourquoi mes dépenses augmentent ?", "kind": "expense_rise"},
+    {"id": "diag-12", "question": "Mes dépenses grimpent cette semaine", "kind": "expense_rise"},
+    {"id": "diag-13", "text": "", "question": "Pourquoi mes ventes baissent ?", "kind": "activity_drop"},
+    {"id": "diag-14", "question": "Ma vente baisse par rapport à la semaine dernière", "kind": "activity_drop"},
+    {"id": "diag-15", "question": "Mon activité ralentit", "kind": "activity_drop"},
+    {"id": "diag-16", "question": "Est-ce que mes données sont fiables ?", "kind": "data_quality"},
+    {"id": "diag-17", "question": "Il manque des informations dans mes données", "kind": "data_quality"},
+    {"id": "diag-18", "question": "Quelle est la qualité de mes données ?", "kind": "data_quality"},
+    {"id": "diag-19", "question": "Mes informations sont incomplètes", "kind": "data_quality"},
+    {"id": "diag-20", "question": "Comment vérifier l'incohérence des données ?", "kind": "data_quality"}
+  ]
+}

@@ -725,6 +725,23 @@ def answer_business_intelligence(
     if not cleaned:
         return None
     today = today or business_today(business)
+    # Les questions de diagnostic (« pourquoi ma caisse baisse », « écart de
+    # caisse », « créances en retard ») reçoivent une lecture structurée :
+    # observation, preuves, causes possibles, confiance, limites et action.
+    # Import local : le moteur de diagnostic s'appuie lui-même sur ce module.
+    from app.services.business_reasoning_service import (
+        build_diagnostic,
+        detect_diagnostic_kind,
+    )
+
+    diagnostic_kind = detect_diagnostic_kind(cleaned)
+    if diagnostic_kind is not None:
+        diagnostic = build_diagnostic(
+            db, business_id=business_id, kind=diagnostic_kind, today=today
+        )
+        if diagnostic is not None:
+            return diagnostic.as_message()
+
     topic = detect_business_topic(cleaned)
     if topic == "health":
         return _answer_health(db, business, today)

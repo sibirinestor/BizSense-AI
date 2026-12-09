@@ -1,0 +1,26 @@
+{
+  "version": 1,
+  "description": "20 corrections appliquées à un aperçu en attente (jamais à une opération déjà écrite). Une correction non comprise laisse le brouillon intact.",
+  "cases": [
+    {"id": "cor-01", "correction": "montant 3000", "op": 1, "expect": {"amount": 3000}},
+    {"id": "cor-02", "correction": "3000", "op": 1, "expect": {"amount": 3000}},
+    {"id": "cor-03", "correction": "En fait, c'était 20 000 FCFA", "op": 1, "expect": {"amount": 20000}},
+    {"id": "cor-04", "correction": "Pas 25 000 mais 30 000", "op": 1, "expect": {"amount": 30000}},
+    {"id": "cor-05", "correction": "Je voulais dire vingt mille", "op": 1, "expect": {"amount": 20000}},
+    {"id": "cor-06", "correction": "Non, je voulais dire trente-cinq mille", "op": 1, "expect": {"amount": 35000}},
+    {"id": "cor-07", "correction": "montant 1,5 million", "op": 1, "expect": {"amount": 1500000}},
+    {"id": "cor-08", "correction": "montant 2,5k", "op": 1, "expect": {"amount": 2500}},
+    {"id": "cor-09", "correction": "montant 1 250 000", "op": 1, "expect": {"amount": 1250000}},
+    {"id": "cor-10", "correction": "catégorie transport", "op": 1, "expect": {"category": "transport"}},
+    {"id": "cor-11", "correction": "type dépense", "op": 1, "expect": {"type": "expense"}},
+    {"id": "cor-12", "correction": "moyen cash", "op": 1, "expect": {"payment": "cash"}},
+    {"id": "cor-13", "correction": "moyen momo", "op": 1, "expect": {"payment": "mobile_money", "type": "mobile_money_sale"}},
+    {"id": "cor-14", "correction": "client Koffi", "op": 1, "expect": {"customer": "Koffi"}},
+    {"id": "cor-15", "correction": "opération 2 montant 5000", "op": 2, "expect": {"amount": 5000}},
+    {"id": "cor-16", "correction": "C'était une dépense de transport", "op": 1, "expect": {"type": "expense", "category": "transport"}},
+    {"id": "cor-17", "correction": "type vente mobile money", "op": 1, "expect": {"type": "mobile_money_sale"}},
+    {"id": "cor-18", "correction": "montant 15 000 et catégorie électricité", "op": 1, "expect": {"amount": 15000, "category": "électricité"}},
+    {"id": "cor-19", "correction": "En fait c'était 40 000 cash", "op": 1, "expect": {"amount": 40000, "payment": "cash"}},
+    {"id": "cor-20", "correction": "bonjour comment vas-tu ?", "op": 1, "expect": {"ok": false, "unchanged": true}}
+  ]
+}

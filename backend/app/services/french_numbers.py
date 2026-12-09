@@ -191,18 +191,22 @@ def parse_french_number(words: str | None) -> int | None:
             current += _SMALL_WORDS[token]
             continue
         if token in {"cent", "cents"}:
-            current = max(Decimal(1), Decimal(current)) * 100
+            current = (current if current > 0 else Decimal(1)) * 100
             continue
         if token in {"mille", "millier", "milliers"}:
-            total += max(Decimal(1), Decimal(current)) * 1000
+            total += (current if current > 0 else Decimal(1)) * 1000
             current = 0
             continue
         if token in {"million", "millions"}:
-            total = (Decimal(total) + max(Decimal(1), Decimal(current))) * 1_000_000
+            total = (
+                Decimal(total) + (current if current > 0 else Decimal(1))
+            ) * 1_000_000
             current = 0
             continue
         if token in {"milliard", "milliards"}:
-            total = (Decimal(total) + max(Decimal(1), Decimal(current))) * 1_000_000_000
+            total = (
+                Decimal(total) + (current if current > 0 else Decimal(1))
+            ) * 1_000_000_000
             current = 0
             continue
         return None

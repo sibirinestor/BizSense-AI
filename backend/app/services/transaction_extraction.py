@@ -18,7 +18,9 @@ from app.schemas.transaction import ExtractionResult, TransactionOperationDraft
 from app.services.french_numbers import _SCALE_AFTER_NUMBER_RE, find_word_amounts
 
 AMOUNT_TOKEN_RE = re.compile(
-    r"(?<!\d)(\d{1,3}(?:[ \u00A0.,]\d{3})+|\d+)(?:\s*(fcfa|f\s*cfa|cfa|f|xof))?(?!\d)",
+    # L'alternative « milliers » reste en premier : « 30,000 » est trente mille,
+    # pas trente virgule zéro. La seconde accepte les décimales pour « 2,5k ».
+    r"(?<!\d)(\d{1,3}(?:[ \u00A0.,]\d{3})+|\d+(?:[.,]\d+)?)(?:\s*(fcfa|f\s*cfa|cfa|f|xof))?(?!\d)",
     re.IGNORECASE,
 )
 _NEGATIVE_AMOUNT_RE = re.compile(r"(?<![\w\d])[-−]\s*\d+(?:[ \u00A0.,]\d{3})*(?![\d-])")
@@ -343,6 +345,8 @@ def _detect_customer_name(text: str, tx_type: TransactionType) -> str | None:
         r"\b([a-z][a-z\-']+(?:\s+[a-z][a-z\-']+){0,2})\s+m'?a\s+(?:remis|rendu)\b[^.]*\b(?:dette|devait)\b",
         r"\bremboursement\s+(?:de|du|d')\s*([a-z][a-z\-']+(?:\s+[a-z][a-z\-']+){0,2})",
         r"\bcredit\s+(?:a|au|pour)\s+([a-z][a-z\-']+(?:\s+[a-z][a-z\-']+){0,2})",
+        # « vendu à crédit 10 000 à Koffi » : le nom vient après le montant.
+        r"\bcredit\b[^.]*\b(?:a|au|pour)\s+([a-z][a-z\-']+(?:\s+[a-z][a-z\-']+){0,2})",
         r"\bclient\s+([a-z][a-z\-']+(?:\s+[a-z][a-z\-']+){0,2})",
     ]
     for pattern in patterns:
@@ -797,14 +801,19 @@ def _split_operations(text: str) -> list[str]:
     # fragment courant en a déjà un. Les virgules de montants (« 2,5k ») restent
     # dans le fragment courant car le segment seul n'a pas de montant exploitable.
     expanded: list[str] = []
+    numeric_comma_marker = "\x00"
     for part in raw_parts:
-        segments = [s.strip() for s in part.split(",") if s.strip()]
+        # Les virgules décimales (« 1,5 million », « 2,5k ») ne sont pas des
+        # séparateurs de clauses. On les protège avant de scanner les virgules,
+        # sinon « 1,5 million » est recollé « 1, 5 million » et change de montant.
+        masked_part = re.sub(r"(?<=\d),(?=\d)", numeric_comma_marker, part)
+        segments = [s.strip() for s in masked_part.split(",") if s.strip()]
         if len(segments) <= 1:
-            expanded.append(part)
+            expanded.append(part.replace(numeric_comma_marker, ","))
             continue
         current = ""
         for segment in segments:
-            seg_norm = _normalize_for_match(segment)
+            seg_norm = _normalize_for_match(segment.replace(numeric_comma_marker, ","))
             # Nouveau fragment seulement si le segment COMMENCE par une autre
             # opération (poste de dépense, stock, transfert, remboursement,
             # nouvelle vente) — jamais une simple précision de la même
@@ -840,18 +849,19 @@ def _split_operations(text: str) -> list[str]:
                 seg_norm, ["dette", "devait", "me doit", "sa dette"]
             ):
                 starts_other_op = True
+            plain_segment = segment.replace(numeric_comma_marker, ",")
             if (
                 current
                 and starts_other_op
-                and _extract_amounts(segment)
-                and _extract_amounts(current)
+                and _extract_amounts(plain_segment)
+                and _extract_amounts(current.replace(numeric_comma_marker, ","))
             ):
-                expanded.append(current)
+                expanded.append(current.replace(numeric_comma_marker, ","))
                 current = segment
             else:
                 current = f"{current}, {segment}" if current else segment
         if current:
-            expanded.append(current)
+            expanded.append(current.replace(numeric_comma_marker, ","))
 
     # « acheté 10 sacs à 4000 et payé 40 000 » : le second fragment ne crée
     # pas une dépense supplémentaire, il confirme le règlement du premier.
@@ -909,7 +919,14 @@ def _build_operation(
         # Ne jamais transformer un montant isolé en dépense par défaut.
         raise ValueError("operation_type_required")
     # Refine sale type once clarification is not needed by explicit method.
-    if _looks_like_sale(normalized) and not _looks_like_credit_sale(normalized):
+    # Ne requalifier en vente que si l'opération est déjà une vente : un apport,
+    # une dépense, un achat de stock ou un remboursement ne sont jamais rendus
+    # en vente simplement parce qu'un mot comme « reçu » est présent.
+    if (
+        tx_type in {TransactionType.CASH_SALE, TransactionType.MOBILE_MONEY_SALE}
+        and _looks_like_sale(normalized)
+        and not _looks_like_credit_sale(normalized)
+    ):
         if payment_method == PaymentMethod.MOBILE_MONEY:
             tx_type = TransactionType.MOBILE_MONEY_SALE
         elif payment_method == PaymentMethod.CASH:
@@ -1009,6 +1026,16 @@ class DeterministicTransactionExtractor:
                 needs_clarification=True,
                 clarification_question="Quel opération veux-tu enregistrer ? Indique le type, le montant en FCFA et le moyen de paiement.",
                 errors=["empty_message"],
+                original_text=original,
+            )
+        # Un montant négatif n'est jamais transformé silencieusement en montant
+        # positif : l'opération doit être reformulée explicitement.
+        if has_negative_amount(original):
+            return ExtractionResult(
+                success=False,
+                needs_clarification=True,
+                clarification_question="Le montant doit être positif. Reformule l'opération avec un montant exact en FCFA.",
+                errors=["invalid_amount"],
                 original_text=original,
             )
 
