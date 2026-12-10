@@ -61,10 +61,15 @@ function nativeFlowText(payload: { name?: string | null; paramsJson?: string | n
   return null;
 }
 
-function inboundText(message: InboundMessage): string | null {
+// Plafond harmonisé gateway ↔ backend (TurnRequest) : la limite d'un
+// message texte WhatsApp. Au-delà, le message n'est jamais tronqué — le
+// handler répond une demande de reformulation (voir oversizePrivateTextMessage).
+export const MAX_PRIVATE_TEXT_LENGTH = 4096;
+
+function textCandidates(message: InboundMessage): Array<string | null | undefined> {
   const content = message.message;
-  if (!content) return null;
-  const candidates = [
+  if (!content) return [];
+  return [
     content.conversation,
     content.extendedTextMessage?.text,
     content.buttonsResponseMessage?.selectedButtonId,
@@ -77,8 +82,11 @@ function inboundText(message: InboundMessage): string | null {
     nativeFlowText(content.interactiveResponseMessage?.nativeFlowResponseMessage),
     nativeFlowText(content.nativeFlowResponseMessage),
   ];
-  for (const candidate of candidates) {
-    if (typeof candidate === 'string' && candidate.trim() && candidate.trim().length <= 4000) return candidate.trim();
+}
+
+function inboundText(message: InboundMessage): string | null {
+  for (const candidate of textCandidates(message)) {
+    if (typeof candidate === 'string' && candidate.trim() && candidate.trim().length <= MAX_PRIVATE_TEXT_LENGTH) return candidate.trim();
   }
   return null;
 }
@@ -131,6 +139,22 @@ export function allowedPrivateTextMessage(message: InboundMessage, allowedNumber
   const text = inboundText(message);
   if (!text) return null;
   return { ...senderCtx, text };
+}
+
+/**
+ * Message privé autorisé mais trop long pour le backend : le handler répond
+ * une demande de reformulation au lieu d'ignorer en silence. Le premier
+ * candidat texte non vide fait foi (même ordre que inboundText).
+ */
+export function oversizePrivateTextMessage(message: InboundMessage, allowedNumbers: Set<string>, allowAll: boolean = false): PrivateSenderContext | null {
+  const senderCtx = resolvePrivateSender(message, allowedNumbers, allowAll);
+  if (!senderCtx) return null;
+  for (const candidate of textCandidates(message)) {
+    if (typeof candidate === 'string' && candidate.trim()) {
+      return candidate.trim().length > MAX_PRIVATE_TEXT_LENGTH ? senderCtx : null;
+    }
+  }
+  return null;
 }
 
 export type InboundPrivatePollVote = PrivateSenderContext & {

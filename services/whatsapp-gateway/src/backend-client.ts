@@ -29,7 +29,7 @@ async function parseTurnResponse(response: Response): Promise<TurnResult> {
     const body = typeof message.body === 'string' ? message.body : '';
     if (message.kind === 'interactive') return { ...message, kind: 'interactive' as const, body };
     return { ...message, kind: 'text' as const, body };
-  }).filter((message) => message.body.length > 0 && message.body.length <= 4000);
+  }).filter((message) => message.body.length > 0 && message.body.length <= 4096);
   const rawKinds = rawMessages.map((message) => (message.kind as unknown as string | undefined) ?? 'text');
   renderDiagnostic('turn_payload', {
     messageCount: rawMessages.length,

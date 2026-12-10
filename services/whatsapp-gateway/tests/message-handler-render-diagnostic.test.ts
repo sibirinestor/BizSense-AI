@@ -84,3 +84,38 @@ test('menu diagnostics trace inbound, FastAPI interactive reply, and Baileys sen
     'menu:1', '22890000001', '22890000001@s.whatsapp.net', 'TOKEN-SENSITIVE', 'TEST-ID-1',
   ]) assert.ok(!diagnostic.includes(value), `sensitive value leaked: ${value}`);
 });
+
+test('oversize private text receives an explicit reformulation reply and never reaches FastAPI', async () => {
+  const originalFetch = globalThis.fetch;
+  const originalError = console.error;
+  const sent: Array<Record<string, unknown>> = [];
+  let fetchCalls = 0;
+  console.error = () => {};
+  globalThis.fetch = async () => { fetchCalls += 1; throw new Error('must not be called'); };
+  const socket = {
+    sendMessage: async (_jid: string, content: Record<string, unknown>) => { sent.push(content); return {}; },
+  } as unknown as WASocket;
+  const config = {
+    backendUrl: 'https://example.invalid/api/internal/whatsapp/turn',
+    internalToken: 'TOKEN-SENSITIVE',
+    allowedNumbers: new Set(['22890000001']),
+    sessionPath: '/tmp/unused',
+    sessionId: 'test',
+    enabled: true,
+    qrDisplayEnabled: false,
+    allowAllNumbers: false,
+  } satisfies GatewayConfig;
+  const message = {
+    key: { remoteJid: '22890000001@s.whatsapp.net', id: 'TEST-OVERSIZE-1', fromMe: false },
+    message: { conversation: 'a'.repeat(4097) },
+  } as WAMessage;
+  try {
+    await handleIncoming(socket, config, message);
+  } finally {
+    console.error = originalError;
+    globalThis.fetch = originalFetch;
+  }
+  assert.equal(fetchCalls, 0);
+  assert.equal(sent.length, 1);
+  assert.ok(String(sent[0]?.text ?? '').includes('trop long'));
+});
