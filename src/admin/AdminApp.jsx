@@ -20,6 +20,9 @@ import AdminReports from './pages/AdminReports.jsx'
 import AdminRoles from './pages/AdminRoles.jsx'
 import AdminSettings from './pages/AdminSettings.jsx'
 import AdminSubscriptions from './pages/AdminSubscriptions.jsx'
+import AdminBilling from './pages/AdminBilling.jsx'
+import AdminContent from './pages/AdminContent.jsx'
+import AdminSecurity from './pages/AdminSecurity.jsx'
 import AdminSupport from './pages/AdminSupport.jsx'
 import AdminTransactionDetail from './pages/AdminTransactionDetail.jsx'
 import AdminTransactions from './pages/AdminTransactions.jsx'
@@ -109,6 +112,9 @@ function AdminRoutes() {
     support: AdminSupport,
     reports: AdminReports,
     subscriptions: AdminSubscriptions,
+    billing: AdminBilling,
+    content: AdminContent,
+    security: AdminSecurity,
   }
   if (route.kind === 'page' && dataPages[route.page]) {
     const Page = dataPages[route.page]

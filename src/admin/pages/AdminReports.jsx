@@ -79,6 +79,12 @@ export default function AdminReports() {
               <option value={365}>Année</option>
             </select>
           </label>
+          {hasPermission('admin:report:read') ? (
+            <button type="button" className="admin-btn admin-btn--ghost" onClick={() => api.downloadSuperadminReport(days)}>
+              <Icon name="download" size={15} />
+              CSV backend (auditée)
+            </button>
+          ) : null}
           <button type="button" className="admin-btn admin-btn--primary" disabled={!hasAnyData} onClick={() => downloadCsv(rows)}>
             <Icon name="download" size={15} />
             Exporter CSV

@@ -485,6 +485,57 @@ export function createAdminApi({
     return get(`/api/admin/merchants/${id}/admin-actions${query ? `?${query}` : ''}`, options)
   }
 
+  // Super Admin console (additif)
+  function superadminOverview(params = {}, options = {}) {
+    const query = buildQuery(params, ['days'])
+    return get(`/api/admin/superadmin/overview${query ? `?${query}` : ''}`, options)
+  }
+  function globalSearch(q, options = {}) {
+    const query = buildQuery({ q }, ['q'])
+    return get(`/api/admin/search${query ? `?${query}` : ''}`, options)
+  }
+  function superadminPlans(options = {}) { return get('/api/admin/superadmin/plans', options) }
+  function createSuperadminPlan(payload, options = {}) {
+    return authenticatedRequest('/api/admin/superadmin/plans', { ...options, method: 'POST', body: payload })
+  }
+  function updateSuperadminPlan(code, payload, options = {}) {
+    return authenticatedRequest(`/api/admin/superadmin/plans/${encodeURIComponent(code)}`, { ...options, method: 'PATCH', body: payload })
+  }
+  function superadminSubscriptions(params = {}, options = {}) {
+    const query = buildQuery(params, ['status', 'q', 'page', 'page_size'])
+    return get(`/api/admin/superadmin/subscriptions${query ? `?${query}` : ''}`, options)
+  }
+  function createSuperadminSubscription(payload, options = {}) {
+    return authenticatedRequest('/api/admin/superadmin/subscriptions', { ...options, method: 'POST', body: payload })
+  }
+  function superadminAnnouncements(options = {}) { return get('/api/admin/superadmin/announcements', options) }
+  function createSuperadminAnnouncement(payload, options = {}) {
+    return authenticatedRequest('/api/admin/superadmin/announcements', { ...options, method: 'POST', body: payload })
+  }
+  function superadminBilling(options = {}) { return get('/api/admin/superadmin/billing', options) }
+  function superadminBusinessDetail(id, options = {}) {
+    return get(`/api/admin/superadmin/businesses/${requireResourceId(id, 'commerce')}`, options)
+  }
+  function securitySummary(options = {}) { return get('/api/admin/security/summary', options) }
+  async function downloadSuperadminReport(days = 30) {
+    const query = buildQuery({ days }, ['days'])
+    const tokenUsed = tokenStore.read()
+    const headers = new Headers()
+    if (tokenUsed) headers.set('Authorization', `Bearer ${tokenUsed}`)
+    if (browserCookieAuth) headers.set('X-BizSense-Session-Mode', 'cookie')
+    const resp = await (fetchImpl || fetch)(`${baseUrl}/api/admin/superadmin/exports/report.csv${query ? `?${query}` : ''}`, {
+      method: 'GET', headers, credentials: browserCookieAuth ? 'include' : undefined,
+    })
+    if (!resp.ok) throw new ApiError('Impossible de télécharger le rapport.', { status: resp.status })
+    const blob = await resp.blob()
+    const url = URL.createObjectURL(blob)
+    const link = document.createElement('a')
+    link.href = url
+    link.download = `bizsense-superadmin-report-${days}d.csv`
+    link.click()
+    URL.revokeObjectURL(url)
+  }
+
   function setUnauthorizedHandler(handler) {
     unauthorizedHandler = typeof handler === 'function' ? handler : null
   }
@@ -541,6 +592,19 @@ export function createAdminApi({
     setMerchantStatus,
     merchantSecurityEvents,
     merchantAdminActions,
+    superadminOverview,
+    globalSearch,
+    superadminPlans,
+    createSuperadminPlan,
+    updateSuperadminPlan,
+    superadminSubscriptions,
+    createSuperadminSubscription,
+    superadminAnnouncements,
+    createSuperadminAnnouncement,
+    superadminBilling,
+    superadminBusinessDetail,
+    securitySummary,
+    downloadSuperadminReport,
     setUnauthorizedHandler,
     tokenStore,
   }

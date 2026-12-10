@@ -23,6 +23,12 @@ const ALL_PERMISSIONS = [
   'admin:settings:read',
   'admin:settings:write',
   'admin:conversation:read',
+  'admin:subscription:read',
+  'admin:subscription:write',
+  'admin:billing:read',
+  'admin:content:write',
+  'admin:report:read',
+  'admin:support:manage',
 ]
 
 function visiblePaths(permissions) {
@@ -51,10 +57,13 @@ test('le super administrateur voit toutes les sections définies', () => {
     adminPath('incidents'),
     adminPath('support'),
     adminPath('subscriptions'),
+    adminPath('billing'),
+    adminPath('content'),
     adminPath('whatsapp'),
     adminPath('integrations'),
     adminPath('audit-logs'),
     adminPath('roles'),
+    adminPath('security'),
     adminPath('settings'),
   ])
 })
