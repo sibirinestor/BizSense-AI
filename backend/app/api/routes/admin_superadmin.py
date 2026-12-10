@@ -21,6 +21,7 @@ from typing import Any
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response, status
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import func, select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.api.deps import get_db, require_admin_permission
@@ -250,6 +251,20 @@ def create_subscription(
     source_val = payload.source.strip().lower()
     if status_val not in STATUSES or source_val not in SOURCES:
         _deny(db, admin=admin, request=request, action="admin.subscription.assigned_denied", resource_type="business_subscription", resource_id=payload.business_id, reason="invalid_status_source", detail="Invalid status or source")
+    # Unicité d'abonnement actif : une entreprise ne peut pas avoir deux
+    # abonnements trial/active/past_due simultanés. Refus explicite et audité ;
+    # l'index partiel unique (migration 0039) protège aussi en cas de course.
+    if status_val in BusinessSubscription.ACTIVE_STATUSES:
+        existing = db.execute(
+            select(BusinessSubscription).where(
+                BusinessSubscription.business_id == payload.business_id,
+                BusinessSubscription.status.in_(BusinessSubscription.ACTIVE_STATUSES),
+            )
+        ).scalar_one_or_none()
+        if existing is not None:
+            record_audit(db, action="admin.subscription.assigned_denied", resource_type="business_subscription", resource_id=payload.business_id, actor=admin, request=request, status="denied", metadata={"reason": "active_subscription_exists", "existing_subscription_id": existing.id, "existing_status": existing.status})
+            db.commit()
+            raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Cette entreprise a déjà un abonnement actif (trial/active/past_due). Terminez-le ou passez-le en expired/cancelled/suspended avant d'en assigner un nouveau.")
     period_end = payload.current_period_end
     if period_end is None:
         days = 30
@@ -272,7 +287,13 @@ def create_subscription(
         assigned_by_user_id=admin.id,
     )
     db.add(sub)
-    db.flush()
+    try:
+        db.flush()
+    except IntegrityError:
+        db.rollback()
+        record_audit(db, action="admin.subscription.assigned_denied", resource_type="business_subscription", resource_id=payload.business_id, actor=admin, request=request, status="denied", metadata={"reason": "active_subscription_exists_race"})
+        db.commit()
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Cette entreprise a déjà un abonnement actif (trial/active/past_due).")
     record_audit(db, action="admin.subscription.assigned", resource_type="business_subscription", resource_id=sub.id, business_id=payload.business_id, actor=admin, request=request, metadata={"plan_code": plan_code, "status": status_val, "source": source_val, "reason": reason, "amount_xof": sub.amount_xof})
     db.commit()
     db.refresh(sub)

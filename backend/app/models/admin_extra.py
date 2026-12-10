@@ -12,7 +12,7 @@ from datetime import datetime, timezone
 # noqa: F401  (conservé pour compatibilité des imports historiques)
 from uuid import uuid4
 
-from sqlalchemy import Boolean, DateTime, ForeignKey, Integer, Numeric, String, Text
+from sqlalchemy import Boolean, DateTime, ForeignKey, Index, Integer, Numeric, String, Text, text
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.db.session import Base
@@ -72,9 +72,27 @@ class SubscriptionPlan(Base):
 
 class BusinessSubscription(Base):
     """Abonnement d'une entreprise. `source` = manual|trial|comp (jamais payment
-    tant qu'aucun prestataire n'est connecté)."""
+    tant qu'aucun prestataire n'est connecté).
+
+    Règle produit : une entreprise ne peut pas avoir deux abonnements « actifs »
+    (statuts trial/active/past_due) à la fois. L'unicité est portée par un index
+    partiel unique (PostgreSQL et SQLite ; migration 0039) et l'API applique la
+    même règle avant insertion pour un message 409 clair.
+    """
 
     __tablename__ = "business_subscriptions"
+    __table_args__ = (
+        Index(
+            "uq_business_subscriptions_active_business",
+            "business_id",
+            unique=True,
+            postgresql_where=text("status IN ('trial','active','past_due')"),
+            sqlite_where=text("status IN ('trial','active','past_due')"),
+        ),
+    )
+
+    # Statuts considérés comme « en cours » pour l'unicité d'abonnement actif.
+    ACTIVE_STATUSES = ("trial", "active", "past_due")
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=uuid_str)
     business_id: Mapped[str] = mapped_column(String(36), nullable=False, index=True)

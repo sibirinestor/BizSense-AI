@@ -311,27 +311,32 @@ def test_subscription_policy_snapshot_not_affected_by_plan_price_change(raw_clie
     assert mine and mine[0]["amount_xof"] == 5000
 
 
-def test_subscription_duplicate_active_allowed_but_visible(raw_client, db_session):
-    """Deux abonnements actifs simultanés : comportement actuel documenté.
+def test_subscription_single_active_per_business_enforced(raw_client, db_session):
+    """Unicité d'abonnement actif par entreprise (décision produit appliquée).
 
-    La table n'impose pas d'unicité partielle (business_id actif unique).
-    Ce test fige le comportement constaté : la création répétée réussit,
-    les deux lignes restent visibles et auditables — décision produit requise
-    avant de trancher (cf. SUPERADMIN_SUBSCRIPTION_AUDIT.md).
+    Le premier abonnement actif (trial/active/past_due) est accepté ; un second
+    actif pour la même entreprise est refusé 409 avec audit. Un statut terminal
+    (cancelled) reste assignable — l'historique n'est pas bloqué.
     """
     _, headers = _seed_super(db_session, raw_client)
     _, business = _seed_business(db_session, "hard.dup@example.com", "Boutique Doublon")
     _make_plan(raw_client, headers, code="dup", price=1000)
-    for _ in range(2):
-        resp = raw_client.post(
-            "/api/admin/superadmin/subscriptions",
-            json={"business_id": business.id, "plan_code": "dup", "status": "active", "source": "manual", "reason": "Assignation"},
-            headers=headers,
-        )
-        assert resp.status_code == 201, resp.text
+    payload = {"business_id": business.id, "plan_code": "dup", "status": "active", "source": "manual", "reason": "Assignation"}
+    first = raw_client.post("/api/admin/superadmin/subscriptions", json=payload, headers=headers)
+    assert first.status_code == 201, first.text
+    second = raw_client.post("/api/admin/superadmin/subscriptions", json=payload, headers=headers)
+    assert second.status_code == 409, second.text
+    assert "abonnement actif" in second.json()["detail"]
+    # Un abonnement terminal n'entre pas dans la règle d'unicité.
+    cancelled = raw_client.post(
+        "/api/admin/superadmin/subscriptions",
+        json={**payload, "status": "cancelled", "reason": "Clôture historique"},
+        headers=headers,
+    )
+    assert cancelled.status_code == 201, cancelled.text
     listing = raw_client.get("/api/admin/superadmin/subscriptions", headers=headers).json()
     mine = [i for i in listing["items"] if i["business_id"] == business.id and i["status"] == "active"]
-    assert len(mine) == 2
+    assert len(mine) == 1  # un seul actif, toujours
 
 
 def test_subscription_invalid_source_status_and_reason_denied(raw_client, db_session):
