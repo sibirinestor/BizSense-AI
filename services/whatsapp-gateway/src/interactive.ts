@@ -1,9 +1,100 @@
 import { randomBytes } from 'node:crypto';
-import { generateMessageIDV2, generateWAMessageFromContent, proto, type WASocket } from '@whiskeysockets/baileys';
+import {
+  generateMessageIDV2,
+  generateWAMessageFromContent,
+  getBizNodeForMessage,
+  proto,
+  type WASocket,
+} from '@whiskeysockets/baileys';
 import type { GatewayReply } from './backend-client.js';
+import { renderDiagnostic, safeErrorName } from './render-diagnostic.js';
 
 function safeString(value: unknown, max: number): string {
   return typeof value === 'string' ? value.slice(0, max) : '';
+}
+
+function asRecord(value: unknown): Record<string, unknown> {
+  return typeof value === 'object' && value !== null ? value as Record<string, unknown> : {};
+}
+
+function count(value: unknown): number {
+  return Array.isArray(value) ? value.length : 0;
+}
+
+function renderedResultDiagnostic(result: unknown, renderType: string) {
+  const root = asRecord(result);
+  const message = asRecord(root.message);
+  const interactiveMessage = asRecord(message.interactiveMessage);
+  const nativeFlowMessage = asRecord(interactiveMessage.nativeFlowMessage);
+  const nativeFlowButtons = Array.isArray(nativeFlowMessage.buttons) ? nativeFlowMessage.buttons : [];
+  const listMessage = asRecord(message.listMessage);
+  const listSections = Array.isArray(listMessage.sections) ? listMessage.sections : [];
+  const listRows = listSections.reduce(
+    (total, section) => total + count(asRecord(section).rows),
+    0,
+  );
+  const messageContextInfo = asRecord(message.messageContextInfo);
+  const messageSecret = messageContextInfo.messageSecret as { length?: unknown } | undefined;
+  const messageSecretLength = typeof messageSecret?.length === 'number' ? messageSecret.length : 0;
+
+  let nativeFlowButtonParamsJsonValid = nativeFlowButtons.length === 0;
+  let nativeFlowButtonIdsPresent = nativeFlowButtons.length === 0;
+  let nativeFlowButtonDisplayTextPresent = nativeFlowButtons.length === 0;
+  if (nativeFlowButtons.length > 0) {
+    const parsed = nativeFlowButtons.map((button) => {
+      try {
+        return JSON.parse(safeString(asRecord(button).buttonParamsJson, 4_000)) as unknown;
+      } catch {
+        return null;
+      }
+    });
+    nativeFlowButtonParamsJsonValid = parsed.every((params) => params !== null);
+    nativeFlowButtonIdsPresent = parsed.every((params) => Boolean(safeString(asRecord(params).id, 256)));
+    nativeFlowButtonDisplayTextPresent = parsed.every((params) => Boolean(safeString(asRecord(params).display_text, 20)));
+  }
+
+  let bizNode: ReturnType<typeof getBizNodeForMessage>;
+  try {
+    bizNode = Object.keys(message).length > 0
+      ? getBizNodeForMessage(message as proto.IMessage)
+      : undefined;
+  } catch {
+    bizNode = undefined;
+  }
+  const bizContent = Array.isArray(bizNode?.content) ? bizNode.content : [];
+  const bizChild = asRecord(bizContent[0]);
+  const bizChildAttrs = asRecord(bizChild.attrs);
+  const bizChildContent = Array.isArray(bizChild.content) ? bizChild.content : [];
+  const bizChildContentNodes = bizChildContent.map((node) => asRecord(node));
+  const nativeFlowNode = bizChildContentNodes.find((node) => node.tag === 'native_flow');
+  const bizChildTag = safeString(bizChild.tag, 32);
+  const bizType = safeString(bizChildAttrs.type, 32);
+  const bizVersion = safeString(bizChildAttrs.v, 32);
+  const bizFlowName = safeString(asRecord(nativeFlowNode).attrs && asRecord(asRecord(nativeFlowNode).attrs).name, 32)
+    || safeString(bizChildAttrs.name, 32);
+
+  return {
+    sendMessageAccepted: true,
+    resultPresent: result !== undefined && result !== null,
+    resultHasMessage: Object.keys(message).length > 0,
+    resultHasInteractiveMessage: Object.keys(interactiveMessage).length > 0,
+    resultHasListMessage: Object.keys(listMessage).length > 0,
+    nativeFlowButtonCount: nativeFlowButtons.length,
+    nativeFlowButtonParamsJsonValid,
+    nativeFlowButtonIdsPresent,
+    nativeFlowButtonDisplayTextPresent,
+    listSectionsCount: listSections.length,
+    listRowsCount: listRows,
+    messageSecretPresent: messageSecretLength > 0,
+    messageSecretLength,
+    messageVersion: typeof nativeFlowMessage.messageVersion === 'number' ? nativeFlowMessage.messageVersion : 0,
+    bizPresent: Boolean(bizNode),
+    bizChildTag,
+    bizType,
+    bizVersion,
+    bizFlowName,
+    renderType,
+  };
 }
 
 async function relayRaw(socket: WASocket, jid: string, message: proto.IMessage): Promise<void> {
@@ -243,7 +334,7 @@ export async function sendButtonTestVariants(socket: WASocket, jid: string): Pro
     try {
       await attempt();
     } catch (error) {
-      console.error('WhatsApp button test variant failed', error instanceof Error ? error.name : 'unknown');
+      console.error('WhatsApp button test variant failed', safeErrorName(error));
     }
   }
 }
@@ -252,19 +343,41 @@ export async function sendBaileysReply(socket: WASocket, jid: string, reply: Gat
   const fallback = safeString(reply.fallback_text || reply.body, 4000);
 
   async function sendTextFallback(): Promise<void> {
+    renderDiagnostic('text_send_called', {
+      scope: 'interactive_fallback',
+      sendMessageCalled: true,
+      bodyLength: (fallback || 'BizSense AI').length,
+    });
     try {
-      await socket.sendMessage(jid, { text: fallback || 'BizSense AI' });
+      const result = await socket.sendMessage(jid, { text: fallback || 'BizSense AI' });
+      renderDiagnostic('text_send_accepted', {
+        scope: 'interactive_fallback',
+        sendMessageAccepted: true,
+        resultPresent: result !== undefined && result !== null,
+      });
     } catch (error) {
+      renderDiagnostic('text_send_failed', {
+        scope: 'interactive_fallback',
+        sendMessageFailed: true,
+        errorName: safeErrorName(error),
+      });
       // Ne jamais logger contenu, numéro, JID, token ou session.
-      console.error('WhatsApp text send failed', error instanceof Error ? error.name : 'unknown');
+      console.error('WhatsApp text send failed', safeErrorName(error));
     }
   }
 
   if (reply.kind !== 'interactive') {
+    renderDiagnostic('reply_received', {
+      kind: 'text',
+      sendMessageCalled: true,
+      bodyLength: (safeString(reply.body, 4000) || fallback).length,
+    });
     try {
-      await socket.sendMessage(jid, { text: safeString(reply.body, 4000) || fallback });
+      const result = await socket.sendMessage(jid, { text: safeString(reply.body, 4000) || fallback });
+      renderDiagnostic('text_send_accepted', { scope: 'text', sendMessageAccepted: true, resultPresent: result !== undefined && result !== null });
     } catch (error) {
-      console.error('WhatsApp text send failed', error instanceof Error ? error.name : 'unknown');
+      renderDiagnostic('text_send_failed', { scope: 'text', sendMessageFailed: true, errorName: safeErrorName(error) });
+      console.error('WhatsApp text send failed', safeErrorName(error));
     }
     return;
   }
@@ -278,11 +391,14 @@ export async function sendBaileysReply(socket: WASocket, jid: string, reply: Gat
     .map((section) => ({
       title: safeString(section.title, 24),
       rows: (section.rows ?? [])
-        .map((row) => ({
-          id: safeString(row.id, 200),
-          title: safeString(row.title, 24),
-          description: safeString(row.description ?? '', 72),
-        }))
+        .map((row) => {
+          const description = safeString(row.description ?? '', 72);
+          return {
+            id: safeString(row.id, 200),
+            title: safeString(row.title, 24),
+            ...(description ? { description } : {}),
+          };
+        })
         .filter((row) => row.id && row.title)
         .slice(0, 10),
     }))
@@ -290,6 +406,30 @@ export async function sendBaileysReply(socket: WASocket, jid: string, reply: Gat
     .slice(0, 10);
   const header = safeString(interactive.header ?? '', 60);
   const body = safeString(reply.body, 1024) || fallback;
+  const renderedRows = sections.reduce((total, section) => total + section.rows.length, 0);
+  const rawSections = Array.isArray(interactive.sections) ? interactive.sections : [];
+  const rawRows = rawSections.reduce(
+    (total, section) => total + (Array.isArray(section?.rows) ? section.rows.length : 0),
+    0,
+  );
+  const renderType = buttons.length > 0 ? 'native_quick_reply' : sections.length > 0 ? 'list' : 'text_fallback_only';
+  renderDiagnostic('reply_received', {
+    kind: 'interactive',
+    renderType,
+    buttons: buttons.length,
+    buttonsRaw: Array.isArray(interactive.buttons) ? interactive.buttons.length : 0,
+    buttonsRendered: buttons.length,
+    sections: sections.length,
+    sectionsRaw: rawSections.length,
+    sectionsRendered: sections.length,
+    rows: renderedRows,
+    rowsRaw: rawRows,
+    rowsRendered: renderedRows,
+    idsPresent: buttons.length > 0 || renderedRows > 0,
+    titlesPresent: buttons.length > 0 || renderedRows > 0,
+    bodyLength: body.length,
+    headerLength: header.length,
+  });
 
   // Texte complet d'abord : toujours visible, jamais de silence.
   await sendTextFallback();
@@ -301,61 +441,68 @@ export async function sendBaileysReply(socket: WASocket, jid: string, reply: Gat
   // par le handler (poll-votes/event-choices), sans nouvel envoi.
   const footer = safeString(interactive.footer ?? '', 60);
   try {
-    const nativeFlow = (specs: Array<{ name: string; params: Record<string, unknown> }>) =>
-      proto.Message.InteractiveMessage.NativeFlowMessage.create({
-        buttons: specs.map(({ name, params }) =>
-          proto.Message.InteractiveMessage.NativeFlowMessage.NativeFlowButton.create({
-            name,
-            buttonParamsJson: JSON.stringify(params),
-          }),
-        ),
-      });
-    const withNativeFlow = (nfm: proto.Message.InteractiveMessage.INativeFlowMessage) =>
-      proto.Message.InteractiveMessage.create({
-        body: proto.Message.InteractiveMessage.Body.create({ text: body }),
-        ...(footer
-          ? { footer: proto.Message.InteractiveMessage.Footer.create({ text: footer }) }
-          : {}),
-        header: proto.Message.InteractiveMessage.Header.create({
-          title: header || 'BizSense AI',
-          hasMediaAttachment: false,
-        }),
-        nativeFlowMessage: nfm,
-      });
-
     if (buttons.length > 0) {
-      await relayRaw(socket, jid, {
-        interactiveMessage: withNativeFlow(
-          nativeFlow(
-            buttons.map((b) => ({
-              name: 'quick_reply',
-              params: { display_text: b.title, id: b.id },
-            })),
-          ),
-        ),
+      renderDiagnostic('interactive_send_called', {
+        renderType,
+        sendMessageCalled: true,
+        buttons: buttons.length,
+        bodyLength: body.length,
+        headerLength: (header || 'BizSense AI').length,
+        footerLength: footer.length,
+        idsPresent: buttons.length > 0,
+        titlesPresent: buttons.length > 0,
       });
+      const result = await socket.sendMessage(jid, {
+        interactive: {
+          body,
+          header: { title: header || 'BizSense AI' },
+          ...(footer ? { footer } : {}),
+          nativeFlow: {
+            buttons: buttons.map((button) => ({
+              type: 'quick_reply',
+              id: button.id,
+              text: button.title,
+            })),
+          },
+        },
+      });
+      renderDiagnostic('interactive_send_accepted', renderedResultDiagnostic(result, renderType));
       return;
     }
 
     if (sections.length > 0) {
-      await relayRaw(socket, jid, {
-        interactiveMessage: withNativeFlow(
-          nativeFlow([
-            {
-              name: 'list_message',
-              params: {
-                title: safeString(interactive.list_button || 'Voir les options', 20),
-                sections,
-              },
-            },
-          ]),
-        ),
+      renderDiagnostic('interactive_send_called', {
+        renderType,
+        sendMessageCalled: true,
+        sections: sections.length,
+        rows: renderedRows,
+        bodyLength: body.length,
+        titleLength: header.length,
+        buttonTextLength: safeString(interactive.list_button || 'Voir les options', 20).length,
+        footerLength: footer.length,
+        idsPresent: renderedRows > 0,
+        titlesPresent: renderedRows > 0,
       });
+      const result = await socket.sendMessage(jid, {
+        list: {
+          body,
+          buttonText: safeString(interactive.list_button || 'Voir les options', 20),
+          ...(header ? { title: header } : {}),
+          ...(footer ? { footer } : {}),
+          sections,
+        },
+      });
+      renderDiagnostic('interactive_send_accepted', renderedResultDiagnostic(result, renderType));
     }
     // Sans boutons ni sections : le texte complet ci-dessus suffit.
   } catch (error) {
+    renderDiagnostic('interactive_send_failed', {
+      renderType,
+      sendMessageFailed: true,
+      errorName: safeErrorName(error),
+    });
     // L'interactif a échoué mais le texte complet est déjà parti : aucun
     // contenu supplémentaire à renvoyer, juste tracer l'échec (sans données).
-    console.error('WhatsApp interactive send failed after text fallback', error instanceof Error ? error.name : 'unknown');
+    console.error('WhatsApp interactive send failed after text fallback', safeErrorName(error));
   }
 }

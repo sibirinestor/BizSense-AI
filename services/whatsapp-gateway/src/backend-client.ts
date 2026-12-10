@@ -1,4 +1,5 @@
 import type { GatewayConfig } from './config.js';
+import { renderDiagnostic } from './render-diagnostic.js';
 
 export type GatewayButton = { id: string; title: string };
 export type GatewaySectionRow = { id: string; title: string; description?: string };
@@ -20,13 +21,24 @@ type BackendTurn = { messages?: GatewayReply[]; duplicate?: boolean };
 export type TurnResult = { messages: GatewayReply[]; duplicate: boolean };
 
 async function parseTurnResponse(response: Response): Promise<TurnResult> {
+  renderDiagnostic('turn_http_response', { httpOk: response.ok, httpStatus: response.status, ok: response.ok, status: response.status });
   if (!response.ok) throw new Error(`FastAPI turn rejected (${response.status})`);
   const result = await response.json() as BackendTurn;
-  const messages = (result.messages ?? []).map((message) => {
+  const rawMessages = Array.isArray(result.messages) ? result.messages : [];
+  const messages = rawMessages.map((message) => {
     const body = typeof message.body === 'string' ? message.body : '';
     if (message.kind === 'interactive') return { ...message, kind: 'interactive' as const, body };
     return { ...message, kind: 'text' as const, body };
   }).filter((message) => message.body.length > 0 && message.body.length <= 4000);
+  const rawKinds = rawMessages.map((message) => (message.kind as unknown as string | undefined) ?? 'text');
+  renderDiagnostic('turn_payload', {
+    messageCount: rawMessages.length,
+    interactiveCount: rawKinds.filter((kind) => kind === 'interactive').length,
+    textCount: rawKinds.filter((kind) => kind === 'text').length,
+    cloudSentCount: rawKinds.filter((kind) => kind === 'cloud_sent').length,
+    otherCount: rawKinds.filter((kind) => kind !== 'interactive' && kind !== 'text' && kind !== 'cloud_sent').length,
+    duplicate: Boolean(result.duplicate),
+  });
   return { messages, duplicate: Boolean(result.duplicate) };
 }
 

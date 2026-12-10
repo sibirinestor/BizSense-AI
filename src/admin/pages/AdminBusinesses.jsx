@@ -5,7 +5,8 @@ import { useAdminAuth } from '../auth/useAdminAuth.js'
 import { AdminActionDialog } from '../components/AdminActionDialog.jsx'
 import { AdminPanelState, AdminTable, AdminPagination } from '../components/index.js'
 import { useAdminResource } from '../hooks/useAdminResource.js'
-import { cleanMerchantReason } from '../lib/adminMerchants.js'
+import { AdminLink } from '../components/AdminLink.jsx'
+import { businessDetailHref, cleanMerchantReason } from '../lib/adminMerchants.js'
 import { operationsErrorMessage } from '../lib/adminOperations.js'
 
 const EMPTY_FILTERS = { search: '', city: '', page: 1, page_size: 25 }
@@ -82,7 +83,11 @@ export default function AdminBusinesses() {
       label: 'Commerce',
       render: (row) => (
         <span>
-          <strong>{row.name || '·'}</strong>
+
+          <AdminLink to={businessDetailHref(row.id)}>
+            <strong>{row.name || '—'}</strong>
+          </AdminLink>
+
           {row.ownerName ? <small> · {row.ownerName}</small> : null}
         </span>
       ),
@@ -114,20 +119,29 @@ export default function AdminBusinesses() {
     {
       key: 'actions',
       label: 'Actions',
-      render: (row) => canReadPhone ? (
-        <button
-          type="button"
-          className="admin-btn admin-btn--ghost admin-btn--sm"
-          onClick={() => {
-            setPhoneData(null)
-            setPhoneError(null)
-            setPhoneReason('')
-            setPhoneTarget(row)
-          }}
-        >
-          Voir le numéro
-        </button>
-      ) : '·',
+
+      render: (row) => (
+        <span className="admin-row-actions">
+          <AdminLink to={businessDetailHref(row.id)} className="admin-btn admin-btn--ghost admin-btn--sm">
+            Détail
+          </AdminLink>
+          {canReadPhone ? (
+            <button
+              type="button"
+              className="admin-btn admin-btn--ghost admin-btn--sm"
+              onClick={() => {
+                setPhoneData(null)
+                setPhoneError(null)
+                setPhoneReason('')
+                setPhoneTarget(row)
+              }}
+            >
+              Voir le numéro
+            </button>
+          ) : null}
+        </span>
+      ),
+
     },
   ]
 

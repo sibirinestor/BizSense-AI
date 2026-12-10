@@ -18,6 +18,9 @@ export const ADMIN_NAV_MONITORING_ICON = 'reconcile'
 export const ADMIN_NAV_SUPPORT_ICON = 'users'
 export const ADMIN_NAV_REPORTS_ICON = 'reports'
 export const ADMIN_NAV_SUBSCRIPTIONS_ICON = 'overview'
+export const ADMIN_NAV_BILLING_ICON = 'transactions'
+export const ADMIN_NAV_CONTENT_ICON = 'reports'
+export const ADMIN_NAV_SECURITY_ICON = 'shield'
 
 export const ADMIN_NAV_GROUPS = Object.freeze([
   {
@@ -140,8 +143,24 @@ export const ADMIN_NAV_GROUPS = Object.freeze([
         id: 'subscriptions',
         path: adminPath('subscriptions'),
         title: 'Abonnements',
-        permission: 'admin:settings:read',
+        permission: 'admin:subscription:read',
         icon: ADMIN_NAV_SUBSCRIPTIONS_ICON,
+        group: 'Gestion',
+      },
+      {
+        id: 'billing',
+        path: adminPath('billing'),
+        title: 'Facturation',
+        permission: 'admin:billing:read',
+        icon: ADMIN_NAV_BILLING_ICON,
+        group: 'Gestion',
+      },
+      {
+        id: 'content',
+        path: adminPath('content'),
+        title: 'Contenu et annonces',
+        permission: 'admin:subscription:read',
+        icon: ADMIN_NAV_CONTENT_ICON,
         group: 'Gestion',
       },
     ],
@@ -186,6 +205,14 @@ export const ADMIN_NAV_GROUPS = Object.freeze([
         title: 'Rôles et permissions',
         permission: 'admin:role:manage',
         icon: ADMIN_NAV_ROLES_ICON,
+        group: 'Sécurité et administration',
+      },
+      {
+        id: 'security',
+        path: adminPath('security'),
+        title: 'Sécurité',
+        permission: 'admin:audit:read',
+        icon: ADMIN_NAV_SECURITY_ICON,
         group: 'Sécurité et administration',
       },
       {

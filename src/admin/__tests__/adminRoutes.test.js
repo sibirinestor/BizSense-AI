@@ -167,6 +167,16 @@ test('la liste des commerçants est une route réelle protégée', () => {
   assert.equal(route.placeholder, false)
 })
 
+test('Lot C : la fiche commerce est résolue avec un identifiant sûr', () => {
+  const route = matchAdminRoute(`${adminPath('businesses')}/biz_1-2`)
+  assert.equal(route.kind, 'page')
+  assert.equal(route.page, 'business-detail')
+  assert.equal(route.permission, 'admin:business:read')
+  assert.equal(route.placeholder, false)
+  assert.deepEqual(route.param, { name: 'business_id', value: 'biz_1-2' })
+  assert.equal(matchAdminRoute(`${adminPath('businesses')}/a/b`).kind, 'notfound')
+})
+
 test('la fiche commerçant est résolue avec un identifiant sûr', () => {
   const route = matchAdminRoute(`${ADMIN_MERCHANTS_PATH}/usr_merchant-1?page=2`)
   assert.equal(route.kind, 'page')

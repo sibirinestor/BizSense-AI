@@ -54,7 +54,7 @@ Recommandation *technique non arbitrée* : exposer indicateurs séparés si poss
 
 ## Blocage
 
-Code contient `EXPENSE`, `STOCK_PURCHASE`, `SUPPLIER_PAYMENT`, `PERSONAL_WITHDRAWAL`, `OWNER_CONTRIBUTION`, `INTERNAL_TRANSFER`, `frais_mobile_money`, `mobile_money_fee`, `MOBILE_MONEY_FEE_CATEGORIES`, `is_mobile_money_fee`, `_looks_like_merchant_refund`, `remboursement_sortant`, `retour_vente`. Ces classifications techniques ne prouvent pas nomenclature définitive ni compte cible.
+Code contient `EXPENSE`, `STOCK_PURCHASE`, `SUPPLIER_PAYMENT`, `PERSONAL_WITHDRAWAL`, `OWNER_CONTRIBUTION`, `INTERNAL_TRANSFER`, `frais_mobile_money`, `mobile_money_fee_total`, `MOBILE_MONEY_FEE_CATEGORIES`, `is_mobile_money_fee`, `_looks_like_merchant_refund`, `remboursement_sortant`, `retour_vente`. Ces classifications techniques ne prouvent pas nomenclature définitive ni compte cible.
 
 ## Questions humaines exactes
 

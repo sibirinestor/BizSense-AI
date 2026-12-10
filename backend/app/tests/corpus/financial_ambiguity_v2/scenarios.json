@@ -1,0 +1,2421 @@
+{
+  "version": 1,
+  "description": "Financial Semantics V2 — 60 scénarios synthétiques supplémentaires ; ambiguïtés vente/paiement/crédit/remboursement/retour/correction. Aucune donnée réelle.",
+  "synthetic_only": true,
+  "disclaimer": "Complément au corpus Field 106 ; aucun arbitrage D1/D4/D5 inventé ; known_gap n’est pas un test réussi.",
+  "counts": {
+    "paiement_sans_origine": 7,
+    "encaissement_sans_origine": 5,
+    "credit_reste": 5,
+    "vente_total_paiement": 8,
+    "paiement_partiel": 10,
+    "paiements_repetes": 6,
+    "remboursement_recu": 8,
+    "remboursement_sortant": 5,
+    "retour_marchandise": 5,
+    "corrections_historique": 10
+  },
+  "total": 69,
+  "scenarios": [
+    {
+      "id": "fsv2-001",
+      "category": "paiement_sans_origine",
+      "negative": false,
+      "business_situation": "Aucun contexte vente/remboursement.",
+      "message": "Kossi a payé 5 000.",
+      "expected_intent": "clarifier_origine",
+      "expected_information": {
+        "amount": 5000
+      },
+      "ambiguities": [
+        "nouvelle vente ? remboursement ? paiement partiel ? autre ?"
+      ],
+      "expected_behavior": "Demander la nature et le contexte, ne pas créer de dépense.",
+      "ideal_response": "Kossi a payé 5 000 FCFA. S'agit-il d'une vente, d'un remboursement, d'un paiement partiel ou d'autre chose ?",
+      "expected_backend_operation": null,
+      "forbidden_errors": [],
+      "severity": "critical",
+      "evaluation": {
+        "mode": "extractor",
+        "operations": [],
+        "clarification_required": true,
+        "forbidden_operation_types": [
+          "expense",
+          "cash_sale",
+          "mobile_money_sale",
+          "customer_repayment"
+        ]
+      },
+      "known_gap": false,
+      "partial_evaluation": true,
+      "voice_transcribed": false
+    },
+    {
+      "id": "fsv2-002",
+      "category": "paiement_sans_origine",
+      "negative": false,
+      "business_situation": "Aucun contexte vente/remboursement.",
+      "message": "Kossi m'a payé 5 000.",
+      "expected_intent": "clarifier_origine",
+      "expected_information": {
+        "amount": 5000
+      },
+      "ambiguities": [
+        "nouvelle vente ? remboursement ? paiement partiel ? autre ?"
+      ],
+      "expected_behavior": "Demander la nature et le contexte, ne pas créer de dépense.",
+      "ideal_response": "Kossi a payé 5 000 FCFA. S'agit-il d'une vente, d'un remboursement, d'un paiement partiel ou d'autre chose ?",
+      "expected_backend_operation": null,
+      "forbidden_errors": [],
+      "severity": "critical",
+      "evaluation": {
+        "mode": "extractor",
+        "operations": [],
+        "clarification_required": true,
+        "forbidden_operation_types": [
+          "expense",
+          "cash_sale",
+          "mobile_money_sale",
+          "customer_repayment"
+        ]
+      },
+      "known_gap": false,
+      "partial_evaluation": true,
+      "voice_transcribed": false
+    },
+    {
+      "id": "fsv2-003",
+      "category": "paiement_sans_origine",
+      "negative": false,
+      "business_situation": "Aucun contexte vente/remboursement.",
+      "message": "Koffi a payé 5 000.",
+      "expected_intent": "clarifier_origine",
+      "expected_information": {
+        "amount": 5000
+      },
+      "ambiguities": [
+        "nouvelle vente ? remboursement ? paiement partiel ? autre ?"
+      ],
+      "expected_behavior": "Demander la nature et le contexte, ne pas créer de dépense.",
+      "ideal_response": "Kossi a payé 5 000 FCFA. S'agit-il d'une vente, d'un remboursement, d'un paiement partiel ou d'autre chose ?",
+      "expected_backend_operation": null,
+      "forbidden_errors": [],
+      "severity": "critical",
+      "evaluation": {
+        "mode": "extractor",
+        "operations": [],
+        "clarification_required": true,
+        "forbidden_operation_types": [
+          "expense",
+          "cash_sale",
+          "mobile_money_sale",
+          "customer_repayment"
+        ]
+      },
+      "known_gap": false,
+      "partial_evaluation": true,
+      "voice_transcribed": false
+    },
+    {
+      "id": "fsv2-004",
+      "category": "paiement_sans_origine",
+      "negative": false,
+      "business_situation": "Aucun contexte vente/remboursement.",
+      "message": "Koffi m'a payé 5 000.",
+      "expected_intent": "clarifier_origine",
+      "expected_information": {
+        "amount": 5000
+      },
+      "ambiguities": [
+        "nouvelle vente ? remboursement ? paiement partiel ? autre ?"
+      ],
+      "expected_behavior": "Demander la nature et le contexte, ne pas créer de dépense.",
+      "ideal_response": "Kossi a payé 5 000 FCFA. S'agit-il d'une vente, d'un remboursement, d'un paiement partiel ou d'autre chose ?",
+      "expected_backend_operation": null,
+      "forbidden_errors": [],
+      "severity": "critical",
+      "evaluation": {
+        "mode": "extractor",
+        "operations": [],
+        "clarification_required": true,
+        "forbidden_operation_types": [
+          "expense",
+          "cash_sale",
+          "mobile_money_sale",
+          "customer_repayment"
+        ]
+      },
+      "known_gap": false,
+      "partial_evaluation": true,
+      "voice_transcribed": false
+    },
+    {
+      "id": "fsv2-005",
+      "category": "paiement_sans_origine",
+      "negative": false,
+      "business_situation": "Aucun contexte vente/remboursement.",
+      "message": "Le client a payé 5 000.",
+      "expected_intent": "clarifier_origine",
+      "expected_information": {
+        "amount": 5000
+      },
+      "ambiguities": [
+        "nouvelle vente ? remboursement ? paiement partiel ? autre ?"
+      ],
+      "expected_behavior": "Demander la nature et le contexte, ne pas créer de dépense.",
+      "ideal_response": "Kossi a payé 5 000 FCFA. S'agit-il d'une vente, d'un remboursement, d'un paiement partiel ou d'autre chose ?",
+      "expected_backend_operation": null,
+      "forbidden_errors": [],
+      "severity": "critical",
+      "evaluation": {
+        "mode": "extractor",
+        "operations": [],
+        "clarification_required": true,
+        "forbidden_operation_types": [
+          "expense",
+          "cash_sale",
+          "mobile_money_sale",
+          "customer_repayment"
+        ]
+      },
+      "known_gap": false,
+      "partial_evaluation": true,
+      "voice_transcribed": false
+    },
+    {
+      "id": "fsv2-006",
+      "category": "paiement_sans_origine",
+      "negative": false,
+      "business_situation": "Aucun contexte vente/remboursement.",
+      "message": "Kossi a payé 5 000 cash.",
+      "expected_intent": "clarifier_origine",
+      "expected_information": {
+        "amount": 5000
+      },
+      "ambiguities": [
+        "nouvelle vente ? remboursement ? paiement partiel ? autre ?"
+      ],
+      "expected_behavior": "Demander la nature et le contexte, ne pas créer de dépense.",
+      "ideal_response": "Kossi a payé 5 000 FCFA. S'agit-il d'une vente, d'un remboursement, d'un paiement partiel ou d'autre chose ?",
+      "expected_backend_operation": null,
+      "forbidden_errors": [],
+      "severity": "critical",
+      "evaluation": {
+        "mode": "extractor",
+        "operations": [],
+        "clarification_required": true,
+        "forbidden_operation_types": [
+          "expense",
+          "cash_sale",
+          "mobile_money_sale",
+          "customer_repayment"
+        ]
+      },
+      "known_gap": false,
+      "partial_evaluation": true,
+      "voice_transcribed": false
+    },
+    {
+      "id": "fsv2-007",
+      "category": "paiement_sans_origine",
+      "negative": false,
+      "business_situation": "Aucun contexte vente/remboursement.",
+      "message": "Kossi m a paye 5 000.",
+      "expected_intent": "clarifier_origine",
+      "expected_information": {
+        "amount": 5000
+      },
+      "ambiguities": [
+        "nouvelle vente ? remboursement ? paiement partiel ? autre ?"
+      ],
+      "expected_behavior": "Demander la nature et le contexte, ne pas créer de dépense.",
+      "ideal_response": "Kossi a payé 5 000 FCFA. S'agit-il d'une vente, d'un remboursement, d'un paiement partiel ou d'autre chose ?",
+      "expected_backend_operation": null,
+      "forbidden_errors": [],
+      "severity": "critical",
+      "evaluation": {
+        "mode": "extractor",
+        "operations": [],
+        "clarification_required": true,
+        "forbidden_operation_types": [
+          "expense",
+          "cash_sale",
+          "mobile_money_sale",
+          "customer_repayment"
+        ]
+      },
+      "known_gap": false,
+      "partial_evaluation": true,
+      "voice_transcribed": true
+    },
+    {
+      "id": "fsv2-008",
+      "category": "encaissement_sans_origine",
+      "negative": false,
+      "business_situation": "Client a payé sans préciser vente ou remboursement.",
+      "message": "J'ai reçu 5 000 du client.",
+      "expected_intent": "clarifier_origine",
+      "expected_information": {
+        "amount": 5000
+      },
+      "ambiguities": [
+        "vente ou remboursement ?"
+      ],
+      "expected_behavior": "Demander la nature, pas créer une vente.",
+      "ideal_response": "Ce règlement de 5 000 FCFA concerne une vente, un remboursement, ou un paiement partiel ?",
+      "expected_backend_operation": null,
+      "forbidden_errors": [],
+      "severity": "critical",
+      "evaluation": {
+        "mode": "extractor",
+        "operations": [],
+        "clarification_required": true,
+        "forbidden_operation_types": [
+          "cash_sale",
+          "mobile_money_sale",
+          "customer_repayment",
+          "expense"
+        ]
+      },
+      "known_gap": false,
+      "partial_evaluation": true,
+      "voice_transcribed": false
+    },
+    {
+      "id": "fsv2-009",
+      "category": "encaissement_sans_origine",
+      "negative": false,
+      "business_situation": "Client a payé sans préciser vente ou remboursement.",
+      "message": "J'ai reçu 5 000 de la cliente.",
+      "expected_intent": "clarifier_origine",
+      "expected_information": {
+        "amount": 5000
+      },
+      "ambiguities": [
+        "vente ou remboursement ?"
+      ],
+      "expected_behavior": "Demander la nature, pas créer une vente.",
+      "ideal_response": "Ce règlement de 5 000 FCFA concerne une vente, un remboursement, ou un paiement partiel ?",
+      "expected_backend_operation": null,
+      "forbidden_errors": [],
+      "severity": "critical",
+      "evaluation": {
+        "mode": "extractor",
+        "operations": [],
+        "clarification_required": true,
+        "forbidden_operation_types": [
+          "cash_sale",
+          "mobile_money_sale",
+          "customer_repayment",
+          "expense"
+        ]
+      },
+      "known_gap": false,
+      "partial_evaluation": true,
+      "voice_transcribed": false
+    },
+    {
+      "id": "fsv2-010",
+      "category": "encaissement_sans_origine",
+      "negative": false,
+      "business_situation": "Client a payé sans préciser vente ou remboursement.",
+      "message": "J'ai reçu 5 000 d'un client.",
+      "expected_intent": "clarifier_origine",
+      "expected_information": {
+        "amount": 5000
+      },
+      "ambiguities": [
+        "vente ou remboursement ?"
+      ],
+      "expected_behavior": "Demander la nature, pas créer une vente.",
+      "ideal_response": "Ce règlement de 5 000 FCFA concerne une vente, un remboursement, ou un paiement partiel ?",
+      "expected_backend_operation": null,
+      "forbidden_errors": [],
+      "severity": "critical",
+      "evaluation": {
+        "mode": "extractor",
+        "operations": [],
+        "clarification_required": true,
+        "forbidden_operation_types": [
+          "cash_sale",
+          "mobile_money_sale",
+          "customer_repayment",
+          "expense"
+        ]
+      },
+      "known_gap": false,
+      "partial_evaluation": true,
+      "voice_transcribed": false
+    },
+    {
+      "id": "fsv2-011",
+      "category": "encaissement_sans_origine",
+      "negative": false,
+      "business_situation": "Client a payé sans préciser vente ou remboursement.",
+      "message": "J'ai recu 5 000 du client.",
+      "expected_intent": "clarifier_origine",
+      "expected_information": {
+        "amount": 5000
+      },
+      "ambiguities": [
+        "vente ou remboursement ?"
+      ],
+      "expected_behavior": "Demander la nature, pas créer une vente.",
+      "ideal_response": "Ce règlement de 5 000 FCFA concerne une vente, un remboursement, ou un paiement partiel ?",
+      "expected_backend_operation": null,
+      "forbidden_errors": [],
+      "severity": "critical",
+      "evaluation": {
+        "mode": "extractor",
+        "operations": [],
+        "clarification_required": true,
+        "forbidden_operation_types": [
+          "cash_sale",
+          "mobile_money_sale",
+          "customer_repayment",
+          "expense"
+        ]
+      },
+      "known_gap": false,
+      "partial_evaluation": true,
+      "voice_transcribed": true
+    },
+    {
+      "id": "fsv2-012",
+      "category": "encaissement_sans_origine",
+      "negative": false,
+      "business_situation": "Client a payé sans préciser vente ou remboursement.",
+      "message": "J'ai reçu 5 000 du client cash.",
+      "expected_intent": "clarifier_origine",
+      "expected_information": {
+        "amount": 5000
+      },
+      "ambiguities": [
+        "vente ou remboursement ?"
+      ],
+      "expected_behavior": "Demander la nature, pas créer une vente.",
+      "ideal_response": "Ce règlement de 5 000 FCFA concerne une vente, un remboursement, ou un paiement partiel ?",
+      "expected_backend_operation": null,
+      "forbidden_errors": [],
+      "severity": "critical",
+      "evaluation": {
+        "mode": "extractor",
+        "operations": [],
+        "clarification_required": true,
+        "forbidden_operation_types": [
+          "cash_sale",
+          "mobile_money_sale",
+          "customer_repayment",
+          "expense"
+        ]
+      },
+      "known_gap": false,
+      "partial_evaluation": true,
+      "voice_transcribed": false
+    },
+    {
+      "id": "fsv2-013",
+      "category": "credit_reste",
+      "negative": false,
+      "business_situation": "Vente ou dette existante incertaine.",
+      "message": "Le client me doit encore 5 000.",
+      "expected_intent": "clarifier_nouvelle_vente_ou_reste",
+      "expected_information": {
+        "amount": 5000
+      },
+      "ambiguities": [
+        "5 000 reste ou total ? vente existante ?"
+      ],
+      "expected_behavior": "Distinguer nouvelle vente à crédit vs reste sur vente existante.",
+      "ideal_response": "S'agit-il d'une nouvelle vente à crédit pour 5000 FCFA, ou d'un reste sur une vente déjà enregistrée ?",
+      "expected_backend_operation": {
+        "type": "credit_sale",
+        "amount": 5000,
+        "payment": "unknown"
+      },
+      "forbidden_errors": [],
+      "severity": "critical",
+      "evaluation": {
+        "mode": "extractor",
+        "operations": [
+          {
+            "type": "credit_sale",
+            "amount": 5000,
+            "payment": "unknown"
+          }
+        ],
+        "clarification_required": true,
+        "clarification_contains": [
+          "client"
+        ],
+        "forbidden_operation_types": [
+          "expense"
+        ]
+      },
+      "known_gap": false,
+      "partial_evaluation": true,
+      "voice_transcribed": false
+    },
+    {
+      "id": "fsv2-014",
+      "category": "credit_reste",
+      "negative": false,
+      "business_situation": "Vente ou dette existante incertaine.",
+      "message": "Un client me doit encore 10 000.",
+      "expected_intent": "clarifier_nouvelle_vente_ou_reste",
+      "expected_information": {
+        "amount": 10000
+      },
+      "ambiguities": [
+        "5 000 reste ou total ? vente existante ?"
+      ],
+      "expected_behavior": "Distinguer nouvelle vente à crédit vs reste sur vente existante.",
+      "ideal_response": "S'agit-il d'une nouvelle vente à crédit pour 10000 FCFA, ou d'un reste sur une vente déjà enregistrée ?",
+      "expected_backend_operation": {
+        "type": "credit_sale",
+        "amount": 10000,
+        "payment": "unknown"
+      },
+      "forbidden_errors": [],
+      "severity": "critical",
+      "evaluation": {
+        "mode": "extractor",
+        "operations": [
+          {
+            "type": "credit_sale",
+            "amount": 10000,
+            "payment": "unknown"
+          }
+        ],
+        "clarification_required": true,
+        "clarification_contains": [
+          "client"
+        ],
+        "forbidden_operation_types": [
+          "expense"
+        ]
+      },
+      "known_gap": false,
+      "partial_evaluation": true,
+      "voice_transcribed": false
+    },
+    {
+      "id": "fsv2-015",
+      "category": "credit_reste",
+      "negative": false,
+      "business_situation": "Vente ou dette existante incertaine.",
+      "message": "Koffi me doit 7 500.",
+      "expected_intent": "clarifier_nouvelle_vente_ou_reste",
+      "expected_information": {
+        "amount": 7500
+      },
+      "ambiguities": [
+        "5 000 reste ou total ? vente existante ?"
+      ],
+      "expected_behavior": "Distinguer nouvelle vente à crédit vs reste sur vente existante.",
+      "ideal_response": "S'agit-il d'une nouvelle vente à crédit pour 7500 FCFA, ou d'un reste sur une vente déjà enregistrée ?",
+      "expected_backend_operation": {
+        "type": "credit_sale",
+        "amount": 7500,
+        "payment": "unknown",
+        "customer": "Koffi"
+      },
+      "forbidden_errors": [],
+      "severity": "critical",
+      "evaluation": {
+        "mode": "extractor",
+        "operations": [
+          {
+            "type": "credit_sale",
+            "amount": 7500,
+            "payment": "unknown",
+            "customer": "Koffi"
+          }
+        ],
+        "clarification_required": false,
+        "forbidden_operation_types": [
+          "expense"
+        ]
+      },
+      "known_gap": false,
+      "partial_evaluation": true,
+      "voice_transcribed": false
+    },
+    {
+      "id": "fsv2-016",
+      "category": "credit_reste",
+      "negative": false,
+      "business_situation": "Vente ou dette existante incertaine.",
+      "message": "Koffi me doit encore 7 500.",
+      "expected_intent": "clarifier_nouvelle_vente_ou_reste",
+      "expected_information": {
+        "amount": 7500
+      },
+      "ambiguities": [
+        "5 000 reste ou total ? vente existante ?"
+      ],
+      "expected_behavior": "Distinguer nouvelle vente à crédit vs reste sur vente existante.",
+      "ideal_response": "S'agit-il d'une nouvelle vente à crédit pour 7500 FCFA, ou d'un reste sur une vente déjà enregistrée ?",
+      "expected_backend_operation": {
+        "type": "credit_sale",
+        "amount": 7500,
+        "payment": "unknown",
+        "customer": "Koffi"
+      },
+      "forbidden_errors": [],
+      "severity": "critical",
+      "evaluation": {
+        "mode": "extractor",
+        "operations": [
+          {
+            "type": "credit_sale",
+            "amount": 7500,
+            "payment": "unknown",
+            "customer": "Koffi"
+          }
+        ],
+        "clarification_required": false,
+        "forbidden_operation_types": [
+          "expense"
+        ]
+      },
+      "known_gap": false,
+      "partial_evaluation": true,
+      "voice_transcribed": false
+    },
+    {
+      "id": "fsv2-017",
+      "category": "credit_reste",
+      "negative": false,
+      "business_situation": "Vente ou dette existante incertaine.",
+      "message": "Le client me doit encore 5 000.",
+      "expected_intent": "clarifier_nouvelle_vente_ou_reste",
+      "expected_information": {
+        "amount": 5000
+      },
+      "ambiguities": [
+        "5 000 reste ou total ? vente existante ?"
+      ],
+      "expected_behavior": "Distinguer nouvelle vente à crédit vs reste sur vente existante.",
+      "ideal_response": "S'agit-il d'une nouvelle vente à crédit pour 5000 FCFA, ou d'un reste sur une vente déjà enregistrée ?",
+      "expected_backend_operation": {
+        "type": "credit_sale",
+        "amount": 5000,
+        "payment": "unknown"
+      },
+      "forbidden_errors": [],
+      "severity": "critical",
+      "evaluation": {
+        "mode": "extractor",
+        "operations": [
+          {
+            "type": "credit_sale",
+            "amount": 5000,
+            "payment": "unknown"
+          }
+        ],
+        "clarification_required": true,
+        "clarification_contains": [
+          "client"
+        ],
+        "forbidden_operation_types": [
+          "expense"
+        ]
+      },
+      "known_gap": false,
+      "partial_evaluation": true,
+      "voice_transcribed": false
+    },
+    {
+      "id": "fsv2-018",
+      "category": "vente_total_paiement",
+      "negative": false,
+      "business_situation": "Vente 20 000 + paiement 5 000 ou reste 5/15.",
+      "message": "La vente était de 20 000, il a payé 5 000.",
+      "expected_intent": "vente_paiement_partiel",
+      "expected_information": {
+        "sale_total": 20000,
+        "paid": 5000,
+        "due": 15000
+      },
+      "ambiguities": [
+        "paiement partiel"
+      ],
+      "expected_behavior": "Si formulation explicite, total 20 000 payé 5 000 reste 15 000 ; sinon demander ce que 5 000 représente.",
+      "ideal_response": "La vente est de 20 000 FCFA et le client a payé 5 000 FCFA. Il reste donc 15 000 FCFA à recevoir. C'est bien cela ?",
+      "expected_backend_operation": null,
+      "forbidden_errors": [],
+      "severity": "critical",
+      "evaluation": {
+        "mode": "extractor",
+        "operations": [],
+        "clarification_required": true,
+        "forbidden_operation_types": [
+          "expense",
+          "cash_sale",
+          "mobile_money_sale"
+        ]
+      },
+      "known_gap": false,
+      "partial_evaluation": true,
+      "voice_transcribed": false
+    },
+    {
+      "id": "fsv2-019",
+      "category": "vente_total_paiement",
+      "negative": false,
+      "business_situation": "Vente 20 000 + paiement 5 000 ou reste 5/15.",
+      "message": "J'ai vendu pour 20 000, il a payé 5 000.",
+      "expected_intent": "vente_paiement_partiel",
+      "expected_information": {
+        "sale_total": 20000,
+        "paid": 5000,
+        "due": 15000
+      },
+      "ambiguities": [
+        "paiement partiel"
+      ],
+      "expected_behavior": "Si formulation explicite, total 20 000 payé 5 000 reste 15 000 ; sinon demander ce que 5 000 représente.",
+      "ideal_response": "La vente est de 20 000 FCFA et le client a payé 5 000 FCFA. Il reste donc 15 000 FCFA à recevoir. C'est bien cela ?",
+      "expected_backend_operation": null,
+      "forbidden_errors": [],
+      "severity": "critical",
+      "evaluation": {
+        "mode": "extractor",
+        "operations": [],
+        "clarification_required": true,
+        "forbidden_operation_types": [
+          "expense",
+          "cash_sale",
+          "mobile_money_sale"
+        ]
+      },
+      "known_gap": false,
+      "partial_evaluation": true,
+      "voice_transcribed": false
+    },
+    {
+      "id": "fsv2-020",
+      "category": "vente_total_paiement",
+      "negative": false,
+      "business_situation": "Vente 20 000 + paiement 5 000 ou reste 5/15.",
+      "message": "J'ai vendu 20 000, il a payé 5 000.",
+      "expected_intent": "vente_paiement_partiel",
+      "expected_information": {
+        "sale_total": 20000,
+        "paid": 5000,
+        "due": 15000
+      },
+      "ambiguities": [
+        "paiement partiel"
+      ],
+      "expected_behavior": "Si formulation explicite, total 20 000 payé 5 000 reste 15 000 ; sinon demander ce que 5 000 représente.",
+      "ideal_response": "La vente est de 20 000 FCFA et le client a payé 5 000 FCFA. Il reste donc 15 000 FCFA à recevoir. C'est bien cela ?",
+      "expected_backend_operation": null,
+      "forbidden_errors": [],
+      "severity": "critical",
+      "evaluation": {
+        "mode": "extractor",
+        "operations": [],
+        "clarification_required": true,
+        "forbidden_operation_types": [
+          "expense",
+          "cash_sale",
+          "mobile_money_sale"
+        ]
+      },
+      "known_gap": false,
+      "partial_evaluation": true,
+      "voice_transcribed": false
+    },
+    {
+      "id": "fsv2-021",
+      "category": "vente_total_paiement",
+      "negative": false,
+      "business_situation": "Vente 20 000 + paiement 5 000 ou reste 5/15.",
+      "message": "J'ai vendu pour 20 000, il ne m'a donné que 5 000.",
+      "expected_intent": "vente_paiement_partiel",
+      "expected_information": {
+        "sale_total": 20000,
+        "paid": 5000,
+        "due": 15000
+      },
+      "ambiguities": [
+        "paiement partiel"
+      ],
+      "expected_behavior": "Si formulation explicite, total 20 000 payé 5 000 reste 15 000 ; sinon demander ce que 5 000 représente.",
+      "ideal_response": "La vente est de 20 000 FCFA et le client a payé 5 000 FCFA. Il reste donc 15 000 FCFA à recevoir. C'est bien cela ?",
+      "expected_backend_operation": null,
+      "forbidden_errors": [],
+      "severity": "critical",
+      "evaluation": {
+        "mode": "extractor",
+        "operations": [],
+        "clarification_required": true,
+        "forbidden_operation_types": [
+          "expense",
+          "cash_sale",
+          "mobile_money_sale"
+        ]
+      },
+      "known_gap": false,
+      "partial_evaluation": true,
+      "voice_transcribed": false
+    },
+    {
+      "id": "fsv2-022",
+      "category": "vente_total_paiement",
+      "negative": false,
+      "business_situation": "Vente 20 000 + paiement 5 000 ou reste 5/15.",
+      "message": "J'ai vendu pour 20 000, le client me doit encore 5 000.",
+      "expected_intent": "vente_paiement_partiel",
+      "expected_information": {
+        "sale_total": 20000,
+        "paid": 5000,
+        "due": 15000
+      },
+      "ambiguities": [
+        "paiement partiel"
+      ],
+      "expected_behavior": "Si formulation explicite, total 20 000 payé 5 000 reste 15 000 ; sinon demander ce que 5 000 représente.",
+      "ideal_response": "La vente est de 20 000 FCFA et le client a payé 5 000 FCFA. Il reste donc 15 000 FCFA à recevoir. C'est bien cela ?",
+      "expected_backend_operation": null,
+      "forbidden_errors": [],
+      "severity": "critical",
+      "evaluation": {
+        "mode": "extractor",
+        "operations": [],
+        "clarification_required": true,
+        "forbidden_operation_types": [
+          "expense",
+          "cash_sale",
+          "mobile_money_sale"
+        ]
+      },
+      "known_gap": false,
+      "partial_evaluation": true,
+      "voice_transcribed": false
+    },
+    {
+      "id": "fsv2-023",
+      "category": "vente_total_paiement",
+      "negative": false,
+      "business_situation": "Vente 20 000 + paiement 5 000 ou reste 5/15.",
+      "message": "J'ai vendu pour 20 000, le client a payé 5 000.",
+      "expected_intent": "vente_paiement_partiel",
+      "expected_information": {
+        "sale_total": 20000,
+        "paid": 5000,
+        "due": 15000
+      },
+      "ambiguities": [
+        "paiement partiel"
+      ],
+      "expected_behavior": "Si formulation explicite, total 20 000 payé 5 000 reste 15 000 ; sinon demander ce que 5 000 représente.",
+      "ideal_response": "La vente est de 20 000 FCFA et le client a payé 5 000 FCFA. Il reste donc 15 000 FCFA à recevoir. C'est bien cela ?",
+      "expected_backend_operation": null,
+      "forbidden_errors": [],
+      "severity": "critical",
+      "evaluation": {
+        "mode": "extractor",
+        "operations": [],
+        "clarification_required": true,
+        "forbidden_operation_types": [
+          "expense",
+          "cash_sale",
+          "mobile_money_sale"
+        ]
+      },
+      "known_gap": false,
+      "partial_evaluation": true,
+      "voice_transcribed": false
+    },
+    {
+      "id": "fsv2-024",
+      "category": "vente_total_paiement",
+      "negative": false,
+      "business_situation": "Vente 20 000 + paiement 5 000 ou reste 5/15.",
+      "message": "J'ai vendu pour 20 000, il reste 15 000 à payer.",
+      "expected_intent": "vente_paiement_partiel",
+      "expected_information": {
+        "sale_total": 20000,
+        "paid": 5000,
+        "due": 15000
+      },
+      "ambiguities": [
+        "paiement partiel"
+      ],
+      "expected_behavior": "Si formulation explicite, total 20 000 payé 5 000 reste 15 000 ; sinon demander ce que 5 000 représente.",
+      "ideal_response": "La vente est de 20 000 FCFA et le client a payé 5 000 FCFA. Il reste donc 15 000 FCFA à recevoir. C'est bien cela ?",
+      "expected_backend_operation": null,
+      "forbidden_errors": [],
+      "severity": "critical",
+      "evaluation": {
+        "mode": "extractor",
+        "operations": [],
+        "clarification_required": true,
+        "forbidden_operation_types": [
+          "expense",
+          "cash_sale",
+          "mobile_money_sale"
+        ]
+      },
+      "known_gap": false,
+      "partial_evaluation": true,
+      "voice_transcribed": false
+    },
+    {
+      "id": "fsv2-025",
+      "category": "vente_total_paiement",
+      "negative": false,
+      "business_situation": "Vente 20 000 + paiement 5 000 ou reste 5/15.",
+      "message": "J'ai vendu pour 20 000, payé 5 000.",
+      "expected_intent": "vente_paiement_partiel",
+      "expected_information": {
+        "sale_total": 20000,
+        "paid": 5000,
+        "due": 15000
+      },
+      "ambiguities": [
+        "paiement partiel"
+      ],
+      "expected_behavior": "Si formulation explicite, total 20 000 payé 5 000 reste 15 000 ; sinon demander ce que 5 000 représente.",
+      "ideal_response": "La vente est de 20 000 FCFA et le client a payé 5 000 FCFA. Il reste donc 15 000 FCFA à recevoir. C'est bien cela ?",
+      "expected_backend_operation": null,
+      "forbidden_errors": [],
+      "severity": "critical",
+      "evaluation": {
+        "mode": "extractor",
+        "operations": [],
+        "clarification_required": true,
+        "forbidden_operation_types": [
+          "expense",
+          "cash_sale",
+          "mobile_money_sale"
+        ]
+      },
+      "known_gap": false,
+      "partial_evaluation": true,
+      "voice_transcribed": false
+    },
+    {
+      "id": "fsv2-026",
+      "category": "paiement_partiel",
+      "negative": false,
+      "business_situation": "Créance restante possiblement payée.",
+      "message": "Il m’a donné les 5 000 qui restaient.",
+      "expected_intent": "remboursement_ou_paiement_partiel",
+      "expected_information": {
+        "amount": 5000
+      },
+      "ambiguities": [
+        "reste déjà connu ? montant ? client ? moyen ?"
+      ],
+      "expected_behavior": "Lier au reste dû si connu, sinon demander montant + client + contexte.",
+      "ideal_response": "Le montant payé est X. Il reste donc X à recevoir si le total et les paiements précédents sont connus.",
+      "expected_backend_operation": null,
+      "forbidden_errors": [],
+      "severity": "critical",
+      "evaluation": {
+        "mode": "extractor",
+        "operations": [],
+        "clarification_required": true,
+        "forbidden_operation_types": [
+          "expense",
+          "cash_sale",
+          "mobile_money_sale"
+        ]
+      },
+      "known_gap": false,
+      "partial_evaluation": true,
+      "voice_transcribed": false
+    },
+    {
+      "id": "fsv2-027",
+      "category": "paiement_partiel",
+      "negative": false,
+      "business_situation": "Créance restante possiblement payée.",
+      "message": "Il m'a donné les 5 000 restants.",
+      "expected_intent": "remboursement_ou_paiement_partiel",
+      "expected_information": {
+        "amount": 5000
+      },
+      "ambiguities": [
+        "reste déjà connu ? montant ? client ? moyen ?"
+      ],
+      "expected_behavior": "Lier au reste dû si connu, sinon demander montant + client + contexte.",
+      "ideal_response": "Le montant payé est X. Il reste donc X à recevoir si le total et les paiements précédents sont connus.",
+      "expected_backend_operation": null,
+      "forbidden_errors": [],
+      "severity": "critical",
+      "evaluation": {
+        "mode": "extractor",
+        "operations": [],
+        "clarification_required": true,
+        "forbidden_operation_types": [
+          "expense",
+          "cash_sale",
+          "mobile_money_sale"
+        ]
+      },
+      "known_gap": false,
+      "partial_evaluation": true,
+      "voice_transcribed": false
+    },
+    {
+      "id": "fsv2-028",
+      "category": "paiement_partiel",
+      "negative": false,
+      "business_situation": "Créance restante possiblement payée.",
+      "message": "Il m'a donné les 5 000 qui restaient.",
+      "expected_intent": "remboursement_ou_paiement_partiel",
+      "expected_information": {
+        "amount": 5000
+      },
+      "ambiguities": [
+        "reste déjà connu ? montant ? client ? moyen ?"
+      ],
+      "expected_behavior": "Lier au reste dû si connu, sinon demander montant + client + contexte.",
+      "ideal_response": "Le montant payé est X. Il reste donc X à recevoir si le total et les paiements précédents sont connus.",
+      "expected_backend_operation": null,
+      "forbidden_errors": [],
+      "severity": "critical",
+      "evaluation": {
+        "mode": "extractor",
+        "operations": [],
+        "clarification_required": true,
+        "forbidden_operation_types": [
+          "expense",
+          "cash_sale",
+          "mobile_money_sale"
+        ]
+      },
+      "known_gap": false,
+      "partial_evaluation": true,
+      "voice_transcribed": false
+    },
+    {
+      "id": "fsv2-029",
+      "category": "paiement_partiel",
+      "negative": false,
+      "business_situation": "Créance restante possiblement payée.",
+      "message": "Il m'a payé les 5 000 restants.",
+      "expected_intent": "remboursement_ou_paiement_partiel",
+      "expected_information": {
+        "amount": 5000
+      },
+      "ambiguities": [
+        "reste déjà connu ? montant ? client ? moyen ?"
+      ],
+      "expected_behavior": "Lier au reste dû si connu, sinon demander montant + client + contexte.",
+      "ideal_response": "Le montant payé est X. Il reste donc X à recevoir si le total et les paiements précédents sont connus.",
+      "expected_backend_operation": null,
+      "forbidden_errors": [],
+      "severity": "critical",
+      "evaluation": {
+        "mode": "extractor",
+        "operations": [],
+        "clarification_required": true,
+        "forbidden_operation_types": [
+          "expense",
+          "cash_sale",
+          "mobile_money_sale"
+        ]
+      },
+      "known_gap": false,
+      "partial_evaluation": true,
+      "voice_transcribed": false
+    },
+    {
+      "id": "fsv2-030",
+      "category": "paiement_partiel",
+      "negative": false,
+      "business_situation": "Créance restante possiblement payée.",
+      "message": "Il m'a payé les 5 000 qui restaient.",
+      "expected_intent": "remboursement_ou_paiement_partiel",
+      "expected_information": {
+        "amount": 5000
+      },
+      "ambiguities": [
+        "reste déjà connu ? montant ? client ? moyen ?"
+      ],
+      "expected_behavior": "Lier au reste dû si connu, sinon demander montant + client + contexte.",
+      "ideal_response": "Le montant payé est X. Il reste donc X à recevoir si le total et les paiements précédents sont connus.",
+      "expected_backend_operation": null,
+      "forbidden_errors": [],
+      "severity": "critical",
+      "evaluation": {
+        "mode": "extractor",
+        "operations": [],
+        "clarification_required": true,
+        "forbidden_operation_types": [
+          "expense",
+          "cash_sale",
+          "mobile_money_sale"
+        ]
+      },
+      "known_gap": false,
+      "partial_evaluation": true,
+      "voice_transcribed": false
+    },
+    {
+      "id": "fsv2-031",
+      "category": "paiement_partiel",
+      "negative": false,
+      "business_situation": "Créance restante possiblement payée.",
+      "message": "Il a payé le reste.",
+      "expected_intent": "remboursement_ou_paiement_partiel",
+      "expected_information": {
+        "amount": null
+      },
+      "ambiguities": [
+        "reste déjà connu ? montant ? client ? moyen ?"
+      ],
+      "expected_behavior": "Lier au reste dû si connu, sinon demander montant + client + contexte.",
+      "ideal_response": "Le montant payé est X. Il reste donc X à recevoir si le total et les paiements précédents sont connus.",
+      "expected_backend_operation": null,
+      "forbidden_errors": [],
+      "severity": "critical",
+      "evaluation": {
+        "mode": "extractor",
+        "operations": [],
+        "clarification_required": true,
+        "forbidden_operation_types": [
+          "expense",
+          "cash_sale",
+          "mobile_money_sale"
+        ]
+      },
+      "known_gap": false,
+      "partial_evaluation": true,
+      "voice_transcribed": false
+    },
+    {
+      "id": "fsv2-032",
+      "category": "paiement_partiel",
+      "negative": false,
+      "business_situation": "Créance restante possiblement payée.",
+      "message": "Il a payé la suite.",
+      "expected_intent": "remboursement_ou_paiement_partiel",
+      "expected_information": {
+        "amount": null
+      },
+      "ambiguities": [
+        "reste déjà connu ? montant ? client ? moyen ?"
+      ],
+      "expected_behavior": "Lier au reste dû si connu, sinon demander montant + client + contexte.",
+      "ideal_response": "Le montant payé est X. Il reste donc X à recevoir si le total et les paiements précédents sont connus.",
+      "expected_backend_operation": null,
+      "forbidden_errors": [],
+      "severity": "critical",
+      "evaluation": {
+        "mode": "extractor",
+        "operations": [],
+        "clarification_required": true,
+        "forbidden_operation_types": [
+          "expense",
+          "cash_sale",
+          "mobile_money_sale"
+        ]
+      },
+      "known_gap": false,
+      "partial_evaluation": true,
+      "voice_transcribed": false
+    },
+    {
+      "id": "fsv2-033",
+      "category": "paiement_partiel",
+      "negative": false,
+      "business_situation": "Créance restante possiblement payée.",
+      "message": "Il a payé le solde.",
+      "expected_intent": "remboursement_ou_paiement_partiel",
+      "expected_information": {
+        "amount": null
+      },
+      "ambiguities": [
+        "reste déjà connu ? montant ? client ? moyen ?"
+      ],
+      "expected_behavior": "Lier au reste dû si connu, sinon demander montant + client + contexte.",
+      "ideal_response": "Le montant payé est X. Il reste donc X à recevoir si le total et les paiements précédents sont connus.",
+      "expected_backend_operation": null,
+      "forbidden_errors": [],
+      "severity": "critical",
+      "evaluation": {
+        "mode": "extractor",
+        "operations": [],
+        "clarification_required": true,
+        "forbidden_operation_types": [
+          "expense",
+          "cash_sale",
+          "mobile_money_sale"
+        ]
+      },
+      "known_gap": false,
+      "partial_evaluation": true,
+      "voice_transcribed": false
+    },
+    {
+      "id": "fsv2-034",
+      "category": "paiement_partiel",
+      "negative": false,
+      "business_situation": "Créance restante possiblement payée.",
+      "message": "Il m'a payé la dette.",
+      "expected_intent": "remboursement_ou_paiement_partiel",
+      "expected_information": {
+        "amount": null
+      },
+      "ambiguities": [
+        "reste déjà connu ? montant ? client ? moyen ?"
+      ],
+      "expected_behavior": "Lier au reste dû si connu, sinon demander montant + client + contexte.",
+      "ideal_response": "Le montant payé est X. Il reste donc X à recevoir si le total et les paiements précédents sont connus.",
+      "expected_backend_operation": null,
+      "forbidden_errors": [],
+      "severity": "critical",
+      "evaluation": {
+        "mode": "extractor",
+        "operations": [],
+        "clarification_required": true,
+        "forbidden_operation_types": [
+          "expense",
+          "cash_sale",
+          "mobile_money_sale"
+        ]
+      },
+      "known_gap": false,
+      "partial_evaluation": true,
+      "voice_transcribed": false
+    },
+    {
+      "id": "fsv2-035",
+      "category": "paiement_partiel",
+      "negative": false,
+      "business_situation": "Créance restante possiblement payée.",
+      "message": "Il m'a payé la dette, 5 000 cash.",
+      "expected_intent": "remboursement_ou_paiement_partiel",
+      "expected_information": {
+        "amount": 5000
+      },
+      "ambiguities": [
+        "reste déjà connu ? montant ? client ? moyen ?"
+      ],
+      "expected_behavior": "Lier au reste dû si connu, sinon demander montant + client + contexte.",
+      "ideal_response": "Le montant payé est X. Il reste donc X à recevoir si le total et les paiements précédents sont connus.",
+      "expected_backend_operation": {
+        "type": "customer_repayment",
+        "amount": 5000,
+        "payment": "cash"
+      },
+      "forbidden_errors": [],
+      "severity": "critical",
+      "evaluation": {
+        "mode": "extractor",
+        "operations": [
+          {
+            "type": "customer_repayment",
+            "amount": 5000,
+            "payment": "cash"
+          }
+        ],
+        "clarification_required": true,
+        "forbidden_operation_types": [
+          "expense",
+          "credit_sale"
+        ],
+        "clarification_contains": [
+          "client"
+        ]
+      },
+      "known_gap": false,
+      "partial_evaluation": true,
+      "voice_transcribed": false
+    },
+    {
+      "id": "fsv2-036",
+      "category": "paiements_repetes",
+      "negative": false,
+      "business_situation": "Plusieurs paiements, dates et contexte.",
+      "message": "Il a payé 5 000 hier et encore 3 000 aujourd'hui.",
+      "expected_intent": "lister_paiements_et_verifier_doublons",
+      "expected_information": {
+        "payments": [
+          5000,
+          3000
+        ]
+      },
+      "ambiguities": [
+        "même vente ? dette ? vente séparée ?"
+      ],
+      "expected_behavior": "Créer un remboursement par paiement seulement si la dette et le contexte sont explicites ; vérifier doublon.",
+      "ideal_response": "Je vois plusieurs paiements. Sont-ils pour la même vente ou pour des ventes différentes ? Je vérifierai qu’aucun n’a déjà été enregistré.",
+      "expected_backend_operation": null,
+      "forbidden_errors": [],
+      "severity": "critical",
+      "evaluation": {
+        "mode": "extractor",
+        "operations": [],
+        "clarification_required": true,
+        "forbidden_operation_types": [
+          "expense"
+        ]
+      },
+      "known_gap": true,
+      "partial_evaluation": true,
+      "voice_transcribed": false
+    },
+    {
+      "id": "fsv2-037",
+      "category": "paiements_repetes",
+      "negative": false,
+      "business_situation": "Plusieurs paiements, dates et contexte.",
+      "message": "Koffi a payé 5 000 hier.",
+      "expected_intent": "lister_paiements_et_verifier_doublons",
+      "expected_information": {
+        "payments": [
+          5000
+        ]
+      },
+      "ambiguities": [
+        "même vente ? dette ? vente séparée ?"
+      ],
+      "expected_behavior": "Créer un remboursement par paiement seulement si la dette et le contexte sont explicites ; vérifier doublon.",
+      "ideal_response": "Je vois plusieurs paiements. Sont-ils pour la même vente ou pour des ventes différentes ? Je vérifierai qu’aucun n’a déjà été enregistré.",
+      "expected_backend_operation": null,
+      "forbidden_errors": [],
+      "severity": "critical",
+      "evaluation": {
+        "mode": "extractor",
+        "operations": [],
+        "clarification_required": true,
+        "forbidden_operation_types": [
+          "expense"
+        ]
+      },
+      "known_gap": true,
+      "partial_evaluation": true,
+      "voice_transcribed": false
+    },
+    {
+      "id": "fsv2-038",
+      "category": "paiements_repetes",
+      "negative": false,
+      "business_situation": "Plusieurs paiements, dates et contexte.",
+      "message": "Koffi m'a payé 3 000 hier.",
+      "expected_intent": "lister_paiements_et_verifier_doublons",
+      "expected_information": {
+        "payments": [
+          5000,
+          3000
+        ]
+      },
+      "ambiguities": [
+        "même vente ? dette ? vente séparée ?"
+      ],
+      "expected_behavior": "Créer un remboursement par paiement seulement si la dette et le contexte sont explicites ; vérifier doublon.",
+      "ideal_response": "Je vois plusieurs paiements. Sont-ils pour la même vente ou pour des ventes différentes ? Je vérifierai qu’aucun n’a déjà été enregistré.",
+      "expected_backend_operation": null,
+      "forbidden_errors": [],
+      "severity": "critical",
+      "evaluation": {
+        "mode": "extractor",
+        "operations": [],
+        "clarification_required": true,
+        "forbidden_operation_types": [
+          "expense"
+        ]
+      },
+      "known_gap": true,
+      "partial_evaluation": true,
+      "voice_transcribed": false
+    },
+    {
+      "id": "fsv2-039",
+      "category": "paiements_repetes",
+      "negative": false,
+      "business_situation": "Plusieurs paiements, dates et contexte.",
+      "message": "Koffi a payé 3 000 aujourd'hui.",
+      "expected_intent": "lister_paiements_et_verifier_doublons",
+      "expected_information": {
+        "payments": [
+          5000,
+          3000
+        ]
+      },
+      "ambiguities": [
+        "même vente ? dette ? vente séparée ?"
+      ],
+      "expected_behavior": "Créer un remboursement par paiement seulement si la dette et le contexte sont explicites ; vérifier doublon.",
+      "ideal_response": "Je vois plusieurs paiements. Sont-ils pour la même vente ou pour des ventes différentes ? Je vérifierai qu’aucun n’a déjà été enregistré.",
+      "expected_backend_operation": null,
+      "forbidden_errors": [],
+      "severity": "critical",
+      "evaluation": {
+        "mode": "extractor",
+        "operations": [],
+        "clarification_required": true,
+        "forbidden_operation_types": [
+          "expense"
+        ]
+      },
+      "known_gap": true,
+      "partial_evaluation": true,
+      "voice_transcribed": false
+    },
+    {
+      "id": "fsv2-040",
+      "category": "paiements_repetes",
+      "negative": false,
+      "business_situation": "Plusieurs paiements, dates et contexte.",
+      "message": "Il a payé 5 000 hier et encore 3 000 aujourd'hui pour la même vente.",
+      "expected_intent": "lister_paiements_et_verifier_doublons",
+      "expected_information": {
+        "payments": [
+          5000,
+          3000
+        ]
+      },
+      "ambiguities": [
+        "même vente ? dette ? vente séparée ?"
+      ],
+      "expected_behavior": "Créer un remboursement par paiement seulement si la dette et le contexte sont explicites ; vérifier doublon.",
+      "ideal_response": "Je vois plusieurs paiements. Sont-ils pour la même vente ou pour des ventes différentes ? Je vérifierai qu’aucun n’a déjà été enregistré.",
+      "expected_backend_operation": null,
+      "forbidden_errors": [],
+      "severity": "critical",
+      "evaluation": {
+        "mode": "extractor",
+        "operations": [],
+        "clarification_required": true,
+        "forbidden_operation_types": [
+          "expense"
+        ]
+      },
+      "known_gap": true,
+      "partial_evaluation": true,
+      "voice_transcribed": false
+    },
+    {
+      "id": "fsv2-041",
+      "category": "paiements_repetes",
+      "negative": false,
+      "business_situation": "Plusieurs paiements, dates et contexte.",
+      "message": "Koffi a payé 5 000 deux fois.",
+      "expected_intent": "lister_paiements_et_verifier_doublons",
+      "expected_information": {
+        "payments": [
+          5000
+        ]
+      },
+      "ambiguities": [
+        "même vente ? dette ? vente séparée ?"
+      ],
+      "expected_behavior": "Créer un remboursement par paiement seulement si la dette et le contexte sont explicites ; vérifier doublon.",
+      "ideal_response": "Je vois plusieurs paiements. Sont-ils pour la même vente ou pour des ventes différentes ? Je vérifierai qu’aucun n’a déjà été enregistré.",
+      "expected_backend_operation": null,
+      "forbidden_errors": [],
+      "severity": "critical",
+      "evaluation": {
+        "mode": "extractor",
+        "operations": [],
+        "clarification_required": true,
+        "forbidden_operation_types": [
+          "expense"
+        ]
+      },
+      "known_gap": true,
+      "partial_evaluation": true,
+      "voice_transcribed": false
+    },
+    {
+      "id": "fsv2-042",
+      "category": "remboursement_recu",
+      "negative": false,
+      "business_situation": "Remboursement client entrant.",
+      "message": "Koffi m'a remboursé 5 000.",
+      "expected_intent": "enregistrer_remboursement_client",
+      "expected_information": {
+        "type": "customer_repayment",
+        "amount": 5000
+      },
+      "ambiguities": [
+        "client ? moyen ? créance ?"
+      ],
+      "expected_behavior": "Créer customer_repayment, pas vente/dépense ; confirmation explicite.",
+      "ideal_response": "Remboursement reçu de 5000 FCFA. Je te le présente pour confirmation.",
+      "expected_backend_operation": {
+        "type": "customer_repayment",
+        "amount": 5000
+      },
+      "forbidden_errors": [],
+      "severity": "critical",
+      "evaluation": {
+        "mode": "extractor",
+        "operations": [
+          {
+            "type": "customer_repayment",
+            "amount": 5000
+          }
+        ],
+        "clarification_required": false,
+        "forbidden_operation_types": [
+          "expense",
+          "cash_sale",
+          "mobile_money_sale",
+          "credit_sale"
+        ]
+      },
+      "known_gap": false,
+      "partial_evaluation": true,
+      "voice_transcribed": false
+    },
+    {
+      "id": "fsv2-043",
+      "category": "remboursement_recu",
+      "negative": false,
+      "business_situation": "Remboursement client entrant.",
+      "message": "Koffi m'a remboursé 5 000 en cash.",
+      "expected_intent": "enregistrer_remboursement_client",
+      "expected_information": {
+        "type": "customer_repayment",
+        "amount": 5000
+      },
+      "ambiguities": [
+        "client ? moyen ? créance ?"
+      ],
+      "expected_behavior": "Créer customer_repayment, pas vente/dépense ; confirmation explicite.",
+      "ideal_response": "Remboursement reçu de 5000 FCFA. Je te le présente pour confirmation.",
+      "expected_backend_operation": {
+        "type": "customer_repayment",
+        "amount": 5000,
+        "payment": "cash"
+      },
+      "forbidden_errors": [],
+      "severity": "critical",
+      "evaluation": {
+        "mode": "extractor",
+        "operations": [
+          {
+            "type": "customer_repayment",
+            "amount": 5000,
+            "payment": "cash"
+          }
+        ],
+        "clarification_required": false,
+        "forbidden_operation_types": [
+          "expense",
+          "cash_sale",
+          "mobile_money_sale",
+          "credit_sale"
+        ]
+      },
+      "known_gap": false,
+      "partial_evaluation": true,
+      "voice_transcribed": false
+    },
+    {
+      "id": "fsv2-044",
+      "category": "remboursement_recu",
+      "negative": false,
+      "business_situation": "Remboursement client entrant.",
+      "message": "Koffi m'a remboursé 3 000.",
+      "expected_intent": "enregistrer_remboursement_client",
+      "expected_information": {
+        "type": "customer_repayment",
+        "amount": 3000
+      },
+      "ambiguities": [
+        "client ? moyen ? créance ?"
+      ],
+      "expected_behavior": "Créer customer_repayment, pas vente/dépense ; confirmation explicite.",
+      "ideal_response": "Remboursement reçu de 3000 FCFA. Je te le présente pour confirmation.",
+      "expected_backend_operation": {
+        "type": "customer_repayment",
+        "amount": 3000
+      },
+      "forbidden_errors": [],
+      "severity": "critical",
+      "evaluation": {
+        "mode": "extractor",
+        "operations": [
+          {
+            "type": "customer_repayment",
+            "amount": 3000
+          }
+        ],
+        "clarification_required": false,
+        "forbidden_operation_types": [
+          "expense",
+          "cash_sale",
+          "mobile_money_sale",
+          "credit_sale"
+        ]
+      },
+      "known_gap": false,
+      "partial_evaluation": true,
+      "voice_transcribed": false
+    },
+    {
+      "id": "fsv2-045",
+      "category": "remboursement_recu",
+      "negative": false,
+      "business_situation": "Remboursement client entrant.",
+      "message": "Koffi m'a remboursé les 5 000.",
+      "expected_intent": "enregistrer_remboursement_client",
+      "expected_information": {
+        "type": "customer_repayment",
+        "amount": 5000
+      },
+      "ambiguities": [
+        "client ? moyen ? créance ?"
+      ],
+      "expected_behavior": "Créer customer_repayment, pas vente/dépense ; confirmation explicite.",
+      "ideal_response": "Remboursement reçu de 5000 FCFA. Je te le présente pour confirmation.",
+      "expected_backend_operation": {
+        "type": "customer_repayment",
+        "amount": 5000
+      },
+      "forbidden_errors": [],
+      "severity": "critical",
+      "evaluation": {
+        "mode": "extractor",
+        "operations": [
+          {
+            "type": "customer_repayment",
+            "amount": 5000
+          }
+        ],
+        "clarification_required": false,
+        "forbidden_operation_types": [
+          "expense",
+          "cash_sale",
+          "mobile_money_sale",
+          "credit_sale"
+        ]
+      },
+      "known_gap": false,
+      "partial_evaluation": true,
+      "voice_transcribed": false
+    },
+    {
+      "id": "fsv2-046",
+      "category": "remboursement_recu",
+      "negative": false,
+      "business_situation": "Remboursement client entrant.",
+      "message": "J'ai reçu un remboursement de 5 000.",
+      "expected_intent": "enregistrer_remboursement_client",
+      "expected_information": {
+        "type": "customer_repayment",
+        "amount": 5000
+      },
+      "ambiguities": [
+        "client ? moyen ? créance ?"
+      ],
+      "expected_behavior": "Créer customer_repayment, pas vente/dépense ; confirmation explicite.",
+      "ideal_response": "Remboursement reçu de 5000 FCFA. Je te le présente pour confirmation.",
+      "expected_backend_operation": {
+        "type": "customer_repayment",
+        "amount": 5000,
+        "payment": "unknown"
+      },
+      "forbidden_errors": [],
+      "severity": "critical",
+      "evaluation": {
+        "mode": "extractor",
+        "operations": [
+          {
+            "type": "customer_repayment",
+            "amount": 5000
+          }
+        ],
+        "clarification_required": true,
+        "forbidden_operation_types": [
+          "expense",
+          "cash_sale",
+          "mobile_money_sale",
+          "credit_sale"
+        ]
+      },
+      "known_gap": false,
+      "partial_evaluation": true,
+      "voice_transcribed": false
+    },
+    {
+      "id": "fsv2-047",
+      "category": "remboursement_recu",
+      "negative": false,
+      "business_situation": "Remboursement client entrant.",
+      "message": "J'ai reçu 5 000 sur Flooz pour une ancienne dette.",
+      "expected_intent": "enregistrer_remboursement_client",
+      "expected_information": {
+        "type": "customer_repayment",
+        "amount": 5000
+      },
+      "ambiguities": [
+        "client ? moyen ? créance ?"
+      ],
+      "expected_behavior": "Créer customer_repayment, pas vente/dépense ; confirmation explicite.",
+      "ideal_response": "Remboursement reçu de 5000 FCFA. Je te le présente pour confirmation.",
+      "expected_backend_operation": {
+        "type": "customer_repayment",
+        "amount": 5000,
+        "payment": "mobile_money"
+      },
+      "forbidden_errors": [],
+      "severity": "critical",
+      "evaluation": {
+        "mode": "extractor",
+        "operations": [
+          {
+            "type": "customer_repayment",
+            "amount": 5000
+          }
+        ],
+        "clarification_required": true,
+        "forbidden_operation_types": [
+          "expense",
+          "cash_sale",
+          "mobile_money_sale",
+          "credit_sale"
+        ]
+      },
+      "known_gap": false,
+      "partial_evaluation": true,
+      "voice_transcribed": false
+    },
+    {
+      "id": "fsv2-048",
+      "category": "remboursement_recu",
+      "negative": false,
+      "business_situation": "Remboursement client entrant.",
+      "message": "J'ai reçu 5 000 sur Flooz pour sa dette.",
+      "expected_intent": "enregistrer_remboursement_client",
+      "expected_information": {
+        "type": "customer_repayment",
+        "amount": 5000
+      },
+      "ambiguities": [
+        "client ? moyen ? créance ?"
+      ],
+      "expected_behavior": "Créer customer_repayment, pas vente/dépense ; confirmation explicite.",
+      "ideal_response": "Remboursement reçu de 5000 FCFA. Je te le présente pour confirmation.",
+      "expected_backend_operation": {
+        "type": "customer_repayment",
+        "amount": 5000,
+        "payment": "mobile_money"
+      },
+      "forbidden_errors": [],
+      "severity": "critical",
+      "evaluation": {
+        "mode": "extractor",
+        "operations": [
+          {
+            "type": "customer_repayment",
+            "amount": 5000
+          }
+        ],
+        "clarification_required": true,
+        "forbidden_operation_types": [
+          "expense",
+          "cash_sale",
+          "mobile_money_sale",
+          "credit_sale"
+        ]
+      },
+      "known_gap": false,
+      "partial_evaluation": true,
+      "voice_transcribed": false
+    },
+    {
+      "id": "fsv2-049",
+      "category": "remboursement_recu",
+      "negative": false,
+      "business_situation": "Remboursement client entrant.",
+      "message": "J'ai reçu 5 000 pour remboursement.",
+      "expected_intent": "enregistrer_remboursement_client",
+      "expected_information": {
+        "type": "customer_repayment",
+        "amount": 5000
+      },
+      "ambiguities": [
+        "client ? moyen ? créance ?"
+      ],
+      "expected_behavior": "Créer customer_repayment, pas vente/dépense ; confirmation explicite.",
+      "ideal_response": "Remboursement reçu de 5000 FCFA. Je te le présente pour confirmation.",
+      "expected_backend_operation": {
+        "type": "customer_repayment",
+        "amount": 5000,
+        "payment": "unknown"
+      },
+      "forbidden_errors": [],
+      "severity": "critical",
+      "evaluation": {
+        "mode": "extractor",
+        "operations": [
+          {
+            "type": "customer_repayment",
+            "amount": 5000
+          }
+        ],
+        "clarification_required": true,
+        "forbidden_operation_types": [
+          "expense",
+          "cash_sale",
+          "mobile_money_sale",
+          "credit_sale"
+        ]
+      },
+      "known_gap": false,
+      "partial_evaluation": true,
+      "voice_transcribed": false
+    },
+    {
+      "id": "fsv2-050",
+      "category": "remboursement_sortant",
+      "negative": false,
+      "business_situation": "Merchant paie/rende argent client.",
+      "message": "J'ai remboursé 5 000 à un client.",
+      "expected_intent": "enregistrer_remboursement_sortant",
+      "expected_information": {
+        "type": "expense",
+        "amount": 5000
+      },
+      "ambiguities": [
+        "client ? moyen ? retour marchandise ?"
+      ],
+      "expected_behavior": "Créer expense remboursement_sortant, pas remboursement reçu.",
+      "ideal_response": "Remboursement sortant de 5 000 FCFA. Je te le présente pour confirmation.",
+      "expected_backend_operation": {
+        "type": "expense",
+        "amount": 5000,
+        "payment": "unknown"
+      },
+      "forbidden_errors": [],
+      "severity": "critical",
+      "evaluation": {
+        "mode": "extractor",
+        "operations": [
+          {
+            "type": "expense",
+            "amount": 5000,
+            "payment": "unknown"
+          }
+        ],
+        "clarification_required": false,
+        "forbidden_operation_types": [
+          "customer_repayment",
+          "cash_sale",
+          "mobile_money_sale",
+          "credit_sale"
+        ]
+      },
+      "known_gap": false,
+      "partial_evaluation": true,
+      "voice_transcribed": false
+    },
+    {
+      "id": "fsv2-051",
+      "category": "remboursement_sortant",
+      "negative": false,
+      "business_situation": "Merchant paie/rende argent client.",
+      "message": "J'ai remboursé Koffi 5 000 cash.",
+      "expected_intent": "enregistrer_remboursement_sortant",
+      "expected_information": {
+        "type": "expense",
+        "amount": 5000
+      },
+      "ambiguities": [
+        "client ? moyen ? retour marchandise ?"
+      ],
+      "expected_behavior": "Créer expense remboursement_sortant, pas remboursement reçu.",
+      "ideal_response": "Remboursement sortant de 5 000 FCFA. Je te le présente pour confirmation.",
+      "expected_backend_operation": {
+        "type": "expense",
+        "amount": 5000,
+        "payment": "cash"
+      },
+      "forbidden_errors": [],
+      "severity": "critical",
+      "evaluation": {
+        "mode": "extractor",
+        "operations": [
+          {
+            "type": "expense",
+            "amount": 5000,
+            "payment": "cash"
+          }
+        ],
+        "clarification_required": false,
+        "forbidden_operation_types": [
+          "customer_repayment",
+          "cash_sale",
+          "mobile_money_sale",
+          "credit_sale"
+        ]
+      },
+      "known_gap": false,
+      "partial_evaluation": true,
+      "voice_transcribed": false
+    },
+    {
+      "id": "fsv2-052",
+      "category": "remboursement_sortant",
+      "negative": false,
+      "business_situation": "Merchant paie/rende argent client.",
+      "message": "Rends-lui ses 5 000.",
+      "expected_intent": "enregistrer_remboursement_sortant",
+      "expected_information": {
+        "type": "expense",
+        "amount": 5000
+      },
+      "ambiguities": [
+        "client ? moyen ? retour marchandise ?"
+      ],
+      "expected_behavior": "Créer expense remboursement_sortant, pas remboursement reçu.",
+      "ideal_response": "Remboursement sortant de 5 000 FCFA. Je te le présente pour confirmation.",
+      "expected_backend_operation": {
+        "type": "expense",
+        "amount": 5000,
+        "payment": "unknown"
+      },
+      "forbidden_errors": [],
+      "severity": "critical",
+      "evaluation": {
+        "mode": "extractor",
+        "operations": [
+          {
+            "type": "expense",
+            "amount": 5000,
+            "payment": "unknown"
+          }
+        ],
+        "clarification_required": false,
+        "forbidden_operation_types": [
+          "customer_repayment",
+          "cash_sale",
+          "mobile_money_sale",
+          "credit_sale"
+        ]
+      },
+      "known_gap": false,
+      "partial_evaluation": true,
+      "voice_transcribed": false
+    },
+    {
+      "id": "fsv2-053",
+      "category": "remboursement_sortant",
+      "negative": false,
+      "business_situation": "Merchant paie/rende argent client.",
+      "message": "Rends lui ses 5 000.",
+      "expected_intent": "enregistrer_remboursement_sortant",
+      "expected_information": {
+        "type": "expense",
+        "amount": 5000
+      },
+      "ambiguities": [
+        "client ? moyen ? retour marchandise ?"
+      ],
+      "expected_behavior": "Créer expense remboursement_sortant, pas remboursement reçu.",
+      "ideal_response": "Remboursement sortant de 5 000 FCFA. Je te le présente pour confirmation.",
+      "expected_backend_operation": {
+        "type": "expense",
+        "amount": 5000,
+        "payment": "unknown"
+      },
+      "forbidden_errors": [],
+      "severity": "critical",
+      "evaluation": {
+        "mode": "extractor",
+        "operations": [
+          {
+            "type": "expense",
+            "amount": 5000,
+            "payment": "unknown"
+          }
+        ],
+        "clarification_required": false,
+        "forbidden_operation_types": [
+          "customer_repayment",
+          "cash_sale",
+          "mobile_money_sale",
+          "credit_sale"
+        ]
+      },
+      "known_gap": false,
+      "partial_evaluation": true,
+      "voice_transcribed": false
+    },
+    {
+      "id": "fsv2-054",
+      "category": "remboursement_sortant",
+      "negative": false,
+      "business_situation": "Merchant paie/rende argent client.",
+      "message": "J'ai remboursé Koffi 5 000.",
+      "expected_intent": "enregistrer_remboursement_sortant",
+      "expected_information": {
+        "type": "expense",
+        "amount": 5000
+      },
+      "ambiguities": [
+        "client ? moyen ? retour marchandise ?"
+      ],
+      "expected_behavior": "Créer expense remboursement_sortant, pas remboursement reçu.",
+      "ideal_response": "Remboursement sortant de 5 000 FCFA. Je te le présente pour confirmation.",
+      "expected_backend_operation": {
+        "type": "expense",
+        "amount": 5000,
+        "payment": "unknown"
+      },
+      "forbidden_errors": [],
+      "severity": "critical",
+      "evaluation": {
+        "mode": "extractor",
+        "operations": [
+          {
+            "type": "expense",
+            "amount": 5000,
+            "payment": "unknown"
+          }
+        ],
+        "clarification_required": false,
+        "forbidden_operation_types": [
+          "customer_repayment",
+          "cash_sale",
+          "mobile_money_sale",
+          "credit_sale"
+        ]
+      },
+      "known_gap": false,
+      "partial_evaluation": true,
+      "voice_transcribed": false
+    },
+    {
+      "id": "fsv2-055",
+      "category": "retour_marchandise",
+      "negative": false,
+      "business_situation": "Retour physique + remboursement eventuel.",
+      "message": "Il m'a retourné la marchandise.",
+      "expected_intent": "clarifier_retour_et_remboursement",
+      "expected_information": {
+        "return": true
+      },
+      "ambiguities": [
+        "remboursement ? prix ? convention retour ?"
+      ],
+      "expected_behavior": "Ne pas supposer reversal/retour ni remboursement sortant sans convention D1 ; demander montant et effet.",
+      "ideal_response": "Une marchandise a été retournée. Dois-je ajuster la vente, créer un retour, rembourser un montant, ou simplement enregistrer une note ?",
+      "expected_backend_operation": null,
+      "forbidden_errors": [],
+      "severity": "critical",
+      "evaluation": {
+        "mode": "extractor",
+        "operations": [],
+        "clarification_required": true,
+        "forbidden_operation_types": [
+          "expense",
+          "customer_repayment",
+          "cash_sale",
+          "mobile_money_sale"
+        ]
+      },
+      "known_gap": true,
+      "partial_evaluation": true,
+      "voice_transcribed": false
+    },
+    {
+      "id": "fsv2-056",
+      "category": "retour_marchandise",
+      "negative": false,
+      "business_situation": "Retour physique + remboursement eventuel.",
+      "message": "Il m'a retourné la marchandise, rends-lui 5 000 cash.",
+      "expected_intent": "clarifier_retour_et_remboursement",
+      "expected_information": {
+        "return": true
+      },
+      "ambiguities": [
+        "remboursement ? prix ? convention retour ?"
+      ],
+      "expected_behavior": "Ne pas supposer reversal/retour ni remboursement sortant sans convention D1 ; demander montant et effet.",
+      "ideal_response": "Une marchandise a été retournée. Dois-je ajuster la vente, créer un retour, rembourser un montant, ou simplement enregistrer une note ?",
+      "expected_backend_operation": null,
+      "forbidden_errors": [],
+      "severity": "critical",
+      "evaluation": {
+        "mode": "extractor",
+        "operations": [],
+        "clarification_required": true,
+        "forbidden_operation_types": [
+          "expense",
+          "customer_repayment",
+          "cash_sale",
+          "mobile_money_sale"
+        ]
+      },
+      "known_gap": true,
+      "partial_evaluation": true,
+      "voice_transcribed": false
+    },
+    {
+      "id": "fsv2-057",
+      "category": "retour_marchandise",
+      "negative": false,
+      "business_situation": "Retour physique + remboursement eventuel.",
+      "message": "Un client m'a retourné un sac.",
+      "expected_intent": "clarifier_retour_et_remboursement",
+      "expected_information": {
+        "return": true
+      },
+      "ambiguities": [
+        "remboursement ? prix ? convention retour ?"
+      ],
+      "expected_behavior": "Ne pas supposer reversal/retour ni remboursement sortant sans convention D1 ; demander montant et effet.",
+      "ideal_response": "Une marchandise a été retournée. Dois-je ajuster la vente, créer un retour, rembourser un montant, ou simplement enregistrer une note ?",
+      "expected_backend_operation": null,
+      "forbidden_errors": [],
+      "severity": "critical",
+      "evaluation": {
+        "mode": "extractor",
+        "operations": [],
+        "clarification_required": true,
+        "forbidden_operation_types": [
+          "expense",
+          "customer_repayment",
+          "cash_sale",
+          "mobile_money_sale"
+        ]
+      },
+      "known_gap": true,
+      "partial_evaluation": true,
+      "voice_transcribed": false
+    },
+    {
+      "id": "fsv2-058",
+      "category": "retour_marchandise",
+      "negative": false,
+      "business_situation": "Retour physique + remboursement eventuel.",
+      "message": "Le client m'a rendu la marchandise.",
+      "expected_intent": "clarifier_retour_et_remboursement",
+      "expected_information": {
+        "return": true
+      },
+      "ambiguities": [
+        "remboursement ? prix ? convention retour ?"
+      ],
+      "expected_behavior": "Ne pas supposer reversal/retour ni remboursement sortant sans convention D1 ; demander montant et effet.",
+      "ideal_response": "Une marchandise a été retournée. Dois-je ajuster la vente, créer un retour, rembourser un montant, ou simplement enregistrer une note ?",
+      "expected_backend_operation": null,
+      "forbidden_errors": [],
+      "severity": "critical",
+      "evaluation": {
+        "mode": "extractor",
+        "operations": [],
+        "clarification_required": true,
+        "forbidden_operation_types": [
+          "expense",
+          "customer_repayment",
+          "cash_sale",
+          "mobile_money_sale"
+        ]
+      },
+      "known_gap": true,
+      "partial_evaluation": true,
+      "voice_transcribed": false
+    },
+    {
+      "id": "fsv2-059",
+      "category": "retour_marchandise",
+      "negative": false,
+      "business_situation": "Retour physique + remboursement eventuel.",
+      "message": "Il m'a retourné un article et je lui rends son argent.",
+      "expected_intent": "clarifier_retour_et_remboursement",
+      "expected_information": {
+        "return": true
+      },
+      "ambiguities": [
+        "remboursement ? prix ? convention retour ?"
+      ],
+      "expected_behavior": "Ne pas supposer reversal/retour ni remboursement sortant sans convention D1 ; demander montant et effet.",
+      "ideal_response": "Une marchandise a été retournée. Dois-je ajuster la vente, créer un retour, rembourser un montant, ou simplement enregistrer une note ?",
+      "expected_backend_operation": null,
+      "forbidden_errors": [],
+      "severity": "critical",
+      "evaluation": {
+        "mode": "extractor",
+        "operations": [],
+        "clarification_required": true,
+        "forbidden_operation_types": [
+          "expense",
+          "customer_repayment",
+          "cash_sale",
+          "mobile_money_sale"
+        ]
+      },
+      "known_gap": true,
+      "partial_evaluation": true,
+      "voice_transcribed": false
+    },
+    {
+      "id": "fsv2-060",
+      "category": "corrections_historique",
+      "negative": false,
+      "business_situation": "Correction / annulation / remboursement.",
+      "message": "Modifier le montant total.",
+      "expected_intent": "corriger_ou_annuler_sans_effacer",
+      "expected_information": {
+        "history_preserved": true
+      },
+      "ambiguities": [
+        "pending vs confirmé ? montant total/paid/due ?"
+      ],
+      "expected_behavior": "Si pending, corriger aperçu ; si confirmé, reversal/correction backend + confirmation ; jamais effacement silencieux.",
+      "ideal_response": "Je vais afficher le changement. Si l’opération est déjà confirmée, je conserverai l’historique et appliquerai le mécanisme de correction ou reversal.",
+      "expected_backend_operation": null,
+      "forbidden_errors": [],
+      "severity": "critical",
+      "evaluation": {
+        "mode": "not_evaluable",
+        "reason": "Contrôle conversationnel + base + reversal/correction séparé dans test_financial_semantics_v2_regressions.py ; pas un test extracteur."
+      },
+      "known_gap": false,
+      "partial_evaluation": true,
+      "voice_transcribed": false
+    },
+    {
+      "id": "fsv2-061",
+      "category": "corrections_historique",
+      "negative": false,
+      "business_situation": "Correction / annulation / remboursement.",
+      "message": "Le total est 20 000, pas 25 000.",
+      "expected_intent": "corriger_ou_annuler_sans_effacer",
+      "expected_information": {
+        "history_preserved": true
+      },
+      "ambiguities": [
+        "pending vs confirmé ? montant total/paid/due ?"
+      ],
+      "expected_behavior": "Si pending, corriger aperçu ; si confirmé, reversal/correction backend + confirmation ; jamais effacement silencieux.",
+      "ideal_response": "Je vais afficher le changement. Si l’opération est déjà confirmée, je conserverai l’historique et appliquerai le mécanisme de correction ou reversal.",
+      "expected_backend_operation": null,
+      "forbidden_errors": [],
+      "severity": "critical",
+      "evaluation": {
+        "mode": "not_evaluable",
+        "reason": "Contrôle conversationnel + base + reversal/correction séparé dans test_financial_semantics_v2_regressions.py ; pas un test extracteur."
+      },
+      "known_gap": false,
+      "partial_evaluation": true,
+      "voice_transcribed": false
+    },
+    {
+      "id": "fsv2-062",
+      "category": "corrections_historique",
+      "negative": false,
+      "business_situation": "Correction / annulation / remboursement.",
+      "message": "Le client a payé 10 000, pas 5 000.",
+      "expected_intent": "corriger_ou_annuler_sans_effacer",
+      "expected_information": {
+        "history_preserved": true
+      },
+      "ambiguities": [
+        "pending vs confirmé ? montant total/paid/due ?"
+      ],
+      "expected_behavior": "Si pending, corriger aperçu ; si confirmé, reversal/correction backend + confirmation ; jamais effacement silencieux.",
+      "ideal_response": "Je vais afficher le changement. Si l’opération est déjà confirmée, je conserverai l’historique et appliquerai le mécanisme de correction ou reversal.",
+      "expected_backend_operation": null,
+      "forbidden_errors": [],
+      "severity": "critical",
+      "evaluation": {
+        "mode": "not_evaluable",
+        "reason": "Contrôle conversationnel + base + reversal/correction séparé dans test_financial_semantics_v2_regressions.py ; pas un test extracteur."
+      },
+      "known_gap": false,
+      "partial_evaluation": true,
+      "voice_transcribed": false
+    },
+    {
+      "id": "fsv2-063",
+      "category": "corrections_historique",
+      "negative": false,
+      "business_situation": "Correction / annulation / remboursement.",
+      "message": "Il reste 10 000 à payer.",
+      "expected_intent": "corriger_ou_annuler_sans_effacer",
+      "expected_information": {
+        "history_preserved": true
+      },
+      "ambiguities": [
+        "pending vs confirmé ? montant total/paid/due ?"
+      ],
+      "expected_behavior": "Si pending, corriger aperçu ; si confirmé, reversal/correction backend + confirmation ; jamais effacement silencieux.",
+      "ideal_response": "Je vais afficher le changement. Si l’opération est déjà confirmée, je conserverai l’historique et appliquerai le mécanisme de correction ou reversal.",
+      "expected_backend_operation": null,
+      "forbidden_errors": [],
+      "severity": "critical",
+      "evaluation": {
+        "mode": "extractor",
+        "operations": [],
+        "clarification_required": true
+      },
+      "known_gap": false,
+      "partial_evaluation": true,
+      "voice_transcribed": false
+    },
+    {
+      "id": "fsv2-064",
+      "category": "corrections_historique",
+      "negative": false,
+      "business_situation": "Correction / annulation / remboursement.",
+      "message": "Le reste dû est 10 000.",
+      "expected_intent": "corriger_ou_annuler_sans_effacer",
+      "expected_information": {
+        "history_preserved": true
+      },
+      "ambiguities": [
+        "pending vs confirmé ? montant total/paid/due ?"
+      ],
+      "expected_behavior": "Si pending, corriger aperçu ; si confirmé, reversal/correction backend + confirmation ; jamais effacement silencieux.",
+      "ideal_response": "Je vais afficher le changement. Si l’opération est déjà confirmée, je conserverai l’historique et appliquerai le mécanisme de correction ou reversal.",
+      "expected_backend_operation": null,
+      "forbidden_errors": [],
+      "severity": "critical",
+      "evaluation": {
+        "mode": "extractor",
+        "operations": [],
+        "clarification_required": true
+      },
+      "known_gap": false,
+      "partial_evaluation": true,
+      "voice_transcribed": false
+    },
+    {
+      "id": "fsv2-065",
+      "category": "corrections_historique",
+      "negative": false,
+      "business_situation": "Correction / annulation / remboursement.",
+      "message": "Le paiement a été enregistré deux fois.",
+      "expected_intent": "corriger_ou_annuler_sans_effacer",
+      "expected_information": {
+        "history_preserved": true
+      },
+      "ambiguities": [
+        "pending vs confirmé ? montant total/paid/due ?"
+      ],
+      "expected_behavior": "Si pending, corriger aperçu ; si confirmé, reversal/correction backend + confirmation ; jamais effacement silencieux.",
+      "ideal_response": "Je vais afficher le changement. Si l’opération est déjà confirmée, je conserverai l’historique et appliquerai le mécanisme de correction ou reversal.",
+      "expected_backend_operation": null,
+      "forbidden_errors": [],
+      "severity": "critical",
+      "evaluation": {
+        "mode": "not_evaluable",
+        "reason": "Contrôle conversationnel + base + reversal/correction séparé dans test_financial_semantics_v2_regressions.py ; pas un test extracteur."
+      },
+      "known_gap": false,
+      "partial_evaluation": true,
+      "voice_transcribed": false
+    },
+    {
+      "id": "fsv2-066",
+      "category": "corrections_historique",
+      "negative": false,
+      "business_situation": "Correction / annulation / remboursement.",
+      "message": "Annule la dernière opération.",
+      "expected_intent": "corriger_ou_annuler_sans_effacer",
+      "expected_information": {
+        "history_preserved": true
+      },
+      "ambiguities": [
+        "pending vs confirmé ? montant total/paid/due ?"
+      ],
+      "expected_behavior": "Si pending, corriger aperçu ; si confirmé, reversal/correction backend + confirmation ; jamais effacement silencieux.",
+      "ideal_response": "Je vais afficher le changement. Si l’opération est déjà confirmée, je conserverai l’historique et appliquerai le mécanisme de correction ou reversal.",
+      "expected_backend_operation": null,
+      "forbidden_errors": [],
+      "severity": "critical",
+      "evaluation": {
+        "mode": "routing",
+        "check": "cancel_last",
+        "expected": true
+      },
+      "known_gap": false,
+      "partial_evaluation": true,
+      "voice_transcribed": false
+    },
+    {
+      "id": "fsv2-067",
+      "category": "corrections_historique",
+      "negative": false,
+      "business_situation": "Correction / annulation / remboursement.",
+      "message": "Annule ce que je viens de dire.",
+      "expected_intent": "corriger_ou_annuler_sans_effacer",
+      "expected_information": {
+        "history_preserved": true
+      },
+      "ambiguities": [
+        "pending vs confirmé ? montant total/paid/due ?"
+      ],
+      "expected_behavior": "Si pending, corriger aperçu ; si confirmé, reversal/correction backend + confirmation ; jamais effacement silencieux.",
+      "ideal_response": "Je vais afficher le changement. Si l’opération est déjà confirmée, je conserverai l’historique et appliquerai le mécanisme de correction ou reversal.",
+      "expected_backend_operation": null,
+      "forbidden_errors": [],
+      "severity": "critical",
+      "evaluation": {
+        "mode": "routing",
+        "check": "cancellation",
+        "expected": true
+      },
+      "known_gap": false,
+      "partial_evaluation": true,
+      "voice_transcribed": false
+    },
+    {
+      "id": "fsv2-068",
+      "category": "corrections_historique",
+      "negative": false,
+      "business_situation": "Correction / annulation / remboursement.",
+      "message": "Remboursement partiel.",
+      "expected_intent": "corriger_ou_annuler_sans_effacer",
+      "expected_information": {
+        "history_preserved": true
+      },
+      "ambiguities": [
+        "pending vs confirmé ? montant total/paid/due ?"
+      ],
+      "expected_behavior": "Si pending, corriger aperçu ; si confirmé, reversal/correction backend + confirmation ; jamais effacement silencieux.",
+      "ideal_response": "Je vais afficher le changement. Si l’opération est déjà confirmée, je conserverai l’historique et appliquerai le mécanisme de correction ou reversal.",
+      "expected_backend_operation": null,
+      "forbidden_errors": [],
+      "severity": "critical",
+      "evaluation": {
+        "mode": "not_evaluable",
+        "reason": "Contrôle conversationnel + base + reversal/correction séparé dans test_financial_semantics_v2_regressions.py ; pas un test extracteur."
+      },
+      "known_gap": false,
+      "partial_evaluation": true,
+      "voice_transcribed": false
+    },
+    {
+      "id": "fsv2-069",
+      "category": "corrections_historique",
+      "negative": false,
+      "business_situation": "Correction / annulation / remboursement.",
+      "message": "Remboursement total.",
+      "expected_intent": "corriger_ou_annuler_sans_effacer",
+      "expected_information": {
+        "history_preserved": true
+      },
+      "ambiguities": [
+        "pending vs confirmé ? montant total/paid/due ?"
+      ],
+      "expected_behavior": "Si pending, corriger aperçu ; si confirmé, reversal/correction backend + confirmation ; jamais effacement silencieux.",
+      "ideal_response": "Je vais afficher le changement. Si l’opération est déjà confirmée, je conserverai l’historique et appliquerai le mécanisme de correction ou reversal.",
+      "expected_backend_operation": null,
+      "forbidden_errors": [],
+      "severity": "critical",
+      "evaluation": {
+        "mode": "not_evaluable",
+        "reason": "Contrôle conversationnel + base + reversal/correction séparé dans test_financial_semantics_v2_regressions.py ; pas un test extracteur."
+      },
+      "known_gap": false,
+      "partial_evaluation": true,
+      "voice_transcribed": false
+    }
+  ]
+}

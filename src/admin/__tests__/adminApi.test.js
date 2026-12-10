@@ -552,6 +552,65 @@ test('setMerchantStatus envoie PATCH avec un motif nettoyé et validé', async (
   )
 })
 
+test('Lot C : revokeMerchantSessions cible l’endpoint Super Admin avec motif strict', async () => {
+  let captured
+  const api = createAdminApi({
+    storage: memoryStorage({ 'bizsense.admin.token': 'admin-token' }),
+    baseUrl: 'http://api.test',
+    fetchImpl: async (url, options) => {
+      captured = { url, options }
+      return jsonResponse({ user_id: 'usr_1', revoked: true, auth_token_version: 3 })
+    },
+  })
+
+  const result = await api.revokeMerchantSessions('usr_1', 'Révocation pour incident de sécurité avéré')
+  assert.equal(result.revoked, true)
+  assert.equal(captured.url, 'http://api.test/api/admin/superadmin/merchants/usr_1/revoke-sessions')
+  assert.deepEqual(JSON.parse(captured.options.body), {
+    reason: 'Révocation pour incident de sécurité avéré',
+  })
+  assert.throws(
+    () => api.revokeMerchantSessions('usr_1', 'trop court'),
+    AdminMerchantValidationError,
+  )
+  assert.throws(
+    () => api.revokeMerchantSessions('id invalide!', 'Révocation pour incident de sécurité avéré'),
+    AdminMerchantValidationError,
+  )
+})
+
+test('Lot D : clôture/renouvellement d’abonnement ciblent les endpoints du cycle de vie avec motif strict', async () => {
+  const calls = []
+  const api = createAdminApi({
+    storage: memoryStorage({ 'bizsense.admin.token': 'admin-token' }),
+    baseUrl: 'http://api.test',
+    fetchImpl: async (url, options) => {
+      calls.push({ url, options })
+      return jsonResponse({ id: 'sub_1', status: 'expired' })
+    },
+  })
+
+  await api.closeSuperadminSubscription('sub_1', { reason: 'Période terminée constatée Lot D' })
+  assert.equal(calls[0].url, 'http://api.test/api/admin/superadmin/subscriptions/sub_1/close')
+  assert.deepEqual(JSON.parse(calls[0].options.body), {
+    reason: 'Période terminée constatée Lot D',
+    target_status: 'expired',
+  })
+
+  await api.renewSuperadminSubscription('sub_1', 'Renouvellement manuel Lot D')
+  assert.equal(calls[1].url, 'http://api.test/api/admin/superadmin/subscriptions/sub_1/renew')
+  assert.deepEqual(JSON.parse(calls[1].options.body), { reason: 'Renouvellement manuel Lot D' })
+
+  assert.throws(
+    () => api.closeSuperadminSubscription('sub_1', { reason: 'trop court' }),
+    AdminMerchantValidationError,
+  )
+  assert.throws(
+    () => api.renewSuperadminSubscription('sub_1', 'trop court'),
+    AdminMerchantValidationError,
+  )
+})
+
 test('security-events et admin-actions ciblent les endpoints vérifiés', async () => {
   const urls = []
   const api = createAdminApi({

@@ -98,6 +98,8 @@ class AIUsageRecord(Base):
         Index("ix_ai_usage_records_feature_created", "feature", "created_at"),
         Index("ix_ai_usage_records_correlation_id", "correlation_id"),
         Index("ix_ai_usage_records_provider_request_id", "provider_request_id"),
+        Index("ix_ai_usage_records_billing_reference", "billing_reference"),
+        Index("ix_ai_usage_records_status_created", "status", "created_at"),
     )
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=uuid_str)
@@ -127,6 +129,8 @@ class AIUsageRecord(Base):
         String(16), nullable=False, default="unavailable"
     )  # unavailable | estimated | actual
     actual_cost: Mapped[Decimal | None] = mapped_column(Numeric(20, 8), nullable=True)
+    actual_currency: Mapped[str | None] = mapped_column(String(8), nullable=True)
+    audio_duration_seconds: Mapped[Decimal | None] = mapped_column(Numeric(12, 3), nullable=True)
     billing_reference: Mapped[str | None] = mapped_column(String(128), nullable=True)
     provider_request_id: Mapped[str | None] = mapped_column(String(128), nullable=True)
     correlation_id: Mapped[str | None] = mapped_column(String(128), nullable=True)
@@ -168,6 +172,7 @@ class AIQuota(Base):
     )
     limit: Mapped[int | None] = mapped_column(Integer, nullable=True)
     used: Mapped[int] = mapped_column(Integer, nullable=False, default=0, server_default="0")
+    archived_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, default=utcnow
     )
@@ -201,6 +206,8 @@ class AIPrice(Base):
         Numeric(20, 8), nullable=True
     )
     currency: Mapped[str] = mapped_column(String(8), nullable=False, default="USD")
+    pricing_unit: Mapped[str] = mapped_column(String(32), nullable=False, default="per_million_tokens", server_default="per_million_tokens")
+    unit_price: Mapped[Decimal | None] = mapped_column(Numeric(20, 8), nullable=True)
     is_active: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
     effective_from: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, default=utcnow

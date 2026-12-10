@@ -91,7 +91,9 @@ export function statsForRange(transactions, start, end) {
       .reduce((total, tx) => total + amountOf(tx), 0)
 
   const cashSales = sum('sale')
-  const expenses = sum('expense')
+  const expenses = rows
+    .filter((tx) => categoryOf(tx) === 'expense' && tx.category !== 'retour_vente')
+    .reduce((total, tx) => total + amountOf(tx), 0)
   const stockPurchases = sum('stock_purchase')
   const supplierPayments = sum('supplier_payment')
   const personalWithdrawals = sum('personal_withdrawal')
@@ -102,10 +104,35 @@ export function statsForRange(transactions, start, end) {
   // Les ventes à crédit restent des ventes (chiffre d'affaires), mais elles
   // n'augmentent pas les encaissements tant qu'elles ne sont pas remboursées.
   const sales = cashSales + creditSales
+  const saleRows = rows.filter((tx) => ['sale', 'credit'].includes(categoryOf(tx)))
+  const acceptedReturnRows = rows.filter(
+    (tx) => categoryOf(tx) === 'expense' && tx.category === 'retour_vente',
+  )
+  const rawAmount = (tx) => Number(tx.amount)
+  const salesGross = saleRows
+    .filter((tx) => !tx.reversalOfId)
+    .reduce((total, tx) => total + rawAmount(tx), 0)
+  const saleReturns = saleRows
+    .filter((tx) => tx.reversalOfId)
+    .reduce((total, tx) => total + rawAmount(tx), 0)
+  const acceptedReturnExpenses = acceptedReturnRows
+    .filter((tx) => !tx.reversalOfId)
+    .reduce((total, tx) => total + rawAmount(tx), 0)
+  const returnReversals = acceptedReturnRows
+    .filter((tx) => tx.reversalOfId)
+    .reduce((total, tx) => total + rawAmount(tx), 0)
+  const returns = saleReturns + acceptedReturnExpenses - returnReversals
+  const salesNet = salesGross - returns
   const totalOutflows = expenses + stockPurchases + supplierPayments + personalWithdrawals
 
   return {
-    sales,
+    // `sales` remains compatible alias for CA net; `cashSales + creditSales`
+    // independently confirms sales_gross - returns in the backend contract.
+    sales: salesNet,
+    sales_gross: salesGross,
+    returns,
+    sales_net: salesNet,
+    salesRecorded: sales,
     cashSales,
     expenses,
     stockPurchases,

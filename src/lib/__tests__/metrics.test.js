@@ -209,3 +209,35 @@ test('les utilitaires de dates restent cohérents', () => {
   assert.equal(inRange({ date: '2026-11-30' }, '2026-11-23', '2026-11-29'), false)
   assert.equal(inRange({}, '2026-11-23', '2026-11-29'), false)
 })
+
+test('D1 CA brut - retours = CA net sans compter remboursement, transfert, apport ni dépense', () => {
+  const rows = [
+    { date: '2026-11-23', type: 'sale', amount: 10000 },
+    { date: '2026-11-23', type: 'sale', amount: 3000, reversalOfId: 'sale-1' },
+    { date: '2026-11-24', type: 'credit', amount: 5000 },
+    { date: '2026-11-24', type: 'repayment', amount: 4000 },
+    { date: '2026-11-24', type: 'expense', amount: 2000 },
+    { date: '2026-11-24', type: 'transfer', amount: 2000 },
+    { date: '2026-11-24', type: 'contribution', amount: 2000 },
+  ]
+  const stats = statsForRange(rows, '2026-11-23', '2026-11-29')
+  assert.equal(stats.sales_gross, 15000)
+  assert.equal(stats.returns, 3000)
+  assert.equal(stats.sales_net, 12000)
+  assert.equal(stats.sales, stats.sales_net)
+  assert.equal(stats.sales_gross - stats.returns, stats.sales_net)
+})
+
+test('D1 retour accepté `retour_vente` réduit le CA sans être une dépense opérationnelle', () => {
+  const rows = [
+    { date: '2026-11-23', type: 'sale', amount: 10000 },
+    { date: '2026-11-23', type: 'expense', amount: 3000, category: 'retour_vente' },
+    { date: '2026-11-23', type: 'expense', amount: 2000, category: 'remboursement_sortant' },
+  ]
+  const stats = statsForRange(rows, '2026-11-23', '2026-11-29')
+  // `retour_vente`, in this codebase, represents returned goods + payback;
+  // separate `remboursement_sortant` is output only when actually separate.
+  assert.equal(stats.sales_gross, 10000)
+  assert.equal(stats.returns, 3000)
+  assert.equal(stats.sales_net, 7000)
+})

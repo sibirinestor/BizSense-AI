@@ -57,6 +57,8 @@ class AiPriceUpsertRequest(BaseModel):
     input_price_per_million: Decimal = Field(..., ge=0)
     output_price_per_million: Decimal = Field(..., ge=0)
     cached_price_per_million: Decimal | None = Field(default=None, ge=0)
+    pricing_unit: str = Field(default="per_million_tokens", min_length=1, max_length=32)
+    unit_price: Decimal | None = Field(default=None, ge=0)
     currency: str = Field(default="USD", min_length=3, max_length=8)
     effective_from: datetime | None = None
 
@@ -117,6 +119,8 @@ def admin_ai_prices(
                     else float(row.cached_price_per_million)
                 ),
                 "currency": row.currency,
+                "pricing_unit": getattr(row, "pricing_unit", "per_million_tokens"),
+                "unit_price": (None if getattr(row, "unit_price", None) is None else float(row.unit_price)),
                 "is_active": bool(row.is_active),
                 "effective_from": _iso(row.effective_from),
                 "effective_to": _iso(row.effective_to),
@@ -149,6 +153,8 @@ def admin_upsert_ai_price(
             cached_price_per_million=payload.cached_price_per_million,
             currency=payload.currency,
             effective_from=payload.effective_from,
+            pricing_unit=payload.pricing_unit,
+            unit_price=payload.unit_price,
         )
     except ValueError as exc:
         raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=str(exc)) from exc
@@ -173,6 +179,8 @@ def admin_upsert_ai_price(
         "provider": price.provider,
         "model": price.model,
         "currency": price.currency,
+        "pricing_unit": getattr(price, "pricing_unit", "per_million_tokens"),
+        "unit_price": (None if getattr(price, "unit_price", None) is None else float(price.unit_price)),
         "effective_from": _iso(price.effective_from),
         "effective_to": _iso(price.effective_to),
         "is_active": bool(price.is_active),
@@ -277,8 +285,27 @@ def admin_ai_budgets(
 ):
     """Budgets financiers de la période courante (global, marchands, fonctionnalités)."""
     rows = ai_budget_service.list_budgets(db)
+    budgets = [ai_budget_service.budget_status(row) for row in rows]
+    alerts = []
+    for budget in budgets:
+        status = budget.get("status")
+        if status in {"warning", "critical", "exceeded"}:
+            alerts.append(
+                {
+                    "type": f"budget_{status}",
+                    "scope_type": budget.get("scope_type"),
+                    "merchant_id": budget.get("merchant_id"),
+                    "feature": budget.get("feature"),
+                    "status": status,
+                    "limit_amount": budget.get("limit_amount"),
+                    "used_amount": budget.get("used_amount"),
+                    "currency": budget.get("currency"),
+                    "percent": budget.get("percent"),
+                }
+            )
     return {
-        "budgets": [ai_budget_service.budget_status(row) for row in rows],
+        "budgets": budgets,
+        "alerts": alerts,
         "note": (
             "Les montants sont conservés dans leur devise d'origine. Aucune conversion "
             "implicite n'est effectuée entre devises différentes."

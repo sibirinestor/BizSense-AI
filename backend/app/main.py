@@ -17,6 +17,8 @@ from app.api.routes import (
     admin_integrations,
     admin_merchants,
     admin_roles,
+    admin_platform,
+    admin_superadmin,
     admin_settings,
     admin_support,
     admin_transactions,
@@ -26,6 +28,7 @@ from app.api.routes import (
     assistant_voice,
     audit,
     auth,
+    business_team,
     categories,
     conversations,
     customers,
@@ -680,6 +683,7 @@ app.add_middleware(
 app.include_router(health.router)
 app.include_router(privacy.router)
 app.include_router(auth.router)
+app.include_router(business_team.router)
 app.include_router(verification.router, prefix="/api/auth/verification")
 app.include_router(verification.router, prefix="/auth/verification")
 app.include_router(onboarding.router)
@@ -696,6 +700,8 @@ app.include_router(admin_audit_logs.router)
 app.include_router(admin_roles.router)
 app.include_router(admin_settings.router)
 app.include_router(admin_support.router)
+app.include_router(admin_platform.router)
+app.include_router(admin_superadmin.router)
 app.include_router(ai_analyses.router)
 app.include_router(audit.router)
 app.include_router(financial_accounts.router)

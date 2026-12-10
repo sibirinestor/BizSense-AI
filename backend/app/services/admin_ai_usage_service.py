@@ -206,7 +206,7 @@ class _Bucket:
             )
             self.priced_calls += 1
         if actual_cost is not None:
-            bucket_currency = currency or "UNKNOWN"
+            bucket_currency = str(record.get("actual_currency") or "").upper() or currency or "UNKNOWN"
             self.actual_costs[bucket_currency] = (
                 self.actual_costs.get(bucket_currency, Decimal("0"))
                 + _as_decimal(actual_cost)
@@ -292,6 +292,7 @@ def _usage_rows(db: Session, start: date):
                 _column(AIUsageRecord, "token_measurement"),
                 _column(AIUsageRecord, "cost_kind"),
                 _column(AIUsageRecord, "actual_cost"),
+                _column(AIUsageRecord, "actual_currency"),
             )
             .where(func.date(AIUsageRecord.created_at) >= start)
             .order_by(AIUsageRecord.created_at.desc())
@@ -315,6 +316,24 @@ def _quota_alert(quota: AIQuota) -> dict[str, Any] | None:
         "feature": feature,
         "used": int(quota.used),
         "limit": limit,
+        "period_start": period_start,
+        "period_end": period_end,
+        "period_timezone": period_timezone,
+    }
+
+
+def _unlimited_global_alert(quota: AIQuota) -> dict[str, Any] | None:
+    """Alerte quand le plafond application ``__all__`` est illimite."""
+    if str(quota.feature or "") != _global_feature() or quota.limit is not None:
+        return None
+    period_start, period_end, period_timezone = _quota_period(quota)
+    return {
+        "type": "unlimited_global_quota",
+        "scope": "global",
+        "merchant_id": None,
+        "feature": str(quota.feature),
+        "used": int(quota.used),
+        "limit": None,
         "period_start": period_start,
         "period_end": period_end,
         "period_timezone": period_timezone,
@@ -373,6 +392,9 @@ def get_ai_usage_summary(db: Session, days: int = 30) -> dict[str, Any]:
         alert = _quota_alert(quota)
         if alert is not None:
             alerts.append(alert)
+        global_alert = _unlimited_global_alert(quota)
+        if global_alert is not None:
+            alerts.append(global_alert)
 
     return {
         "period_days": max(1, days),

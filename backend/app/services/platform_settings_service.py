@@ -36,6 +36,8 @@ ALLOWED_KEYS: dict[str, type] = {
     "privacy.contact_email": str,
     "terms.version": str,
     "maintenance.enabled": bool,
+    "billing.plans": list,
+    "content.announcements": list,
 }
 
 # ``terms.version`` est une donnée de preuve de consentement : elle ne doit pas
@@ -54,6 +56,8 @@ KEY_SCOPES: dict[str, str] = {
     "privacy.contact_email": "runtime",
     "terms.version": "read_only",
     "maintenance.enabled": "runtime",
+    "billing.plans": "runtime",
+    "content.announcements": "runtime",
 }
 
 _cache_lock = threading.Lock()
@@ -76,6 +80,8 @@ def default_settings() -> dict[str, Any]:
         "privacy.contact_email": settings.privacy_contact_email or "",
         "terms.version": CONSENT_VERSION,
         "maintenance.enabled": False,
+        "billing.plans": [],
+        "content.announcements": [],
     }
 
 

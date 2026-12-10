@@ -141,14 +141,19 @@ _PRICE_SUFFIX_RE = re.compile(
     re.IGNORECASE,
 )
 # Total explicite de la ligne : « pour 8 000 », « 8 000 au total ».
+_PAYMENT_SUFFIX = r"(?:\s+(?:cash|momo|flooz|t-?money|especes?|mobile\s+money))?"
 _TOTAL_SUFFIX_RE = re.compile(
     r"\s+(?:pour|au\s+total|en\s+tout|total)\s+"
-    r"(?P<amount>\d[\d \u00a0.,]*)(?:\s*(?:fcfa|f\s*cfa|cfa|francs?|xof|f))?\s*$",
+    r"(?P<amount>\d[\d \u00a0.,]*)(?:\s*(?:fcfa|f\s*cfa|cfa|francs?|xof|f))?"
+    + _PAYMENT_SUFFIX
+    + r"\s*[.!?]*\s*$",
     re.IGNORECASE,
 )
 _TOTAL_AFTER_RE = re.compile(
     r"\s+(?P<amount>\d[\d \u00a0.,]*)(?:\s*(?:fcfa|f\s*cfa|cfa|francs?|xof|f))?"
-    r"\s+(?:au\s+total|en\s+tout)\s*$",
+    r"\s+(?:au\s+total|en\s+tout)"
+    + _PAYMENT_SUFFIX
+    + r"\s*[.!?]*\s*$",
     re.IGNORECASE,
 )
 # « à 8 000 chacun / le paquet / par sac » lève l'ambiguïté unitaire.
@@ -385,12 +390,15 @@ def parse_product_phrase(raw_clause: str) -> ExtractedSaleLine | None:
     if m_total:
         documented_total = _parse_amount(m_total.group("amount"))
         remainder = remainder[: m_total.start()].strip()
-    if documented_total is None:
-        m_price = _PRICE_SUFFIX_RE.search(remainder)
-        if m_price:
-            documented_price = _parse_amount(m_price.group(1))
-            remainder = remainder[: m_price.start()].strip()
-        elif quantity is not None and (
+    # Le prix par unité peut être explicite à la fois (« 2 sacs à 18 000
+    # pour 36 000 ») : extraire le prix sans perdre le total de ligne. Le
+    # total reste la source retenue par `_resolve_line_total_hint`.
+    m_price = _PRICE_SUFFIX_RE.search(remainder)
+    if m_price:
+        documented_price = _parse_amount(m_price.group(1))
+        remainder = remainder[: m_price.start()].strip()
+    elif documented_total is None:
+        if quantity is not None and (
             m_short := _SHORTHAND_PRICE_SUFFIX_RE.search(remainder)
         ):
             documented_price = _parse_amount(m_short.group("amount"))

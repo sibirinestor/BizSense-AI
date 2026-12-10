@@ -82,11 +82,13 @@ export default function AdminRoles() {
           display_name: form.displayName.trim(),
           password: form.password,
           role: form.role,
+          reason: form.reason?.trim() || null,
         })
       } else if (action.kind === 'update') {
         await api.updateAdminAccount(action.account.id, {
           role: form.role,
           is_active: form.isActive,
+          reason: form.reason?.trim() || null,
         })
       } else if (action.kind === 'revoke') {
         await api.revokeAdminSessions(action.account.id)
@@ -95,6 +97,7 @@ export default function AdminRoles() {
           role: form.overrideRole,
           permission: form.overridePermission,
           enabled: form.overrideEnabled,
+          reason: form.reason?.trim() || null,
         })
       }
       closeAction()
@@ -361,6 +364,11 @@ export default function AdminRoles() {
               <span className="admin-field__label">Mot de passe (12 caractères minimum)</span>
               <input className="admin-input" type="password" value={form.password} onChange={(e) => setField('password', e.target.value)} required />
             </label>
+            <label className="admin-field">
+              <span className="admin-field__label">Motif (optionnel)</span>
+              <textarea className="admin-input admin-textarea" rows={2} maxLength={500} value={form.reason} onChange={(e) => setField('reason', e.target.value)} />
+              <span className="admin-field__hint">Journalisé avec l'action ; vide accepté.</span>
+            </label>
           </>
         ) : null}
 
@@ -420,6 +428,11 @@ export default function AdminRoles() {
             <label className="admin-checkbox">
               <input type="checkbox" checked={form.overrideEnabled} onChange={(e) => setField('overrideEnabled', e.target.checked)} />
               Permission activée
+            </label>
+            <label className="admin-field">
+              <span className="admin-field__label">Motif (optionnel)</span>
+              <textarea className="admin-input admin-textarea" rows={2} maxLength={500} value={form.reason} onChange={(e) => setField('reason', e.target.value)} />
+              <span className="admin-field__hint">Journalisé avec la dérogation ; vide accepté, borné à 500 caractères côté serveur.</span>
             </label>
           </>
         ) : null}

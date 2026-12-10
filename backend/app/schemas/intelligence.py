@@ -18,6 +18,10 @@ class SalesReport(BaseModel):
     mobile_money: int = 0
     credit: int = 0
     collected: int = 0
+    # D1 explicit split. `revenue` remains compatible alias for sales_net.
+    sales_gross: int = 0
+    returns: int = 0
+    sales_net: int = 0
     previous_day_revenue: int | None = None
     same_weekday_revenue: int | None = None
     change_vs_previous_day_pct: float | None = None

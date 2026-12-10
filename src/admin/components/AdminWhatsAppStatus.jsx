@@ -40,8 +40,12 @@ export function AdminWhatsAppStatus({ data, refreshAction }) {
           <dd>{counts.processed_messages ?? 0}</dd>
         </div>
         <div>
-          <dt>Échecs récents</dt>
+          <dt>Échecs (total)</dt>
           <dd>{counts.failed_messages ?? 0}</dd>
+        </div>
+        <div>
+          <dt>Erreurs webhook (24 h)</dt>
+          <dd>{data.webhook?.recent_errors ?? 0}</dd>
         </div>
         <div>
           <dt>Dernier webhook reçu</dt>

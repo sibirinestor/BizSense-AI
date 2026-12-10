@@ -5,6 +5,7 @@ import type { WASocket } from '@whiskeysockets/baileys';
 import { loadConfig } from './config.js';
 import { startBaileys, type GatewayState } from './baileys-client.js';
 import { sendBaileysReply } from './interactive.js';
+import { safeErrorName } from './render-diagnostic.js';
 
 const config = loadConfig();
 let stop: (() => Promise<void>) | undefined;
@@ -73,7 +74,7 @@ async function handleSend(req: http.IncomingMessage, res: http.ServerResponse): 
       body: text,
     });
   } catch (error) {
-    console.error('WhatsApp proactive send failed.', error instanceof Error ? error.name : 'unknown');
+    console.error('WhatsApp proactive send failed.', safeErrorName(error));
     respond(502, { error: 'send failed' });
     return;
   }
@@ -177,7 +178,7 @@ try {
   console.info('WhatsApp gateway started.');
 } catch (error) {
   state = 'error';
-  console.error(error instanceof Error ? error.message : 'WhatsApp gateway failed to start.');
+  console.error('WhatsApp gateway failed to start.', safeErrorName(error));
   process.exitCode = 1;
 }
 

@@ -18,6 +18,7 @@ from app.models.merchant import User
 from app.services.admin_permission_service import (
     count_active_super_admins,
     effective_permissions,
+    lock_super_admin_guard,
     normalize_role,
     revoke_admin_sessions,
     set_role_permission,
@@ -25,6 +26,19 @@ from app.services.admin_permission_service import (
 from app.services.audit_service import record_audit
 
 router = APIRouter(prefix="/api/admin/roles", tags=["admin-roles"])
+
+
+def _clean_reason(reason: str | None) -> str | None:
+    """Justification optionnelle transmise par l'UI (Lot G) : nettoyée et bornée.
+
+    Le backend reste l'autorité : le frontend ne peut pas forcer une valeur
+    arbitrairement longue, et un motif vide est normalisé en `None`. L'audit
+    perdure même sans motif (l'acte sensible reste journalisé).
+    """
+    if not reason:
+        return None
+    cleaned = reason.strip()[:500]
+    return cleaned or None
 
 
 def _deny(
@@ -60,6 +74,7 @@ class CreateAdminRequest(BaseModel):
     display_name: str = Field(..., min_length=1, max_length=120)
     password: str = Field(..., min_length=12, max_length=255)
     role: str = Field(..., pattern="^(admin|support|super_admin)$")
+    reason: str | None = Field(default=None, max_length=500)
 
 
 class UpdateAdminRequest(BaseModel):
@@ -67,6 +82,7 @@ class UpdateAdminRequest(BaseModel):
 
     role: str | None = Field(default=None, pattern="^(admin|support|super_admin)$")
     is_active: bool | None = None
+    reason: str | None = Field(default=None, max_length=500)
 
 
 class PermissionOverrideRequest(BaseModel):
@@ -75,6 +91,7 @@ class PermissionOverrideRequest(BaseModel):
     role: str = Field(..., pattern="^(admin|support|super_admin)$")
     permission: str = Field(..., min_length=3, max_length=64)
     enabled: bool
+    reason: str | None = Field(default=None, max_length=500)
 
 
 @router.get("")
@@ -164,7 +181,7 @@ def create_admin(
         resource_id=user.id,
         actor=admin,
         request=request,
-        metadata={"role": role.value, "email": email},
+        metadata={"role": role.value, "reason": _clean_reason(payload.reason)},
     )
     db.commit()
     return {
@@ -220,6 +237,8 @@ def update_admin(
     if payload.role is not None:
         new_role = UserRole(payload.role)
         leaving_super = user.role == UserRole.SUPER_ADMIN and new_role != UserRole.SUPER_ADMIN
+        if leaving_super:
+            lock_super_admin_guard(db)
         if leaving_super and count_active_super_admins(db, excluding_user_id=user.id) == 0:
             raise HTTPException(
                 status_code=status.HTTP_409_CONFLICT,
@@ -228,6 +247,8 @@ def update_admin(
         changes["role"] = new_role.value
         user.role = new_role
     if payload.is_active is not None:
+        if user.role == UserRole.SUPER_ADMIN and not payload.is_active:
+            lock_super_admin_guard(db)
         if (
             user.role == UserRole.SUPER_ADMIN
             and not payload.is_active
@@ -250,7 +271,7 @@ def update_admin(
         resource_id=user.id,
         actor=admin,
         request=request,
-        metadata={"changes": changes},
+        metadata={"changes": changes, "reason": _clean_reason(payload.reason)},
     )
     db.commit()
     return {
@@ -304,6 +325,7 @@ def set_permission_override(
             reason="non_delegable_permission",
             detail="This permission cannot be delegated",
         )
+    cleaned_reason = _clean_reason(payload.reason)  # validation du champ (borne) avant écriture
     try:
         row = set_role_permission(
             db,
@@ -311,6 +333,7 @@ def set_permission_override(
             permission=permission,
             enabled=payload.enabled,
             actor=admin,
+            reason=cleaned_reason,
         )
     except ValueError as exc:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc))

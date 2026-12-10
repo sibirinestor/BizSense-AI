@@ -65,6 +65,7 @@ from app.services.confirmation_service import (
     get_active_pending_confirmation,
     load_payload,
 )
+from app.services.db_locking import lock_instance
 from app.services.conversation_service import (
     get_message_by_external_id,
     get_or_create_conversation,
@@ -1453,13 +1454,33 @@ def _is_correction(text: str) -> bool:
 
 
 def _is_cancellation(text: str) -> bool:
-    return _short_answer_token(text) in {"3", "annuler", "cancel", "non", "no"}
+    return (
+        _is_pending_cancellation_rejection(text)
+        or _is_cancel_last_request(text)
+    )
+
+
+def _is_pending_cancellation_rejection(text: str) -> bool:
+    return _short_answer_token(text) in {
+        "3",
+        "annuler",
+        "annule",
+        "cancel",
+        "non",
+        "no",
+    }
 
 
 CANCELLATION_PENDING_KIND = "transaction_cancellation"
 _CANCEL_LAST_RE = re.compile(
-    r"\b(?:annuler|annule|cancel)\s+(?:la\s+)?(?:derni[eè]re|derniere)\s+"
-    r"(?:op[eé]ration|operation|transaction|d[eé]pense|vente|retrait)\b",
+    r"\b(?:annuler|annule|cancel)\s+(?:"
+    r"(?:la\s+)?(?:derni[eè]re|derniere)\s+"
+    r"(?:op[eé]ration|operation|transaction|d[eé]pense|vente|retrait)"
+    r"|ce\s+que\s+je\s+viens\s+de\s+dire"
+    r"|ce\s+que\s+j'?ai\s+dit"
+    r"|mon\s+dernier\s+message"
+    r"|ma\s+derni[eè]re\s+phrase"
+    r")\b",
     re.IGNORECASE,
 )
 _CONFIRMED_CANCELLABLE_TYPES = {
@@ -1555,11 +1576,13 @@ async def _start_cancellation_confirmation(
 async def _handle_cancellation_confirmation(
     db: Session, provider: MessagingProvider, conversation: Conversation, wa_id: str, text: str, pending
 ) -> tuple[list[Message], ConversationState]:
-    if _is_cancellation(text):
+    wants_confirm_cancellation = _is_confirmation(text) or _is_cancel_last_request(text)
+    wants_reject_cancellation = _is_pending_cancellation_rejection(text)
+    if wants_reject_cancellation and not wants_confirm_cancellation:
         result = cancel_pending(db, pending=pending)
         msg = await _reply(db, provider, conversation, wa_id, result.message)
         return [msg], result.new_state
-    if not _is_confirmation(text):
+    if not wants_confirm_cancellation:
         msg = await _reply(
             db,
             provider,
@@ -1570,6 +1593,10 @@ async def _handle_cancellation_confirmation(
         return [msg], ConversationState.AWAITING_TRANSACTION_CONFIRMATION
 
     try:
+    # Verrou du pending d'annulation avant lecture du payload et écriture du
+    # reversal : une confirmation répétée/concurrente est sérialisée dessus
+    # (le reversal lui-même reste idempotent côté transaction_service).
+    pending = lock_instance(db, pending)
         payload = json.loads(pending.payload or "{}")
         transaction_id = payload.get("transaction_id")
     except (TypeError, ValueError):

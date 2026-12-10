@@ -22,6 +22,10 @@ class Permission(str, enum.Enum):
     AI_ANALYSIS_WRITE = "ai_analysis:write"
     SUPPORT_CONTEXT_READ = "support:context:read"
     SUPPORT_FINANCE_ACCESS = "support:finance:access"
+    # Commerce team administration (Lot B). Roles internes au commerce, jamais
+    # accordés aux rôles plateforme admin:* et réciproquement.
+    BUSINESS_MEMBER_READ = "business:member:read"
+    BUSINESS_MEMBER_WRITE = "business:member:write"
 
     # Platform administration. Never grant these to MERCHANT_OWNER.
     ADMIN_DASHBOARD_READ = "admin:dashboard:read"
@@ -37,6 +41,12 @@ class Permission(str, enum.Enum):
     ADMIN_SETTINGS_READ = "admin:settings:read"
     ADMIN_SETTINGS_WRITE = "admin:settings:write"
     ADMIN_PII_PHONE_READ = "admin:pii:phone:read"
+    ADMIN_SUBSCRIPTION_READ = "admin:subscription:read"
+    ADMIN_SUBSCRIPTION_WRITE = "admin:subscription:write"
+    ADMIN_BILLING_READ = "admin:billing:read"
+    ADMIN_CONTENT_WRITE = "admin:content:write"
+    ADMIN_REPORT_READ = "admin:report:read"
+    ADMIN_SUPPORT_MANAGE = "admin:support:manage"
 
 
 ROLE_PERMISSIONS: dict[UserRole, frozenset[Permission]] = {
@@ -63,6 +73,9 @@ ROLE_PERMISSIONS: dict[UserRole, frozenset[Permission]] = {
             Permission.ADMIN_WHATSAPP_READ,
             Permission.ADMIN_INTEGRATION_READ,
             Permission.ADMIN_AUDIT_READ,
+            Permission.ADMIN_SUBSCRIPTION_READ,
+            Permission.ADMIN_BILLING_READ,
+            Permission.ADMIN_REPORT_READ,
         }
     ),
     UserRole.SUPPORT: frozenset(
@@ -73,6 +86,7 @@ ROLE_PERMISSIONS: dict[UserRole, frozenset[Permission]] = {
             Permission.ADMIN_BUSINESS_READ,
             Permission.ADMIN_WHATSAPP_READ,
             Permission.ADMIN_INTEGRATION_READ,
+            Permission.ADMIN_SUPPORT_MANAGE,
         }
     ),
     UserRole.SUPER_ADMIN: frozenset(),  # populated from ADMIN_PERMISSIONS below
@@ -94,6 +108,12 @@ ADMIN_PERMISSIONS: frozenset[Permission] = frozenset(
         Permission.ADMIN_SETTINGS_READ,
         Permission.ADMIN_SETTINGS_WRITE,
         Permission.ADMIN_PII_PHONE_READ,
+        Permission.ADMIN_SUBSCRIPTION_READ,
+        Permission.ADMIN_SUBSCRIPTION_WRITE,
+        Permission.ADMIN_BILLING_READ,
+        Permission.ADMIN_CONTENT_WRITE,
+        Permission.ADMIN_REPORT_READ,
+        Permission.ADMIN_SUPPORT_MANAGE,
     }
 )
 
@@ -107,6 +127,8 @@ NON_DELEGABLE_PERMISSIONS: frozenset[Permission] = frozenset(
         Permission.ADMIN_SETTINGS_WRITE,
         Permission.ADMIN_PII_PHONE_READ,
         Permission.ADMIN_CONVERSATION_READ,
+        Permission.ADMIN_SUBSCRIPTION_WRITE,
+        Permission.ADMIN_CONTENT_WRITE,
     }
 )
 

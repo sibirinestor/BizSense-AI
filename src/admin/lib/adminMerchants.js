@@ -1,6 +1,11 @@
 import { ApiError } from '../../lib/apiClient.js'
 import { formatDateShort } from '../../lib/format.js'
-import { ADMIN_MERCHANT_DETAIL_PREFIX, ADMIN_MERCHANTS_PATH } from '../router/adminRoutes.js'
+import {
+  ADMIN_BUSINESSES_PATH,
+  ADMIN_BUSINESS_DETAIL_PREFIX,
+  ADMIN_MERCHANT_DETAIL_PREFIX,
+  ADMIN_MERCHANTS_PATH,
+} from '../router/adminRoutes.js'
 
 export const MERCHANT_STATUS_LABELS = Object.freeze({
   active: 'Actif',
@@ -260,6 +265,12 @@ export function merchantHref(params = {}) {
 export function merchantDetailHref(userId) {
   if (!isValidMerchantId(userId)) return ADMIN_MERCHANTS_PATH
   return `${ADMIN_MERCHANT_DETAIL_PREFIX}${encodeURIComponent(userId)}`
+}
+
+/** Lot C : fiche commerce Super Admin, meme validation d'identifiant. */
+export function businessDetailHref(businessId) {
+  if (!isValidMerchantId(businessId)) return ADMIN_BUSINESSES_PATH
+  return `${ADMIN_BUSINESS_DETAIL_PREFIX}${encodeURIComponent(businessId)}`
 }
 
 export function statusActionErrorMessage(error) {

@@ -11,7 +11,7 @@ from typing import Any
 
 from app.services.admin_pii import mask_phone_value, redact_sensitive_text
 
-_SENSITIVE_KEY = re.compile(r"token|secret|password|hash|payload|authorization", re.I)
+_SENSITIVE_KEY = re.compile(r"token|secret|password|hash|payload|authorization|email", re.I)
 
 # Noms normalisés (casse, tirets, underscores et espaces ignorés).
 _SENSITIVE_NAMES = frozenset(
@@ -69,6 +69,14 @@ def _sanitize(value: Any) -> Any:
             else _sanitize(item)
             for key, item in value.items()
         }
+    # Défense en profondeur (Lot A2) : toute adresse e-mail en clair dans une
+    # valeur libre (p. ex. `"email": "x@y.z"` imbriquée) est masquée, sans jamais
+    # réécrire le journal historique en base (rédaction à la lecture seulement).
+    if isinstance(value, str) and "@" in value and " " not in value.strip():
+        text = value.strip()
+        local, _, domain = text.partition("@")
+        if local and "." in domain:
+            return f"{local[:1]}***@{domain}"
     if isinstance(value, list):
         return [_sanitize(item) for item in value]
     if isinstance(value, tuple):

@@ -79,6 +79,32 @@ test('accepts interactive button and list replies as text', () => {
   });
 });
 
+test('accepts rendered template + native-flow replies with stable action ids', () => {
+  const sender = { remoteJid: '22890000001@s.whatsapp.net', fromMe: false };
+  assert.equal(allowedPrivateTextMessage({
+    key: { ...sender, id: 'BAE5-template-0001' },
+    message: { templateButtonReplyMessage: { selectedId: 'menu:1', selectedDisplayText: 'Enregistrer une vente' } },
+  }, allowlist)?.text, 'menu:1');
+
+  assert.equal(allowedPrivateTextMessage({
+    key: { ...sender, id: 'BAE5-native-0001' },
+    message: {
+      interactiveResponseMessage: {
+        nativeFlowResponseMessage: { name: 'quick_reply', paramsJson: JSON.stringify({ id: 'menu:1' }) },
+      },
+    },
+  }, allowlist)?.text, 'menu:1');
+
+  assert.equal(allowedPrivateTextMessage({
+    key: { ...sender, id: 'BAE5-native-0002' },
+    message: {
+      interactiveResponseMessage: {
+        nativeFlowResponseMessage: { name: 'list_message', paramsJson: JSON.stringify({ id: 'menu:1' }) },
+      },
+    },
+  }, allowlist)?.text, 'menu:1');
+});
+
 test('accepts allowlisted private voice notes with descriptor only', () => {
   const voice = (remoteJid: string, fromMe = false) => ({
     key: { remoteJid, fromMe, id: 'BAE5-voice-0001' },
