@@ -278,11 +278,14 @@ export async function sendBaileysReply(socket: WASocket, jid: string, reply: Gat
     .map((section) => ({
       title: safeString(section.title, 24),
       rows: (section.rows ?? [])
-        .map((row) => ({
-          id: safeString(row.id, 200),
-          title: safeString(row.title, 24),
-          description: safeString(row.description ?? '', 72),
-        }))
+        .map((row) => {
+          const description = safeString(row.description ?? '', 72);
+          return {
+            id: safeString(row.id, 200),
+            title: safeString(row.title, 24),
+            ...(description ? { description } : {}),
+          };
+        })
         .filter((row) => row.id && row.title)
         .slice(0, 10),
     }))
@@ -301,55 +304,33 @@ export async function sendBaileysReply(socket: WASocket, jid: string, reply: Gat
   // par le handler (poll-votes/event-choices), sans nouvel envoi.
   const footer = safeString(interactive.footer ?? '', 60);
   try {
-    const nativeFlow = (specs: Array<{ name: string; params: Record<string, unknown> }>) =>
-      proto.Message.InteractiveMessage.NativeFlowMessage.create({
-        buttons: specs.map(({ name, params }) =>
-          proto.Message.InteractiveMessage.NativeFlowMessage.NativeFlowButton.create({
-            name,
-            buttonParamsJson: JSON.stringify(params),
-          }),
-        ),
-      });
-    const withNativeFlow = (nfm: proto.Message.InteractiveMessage.INativeFlowMessage) =>
-      proto.Message.InteractiveMessage.create({
-        body: proto.Message.InteractiveMessage.Body.create({ text: body }),
-        ...(footer
-          ? { footer: proto.Message.InteractiveMessage.Footer.create({ text: footer }) }
-          : {}),
-        header: proto.Message.InteractiveMessage.Header.create({
-          title: header || 'BizSense AI',
-          hasMediaAttachment: false,
-        }),
-        nativeFlowMessage: nfm,
-      });
-
     if (buttons.length > 0) {
-      await relayRaw(socket, jid, {
-        interactiveMessage: withNativeFlow(
-          nativeFlow(
-            buttons.map((b) => ({
-              name: 'quick_reply',
-              params: { display_text: b.title, id: b.id },
+      await socket.sendMessage(jid, {
+        interactive: {
+          body,
+          header: { title: header || 'BizSense AI' },
+          ...(footer ? { footer } : {}),
+          nativeFlow: {
+            buttons: buttons.map((button) => ({
+              type: 'quick_reply',
+              id: button.id,
+              text: button.title,
             })),
-          ),
-        ),
+          },
+        },
       });
       return;
     }
 
     if (sections.length > 0) {
-      await relayRaw(socket, jid, {
-        interactiveMessage: withNativeFlow(
-          nativeFlow([
-            {
-              name: 'list_message',
-              params: {
-                title: safeString(interactive.list_button || 'Voir les options', 20),
-                sections,
-              },
-            },
-          ]),
-        ),
+      await socket.sendMessage(jid, {
+        list: {
+          body,
+          buttonText: safeString(interactive.list_button || 'Voir les options', 20),
+          ...(header ? { title: header } : {}),
+          ...(footer ? { footer } : {}),
+          sections,
+        },
       });
     }
     // Sans boutons ni sections : le texte complet ci-dessus suffit.

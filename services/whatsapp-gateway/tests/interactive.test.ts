@@ -8,10 +8,14 @@ type RelayCall = [string, Record<string, unknown>, unknown];
 
 function makeSocket({ failRelay = false } = {}) {
   const calls: SendCall[] = [];
+  const attemptedInteractive: SendCall[] = [];
   const relayed: RelayCall[] = [];
   const socket = {
     user: { id: '22873394050:6@s.whatsapp.net', lid: '111222333@lid' },
     sendMessage: async (...args: unknown[]) => {
+      const content = args[1] as Record<string, unknown>;
+      if (!('text' in content)) attemptedInteractive.push(args as SendCall);
+      if (failRelay && !('text' in content)) throw new Error('no');
       calls.push(args as SendCall);
       return { key: { id: 'TXT-1', remoteJid: (args as SendCall)[0], fromMe: true } };
     },
@@ -20,7 +24,7 @@ function makeSocket({ failRelay = false } = {}) {
       if (failRelay) throw new Error('no');
     },
   } as unknown as WASocket;
-  return { socket, calls, relayed };
+  return { socket, calls, attemptedInteractive, relayed };
 }
 
 function nativeFlowButtons(relayed: RelayCall[], index: number) {
@@ -33,7 +37,7 @@ function nativeFlowButtons(relayed: RelayCall[], index: number) {
 }
 
 test('sends complete text first, then native buttons for choices or a native list', async () => {
-  const { socket, calls, relayed } = makeSocket();
+  const { socket, calls } = makeSocket();
 
   await sendBaileysReply(socket, '22890000001@s.whatsapp.net', {
     kind: 'interactive',
@@ -46,19 +50,15 @@ test('sends complete text first, then native buttons for choices or a native lis
       ],
     },
   });
-  assert.equal(calls.length, 1);
+  assert.equal(calls.length, 2);
   assert.deepEqual(calls[0][1], { text: 'Aperçu complet 1. Confirmer 2. Modifier 3. Annuler' });
-  assert.equal(relayed.length, 1);
-  const quickReply = nativeFlowButtons(relayed, 0);
-  assert.equal(quickReply[0]?.name, 'quick_reply');
-  assert.deepEqual(JSON.parse(quickReply[0]?.buttonParamsJson ?? '{}'), {
-    display_text: 'Confirmer',
-    id: 'confirm:abc12345:confirm',
-  });
-  assert.deepEqual(JSON.parse(quickReply[1]?.buttonParamsJson ?? '{}'), {
-    display_text: 'Annuler',
-    id: 'confirm:abc12345:cancel',
-  });
+  const rendered = calls[1][1].interactive as {
+    nativeFlow?: { buttons?: Array<{ type?: string; id?: string; text?: string }> };
+  };
+  const quickReply = rendered.nativeFlow?.buttons ?? [];
+  assert.equal(quickReply[0]?.type, 'quick_reply');
+  assert.deepEqual(quickReply[0], { type: 'quick_reply', id: 'confirm:abc12345:confirm', text: 'Confirmer' });
+  assert.deepEqual(quickReply[1], { type: 'quick_reply', id: 'confirm:abc12345:cancel', text: 'Annuler' });
 
   await sendBaileysReply(socket, '22890000001@s.whatsapp.net', {
     kind: 'interactive',
@@ -75,21 +75,17 @@ test('sends complete text first, then native buttons for choices or a native lis
       list_button: 'Voir',
     },
   });
-  assert.equal(calls.length, 2);
-  assert.equal(relayed.length, 2);
-  const listButtons = nativeFlowButtons(relayed, 1);
-  assert.equal(listButtons[0]?.name, 'list_message');
-  const listParams = JSON.parse(listButtons[0]?.buttonParamsJson ?? '{}') as {
-    title?: string;
+  assert.equal(calls.length, 4);
+  const listParams = calls[3][1].list as {
+    buttonText?: string;
     sections?: Array<{ title?: string; rows?: Array<{ id?: string }> }>;
   };
-  assert.equal(listParams.title, 'Voir');
+  assert.equal(listParams.buttonText, 'Voir');
   assert.equal(listParams.sections?.[0]?.rows?.[0]?.id, 'menu:1');
 
   await sendBaileysReply(socket, '22890000001@s.whatsapp.net', { kind: 'text', body: 'Simple' });
-  assert.equal(calls.length, 3);
-  assert.deepEqual(calls[2][1], { text: 'Simple' });
-  assert.equal(relayed.length, 2);
+  assert.equal(calls.length, 5);
+  assert.deepEqual(calls[4][1], { text: 'Simple' });
 });
 
 test('button test variants send the four labelled shapes in order', async () => {
@@ -119,20 +115,94 @@ test('button test variants send the four labelled shapes in order', async () => 
   assert.ok(sent[2][1].forward, 'I: boutons classiques via envoi normal (forward)');
 });
 
-test('when the interactive relay fails, the complete text was already sent exactly once', async () => {
-  const { socket, calls, relayed } = makeSocket({ failRelay: true });
+test('native quick replies use Baileys interactive rendering without losing action ids', async () => {
+  const { socket, calls, relayed } = makeSocket();
+  const buttons = [
+    { id: 'confirm:abc12345:confirm', title: 'Confirmer' },
+    { id: 'confirm:abc12345:modify', title: 'Modifier' },
+    { id: 'confirm:abc12345:cancel', title: 'Annuler' },
+  ];
+
   await sendBaileysReply(socket, '22890000001@s.whatsapp.net', {
     kind: 'interactive',
-    body: 'Aperçu',
-    fallback_text: 'Aperçu complet 1/2/3',
-    interactive: {
-      buttons: [
-        { id: 'confirm:abc12345:confirm', title: 'Confirmer' },
-        { id: 'confirm:abc12345:cancel', title: 'Annuler' },
-      ],
-    },
+    body: '🧾 Nouvelle vente\n\nMontant : 25 000 FCFA',
+    fallback_text: 'Confirmer / Modifier / Annuler',
+    interactive: { header: 'Nouvelle vente', footer: 'BizSense AI', buttons },
   });
+
+  const interactiveCall = calls.find((call) => 'interactive' in call[1]);
+  assert.ok(interactiveCall, 'Baileys sendMessage must receive interactive content');
+  const interactive = interactiveCall[1].interactive as {
+    body?: string;
+    header?: { title?: string };
+    footer?: string;
+    nativeFlow?: { buttons?: Array<{ type?: string; id?: string; text?: string }> };
+  };
+  assert.equal(interactive.body, '🧾 Nouvelle vente\n\nMontant : 25 000 FCFA');
+  assert.deepEqual(interactive.header, { title: 'Nouvelle vente' });
+  assert.equal(interactive.footer, 'BizSense AI');
+  assert.deepEqual(
+    interactive.nativeFlow?.buttons,
+    buttons.map((button) => ({ type: 'quick_reply', id: button.id, text: button.title })),
+  );
+  assert.equal(relayed.some((call) => call[1].interactiveMessage), false);
+});
+
+test('native lists use Baileys list rendering with stable row ids', async () => {
+  const { socket, calls, relayed } = makeSocket();
+  const sections = [{
+    title: 'Actions',
+    rows: [
+      { id: 'menu:1', title: 'Enregistrer une vente', description: 'Exemple' },
+      { id: 'menu:2', title: 'Enregistrer une dépense' },
+    ],
+  }];
+
+  await sendBaileysReply(socket, '22890000001@s.whatsapp.net', {
+    kind: 'interactive',
+    body: 'Que veux-tu faire ?',
+    fallback_text: 'Menu texte',
+    interactive: { list_button: 'Voir les options', header: 'Menu', footer: 'BizSense AI', sections },
+  });
+
+  const listCall = calls.find((call) => 'list' in call[1]);
+  assert.ok(listCall, 'Baileys sendMessage must receive list content');
+  const list = listCall[1].list as {
+    body?: string;
+    buttonText?: string;
+    title?: string;
+    footer?: string;
+    sections?: Array<{ title?: string; rows?: Array<{ id?: string; title?: string; description?: string }> }>;
+  };
+  assert.equal(list.body, 'Que veux-tu faire ?');
+  assert.equal(list.buttonText, 'Voir les options');
+  assert.equal(list.title, 'Menu');
+  assert.equal(list.footer, 'BizSense AI');
+  assert.deepEqual(list.sections, sections);
+  assert.equal(relayed.some((call) => call[1].listMessage || call[1].interactiveMessage), false);
+});
+
+test('when the interactive relay fails, the complete text was already sent exactly once', async () => {
+  const { socket, calls, attemptedInteractive, relayed } = makeSocket({ failRelay: true });
+  const originalConsoleError = console.error;
+  console.error = () => {};
+  try {
+    await sendBaileysReply(socket, '22890000001@s.whatsapp.net', {
+      kind: 'interactive',
+      body: 'Aperçu',
+      fallback_text: 'Aperçu complet 1/2/3',
+      interactive: {
+        buttons: [
+          { id: 'confirm:abc12345:confirm', title: 'Confirmer' },
+          { id: 'confirm:abc12345:cancel', title: 'Annuler' },
+        ],
+      },
+    });
+  } finally {
+    console.error = originalConsoleError;
+  }
   assert.equal(calls.length, 1);
   assert.deepEqual(calls[0][1], { text: 'Aperçu complet 1/2/3' });
-  assert.equal(relayed.length, 1);
+  assert.equal(attemptedInteractive.length, 1);
+  assert.equal(relayed.length, 0);
 });
