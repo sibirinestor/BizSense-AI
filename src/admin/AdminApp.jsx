@@ -4,6 +4,7 @@ import { AdminProtectedRoute } from './components/AdminProtectedRoute.jsx'
 import { AdminShell } from './components/AdminShell.jsx'
 import AdminAI from './pages/AdminAI.jsx'
 import AdminAuditLogs from './pages/AdminAuditLogs.jsx'
+import AdminBusinessDetail from './pages/AdminBusinessDetail.jsx'
 import AdminBusinesses from './pages/AdminBusinesses.jsx'
 import AdminDashboard from './pages/AdminDashboard.jsx'
 import AdminFinancial from './pages/AdminFinancial.jsx'
@@ -81,6 +82,16 @@ function AdminRoutes() {
       <AdminProtectedRoute permission={route.permission}>
         <AdminShell>
           <AdminMerchantDetail userId={route.param.value} />
+        </AdminShell>
+      </AdminProtectedRoute>
+    )
+  }
+
+  if (route.page === 'business-detail') {
+    return (
+      <AdminProtectedRoute permission={route.permission}>
+        <AdminShell>
+          <AdminBusinessDetail businessId={route.param.value} />
         </AdminShell>
       </AdminProtectedRoute>
     )

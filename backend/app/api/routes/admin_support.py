@@ -6,8 +6,10 @@ from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.api.deps import get_db, require_admin_permission
+from app.api.deps import get_db, require_admin_any_permission, require_admin_permission
 from app.core.rbac import Permission
+from app.models.enums import UserRole
+from app.models.merchant import Business, User
 from app.models.support import SupportTicket, SupportTicketComment
 from app.services.admin_query_service import paginate, pagination_meta
 from app.services.audit_service import record_audit
@@ -46,6 +48,30 @@ def _ticket_dict(db: Session, ticket: SupportTicket) -> dict:
             for comment in comments
         ],
     }
+
+
+def _validate_business(db: Session, business_id: str | None) -> None:
+    """Un ticket ne peut référencer que None ou un commerce existant (Lot F §10)."""
+    if business_id is None:
+        return
+    if db.get(Business, business_id) is None:
+        from fastapi import HTTPException
+        raise HTTPException(status_code=400, detail="Commerce introuvable")
+
+
+def _validate_assignee(db: Session, user_id: str | None) -> None:
+    """L'assigné doit être un compte plateforme actif (pas un marchand, pas un inactif)."""
+    if user_id is None:
+        return
+    target = db.get(User, user_id)
+    if (
+        target is None
+        or not target.is_active
+        or (target.role.value if isinstance(target.role, UserRole) else str(target.role))
+        in {UserRole.MERCHANT_OWNER.value, "merchant_owner"}
+    ):
+        from fastapi import HTTPException
+        raise HTTPException(status_code=400, detail="Assigné invalide")
 
 
 class TicketCreate(BaseModel):
@@ -97,9 +123,10 @@ def list_tickets(
 def create_ticket(
     payload: TicketCreate,
     request: Request,
-    admin=Depends(require_admin_permission(Permission.ADMIN_USER_WRITE)),
+    admin=Depends(require_admin_any_permission((Permission.ADMIN_SUPPORT_MANAGE, Permission.ADMIN_USER_WRITE))),
     db: Session = Depends(get_db),
 ):
+    _validate_business(db, payload.business_id)
     ticket = SupportTicket(
         business_id=payload.business_id,
         created_by_user_id=admin.id,
@@ -130,7 +157,7 @@ def update_ticket(
     ticket_id: str,
     payload: TicketUpdate,
     request: Request,
-    admin=Depends(require_admin_permission(Permission.ADMIN_USER_WRITE)),
+    admin=Depends(require_admin_any_permission((Permission.ADMIN_SUPPORT_MANAGE, Permission.ADMIN_USER_WRITE))),
     db: Session = Depends(get_db),
 ):
     ticket = db.get(SupportTicket, ticket_id)
@@ -138,6 +165,8 @@ def update_ticket(
         from fastapi import HTTPException
         raise HTTPException(status_code=404, detail="Ticket introuvable")
     changes = {}
+    if payload.assigned_admin_id is not None:
+        _validate_assignee(db, payload.assigned_admin_id)
     for field in ("status", "priority", "assigned_admin_id"):
         value = getattr(payload, field)
         if value is not None:
@@ -167,7 +196,8 @@ def update_ticket(
 def add_comment(
     ticket_id: str,
     payload: CommentCreate,
-    admin=Depends(require_admin_permission(Permission.ADMIN_USER_WRITE)),
+    request: Request,
+    admin=Depends(require_admin_any_permission((Permission.ADMIN_SUPPORT_MANAGE, Permission.ADMIN_USER_WRITE))),
     db: Session = Depends(get_db),
 ):
     from fastapi import HTTPException
@@ -181,6 +211,15 @@ def add_comment(
     )
     db.add(comment)
     db.flush()
+    record_audit(
+        db,
+        action="admin.support.comment_added",
+        resource_type="support_ticket",
+        resource_id=ticket.id,
+        actor=admin,
+        request=request,
+        metadata={"ticket_id": ticket.id},
+    )
     db.commit()
     db.refresh(comment)
     return {

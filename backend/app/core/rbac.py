@@ -22,6 +22,10 @@ class Permission(str, enum.Enum):
     AI_ANALYSIS_WRITE = "ai_analysis:write"
     SUPPORT_CONTEXT_READ = "support:context:read"
     SUPPORT_FINANCE_ACCESS = "support:finance:access"
+    # Commerce team administration (Lot B). Roles internes au commerce, jamais
+    # accordés aux rôles plateforme admin:* et réciproquement.
+    BUSINESS_MEMBER_READ = "business:member:read"
+    BUSINESS_MEMBER_WRITE = "business:member:write"
 
     # Platform administration. Never grant these to MERCHANT_OWNER.
     ADMIN_DASHBOARD_READ = "admin:dashboard:read"

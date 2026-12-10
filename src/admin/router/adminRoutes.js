@@ -54,6 +54,8 @@ export const ADMIN_DASHBOARD_PATH = adminPath('dashboard')
 export const ADMIN_FORBIDDEN_PATH = adminPath('forbidden')
 export const ADMIN_MERCHANTS_PATH = adminPath('merchants')
 export const ADMIN_MERCHANT_DETAIL_PREFIX = `${ADMIN_MERCHANTS_PATH}/`
+export const ADMIN_BUSINESSES_PATH = adminPath('businesses')
+export const ADMIN_BUSINESS_DETAIL_PREFIX = `${ADMIN_BUSINESSES_PATH}/`
 export const ADMIN_TRANSACTIONS_PATH = adminPath('transactions')
 export const ADMIN_TRANSACTION_DETAIL_PREFIX = `${ADMIN_TRANSACTIONS_PATH}/`
 
@@ -176,6 +178,7 @@ const ROUTE_TITLES = Object.freeze({
   [ADMIN_FORBIDDEN_PATH]: 'Accès refusé',
   [ADMIN_MERCHANTS_PATH]: 'Commerçants',
   [adminPath('merchants/:user_id')]: 'Fiche commerçant',
+  [adminPath('businesses/:business_id')]: 'Fiche commerce',
   [adminPath('transactions')]: 'Transactions',
   [adminPath('whatsapp')]: 'WhatsApp',
   [adminPath('integrations')]: 'Intégrations',
@@ -291,6 +294,24 @@ export function matchAdminRoute(pathname) {
           permission: 'admin:user:read',
           placeholder: false,
           param: { name: 'user_id', value: userId },
+        }
+      }
+    }
+  }
+
+  if (path.startsWith(ADMIN_BUSINESS_DETAIL_PREFIX)) {
+    const rawId = path.slice(ADMIN_BUSINESS_DETAIL_PREFIX.length)
+    if (rawId && !rawId.includes('/')) {
+      const businessId = decodeURIComponentSafe(rawId)
+      if (businessId && /^[A-Za-z0-9_-]+$/.test(businessId)) {
+        return {
+          kind: 'page',
+          page: 'business-detail',
+          path,
+          title: 'Fiche commerce',
+          permission: 'admin:business:read',
+          placeholder: false,
+          param: { name: 'business_id', value: businessId },
         }
       }
     }

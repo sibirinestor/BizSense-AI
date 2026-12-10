@@ -9,6 +9,30 @@ from sqlalchemy.orm import Session
 from app.models.merchant import Business, User
 
 
+def _accessible_business_ids(db: Session, user: User) -> list[str]:
+    """Commerces accessibles : fondateur (owner_user_id) + adhésions actives.
+
+    Lot B : un membre invité devient membre du commerce sans changer
+    `User.role` global. Les requêtes existantes du fondateur sont inchangées.
+    """
+    from app.models.membership import BusinessMembership, MembershipStatus
+
+    owned = get_user_business_ids(db, user)
+    member_ids = db.execute(
+        select(BusinessMembership.business_id)
+        .where(
+            BusinessMembership.user_id == user.id,
+            BusinessMembership.status == MembershipStatus.ACTIVE.value,
+        )
+        .order_by(BusinessMembership.created_at.asc())
+    ).scalars().all()
+    merged: list[str] = list(owned)
+    for bid in member_ids:
+        if bid and bid not in merged:
+            merged.append(bid)
+    return merged
+
+
 def get_user_business_ids(db: Session, user: User) -> list[str]:
     """Commerces possédés, du plus ancien au plus récent.
 
@@ -27,12 +51,16 @@ def user_can_access_business(db: Session, user: User, business_id: str) -> bool:
     if not business_id:
         return False
     business = db.get(Business, business_id)
-    return business is not None and business.owner_user_id == user.id
+    if business is None:
+        return False
+    if business.owner_user_id == user.id:
+        return True
+    return business_id in _accessible_business_ids(db, user)
 
 
 def require_business_access(db: Session, user: User, business_id: str) -> Business:
     business = db.get(Business, business_id)
-    if business is None or business.owner_user_id != user.id:
+    if business is None or not user_can_access_business(db, user, business_id):
         # Do not leak whether the business exists.
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Business not found")
     return business
@@ -62,7 +90,7 @@ def scope_to_authorized_businesses(
     if business_id:
         require_business_access(db, user, business_id)
         return stmt.where(model.business_id == business_id)
-    business_ids = get_user_business_ids(db, user)
+    business_ids = _accessible_business_ids(db, user)
     if not business_ids:
         return None
     return stmt.where(model.business_id.in_(business_ids))
@@ -78,7 +106,7 @@ def resolve_business_id(db: Session, user: User, business_id: str | None) -> str
     if business_id:
         require_business_access(db, user, business_id)
         return business_id
-    business_ids = get_user_business_ids(db, user)
+    business_ids = _accessible_business_ids(db, user)
     if not business_ids:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Business not found")
     return business_ids[0]

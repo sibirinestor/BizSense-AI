@@ -26,6 +26,7 @@ export default function AdminBilling() {
             <div><dt>Abonnements actifs</dt><dd>{data.counts?.active ?? 0}</dd></div>
             <div><dt>Essais</dt><dd>{data.counts?.trial ?? 0}</dd></div>
             <div><dt>Expirés</dt><dd>{data.counts?.expired ?? 0}</dd></div>
+            <div><dt>Périodes terminées à clôturer</dt><dd>{data.counts?.expired_pending ?? 0}</dd></div>
             <div><dt>Montant assigné des actifs (XOF)</dt><dd>{data.assigned_amount_xof_active ?? 0}</dd></div>
           </dl>
           <p className="admin-hint">{data.message}</p>

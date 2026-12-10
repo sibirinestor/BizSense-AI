@@ -17,6 +17,11 @@ export default function AdminContent() {
     try { await api.createSuperadminAnnouncement(form); setForm({ title: '', body: '', kind: 'info', target: 'all', status: 'draft' }); resource.reload() } catch (err) { setError(err?.message || 'Impossible de créer l’annonce.') } finally { setBusy(false) }
   }
 
+  async function setAnnouncementStatus(announcement, status) {
+    setBusy(true); setError(null)
+    try { await api.updateSuperadminAnnouncement(announcement.id, { status }); resource.reload() } catch (err) { setError(err?.message || 'Impossible de mettre à jour l’annonce.') } finally { setBusy(false) }
+  }
+
   return (
     <div className="admin-page">
       <header className="admin-page__head">
@@ -35,7 +40,7 @@ export default function AdminContent() {
         {resource.status === 'loading' ? <div className="admin-skeleton admin-skeleton--panel" aria-busy="true" /> : resource.status === 'error' ? <AdminPanelState title="Annonces" message={resource.error?.message || 'Chargement impossible.'} tone="danger" actionLabel="Réessayer" onAction={resource.reload} /> : !(resource.data?.items || []).length ? <AdminPanelState title="Annonces" message="Aucune annonce pour le moment." /> : (
           <ul className="admin-permission-list">
             {(resource.data?.items || []).map((a) => (
-              <li key={a.id}><span><strong>{a.title}</strong> · {a.kind} · {a.status}</span><span className="admin-meta">{a.published_at ? String(a.published_at).slice(0, 10) : '—'}</span></li>
+              <li key={a.id}><span><strong>{a.title}</strong> · {a.kind} · {a.status}</span><span><span className="admin-meta">{a.published_at ? String(a.published_at).slice(0, 10) : '—'}</span>{canWrite ? <span className="admin-row-actions"> {a.status !== 'published' ? <button type="button" className="admin-btn admin-btn--ghost admin-btn--sm" disabled={busy} onClick={() => setAnnouncementStatus(a, 'published')}>Publier (stockage)</button> : null} {a.status !== 'archived' ? <button type="button" className="admin-btn admin-btn--ghost admin-btn--sm" disabled={busy} onClick={() => setAnnouncementStatus(a, 'archived')}>Archiver</button> : null}</span> : null}</span></li>
             ))}
           </ul>
         )}

@@ -22,6 +22,7 @@ from app.models.finance import (
     Transaction,
     TransactionCorrection,
 )
+from app.models.membership import BusinessInvitation, BusinessMembership
 from app.models.merchant import (
     Business,
     FinancialAccount,
@@ -49,6 +50,8 @@ __all__ = [
     "AccountBalanceDeclaration",
     "AuditLog",
     "Business",
+    "BusinessInvitation",
+    "BusinessMembership",
     "BusinessNotification",
     "BusinessNotificationPreference",
     "BusinessReport",

@@ -217,7 +217,7 @@ def get_announcements(db: Session) -> dict[str, Any]:
             }
         )
     out.sort(key=lambda x: str(x.get("created_at") or ""), reverse=True)
-    return {"items": out, "note": "Les annonces sont stockées localement (PlatformSetting). Aucun envoi WhatsApp/SMS/email externe n'est déclenché par cette API."}
+    return {"items": out, "source": "legacy_json", "note": "Source legacy (PlatformSetting JSON) : dépréciée au profit des annonces SQL /superadmin/announcements ; bascule = décision humaine (Lot G). Aucun envoi WhatsApp/SMS/email externe n'est déclenché par cette API."}
 
 
 def save_announcements(db: Session, *, items: list[dict[str, Any]], actor_id: str | None) -> dict[str, Any]:

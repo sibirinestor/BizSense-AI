@@ -5,7 +5,7 @@ import VerificationPanel from '../components/VerificationPanel.jsx'
 import ShopPhoto from '../components/ShopPhoto.jsx'
 import { useRouter } from '../lib/router.jsx'
 import { useStore } from '../lib/store.jsx'
-import { notificationsApi } from '../lib/api.js'
+import { businessTeamApi, notificationsApi } from '../lib/api.js'
 
 const TABS = [
   { key: 'profil', label: 'Profil du commerce' },
@@ -419,7 +419,11 @@ export default function Settings() {
             </section>
           )}
 
-          {tab === 'equipe' && (
+          {tab === 'equipe' && isLive && (
+            <TeamSettingsPanel businessId={auth.businessIds?.[0]} notify={notify} />
+          )}
+
+          {tab === 'equipe' && !isLive && (
             <section className="card" aria-labelledby="team-title">
               <h2 className="card-title" id="team-title">
                 Qui accède à votre boutique.
@@ -613,5 +617,221 @@ export default function Settings() {
         </div>
       </div>
     </>
+  )
+}
+
+const TEAM_ROLE_LABELS = {
+  owner: 'Propriétaire',
+  admin: 'Administrateur',
+  manager: 'Manager',
+  collaborator: 'Collaborateur',
+  viewer: 'Lecture seule',
+}
+const TEAM_ROLES = ['admin', 'manager', 'collaborator', 'viewer']
+
+function extractInviteToken(input) {
+  const raw = String(input || '').trim()
+  const match = raw.match(/invite=([^&#\s]+)/)
+  return match ? decodeURIComponent(match[1]) : raw
+}
+
+function TeamSettingsPanel({ businessId, notify }) {
+  const [members, setMembers] = useState(null)
+  const [invitations, setInvitations] = useState([])
+  const [yourRole, setYourRole] = useState(null)
+  const [error, setError] = useState('')
+  const [loading, setLoading] = useState(true)
+  const [email, setEmail] = useState('')
+  const [inviteRole, setInviteRole] = useState('collaborator')
+  const [createdLink, setCreatedLink] = useState('')
+  const [acceptToken, setAcceptToken] = useState('')
+  const [busy, setBusy] = useState(false)
+  const canWrite = yourRole === 'owner' || yourRole === 'admin'
+
+  async function reload() {
+    setLoading(true)
+    setError('')
+    try {
+      const [m, inv] = await Promise.all([
+        businessTeamApi.members(businessId),
+        businessTeamApi.invitations(businessId),
+      ])
+      setMembers(m.items || [])
+      setYourRole(m.your_role || null)
+      setInvitations(inv.items || [])
+    } catch (e) {
+      setError(e?.message || 'Impossible de charger l’équipe.')
+    } finally {
+      setLoading(false)
+    }
+  }
+
+  useEffect(() => {
+    reload()
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [businessId])
+
+  async function act(fn, okMessage) {
+    setBusy(true)
+    setError('')
+    try {
+      await fn()
+      notify(okMessage, 'Action enregistrée.')
+      await reload()
+    } catch (e) {
+      setError(e?.message || 'Action impossible.')
+      notify('Erreur', e?.message || 'Action impossible.')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  async function doInvite(ev) {
+    ev.preventDefault()
+    setCreatedLink('')
+    setBusy(true)
+    setError('')
+    try {
+      const created = await businessTeamApi.invite({ email: email.trim(), role: inviteRole }, businessId)
+      const path = `/parametres?tab=equipe&invite=${encodeURIComponent(created.token || '')}`
+      setCreatedLink(`${window.location.origin}${window.location.pathname}#${path}`)
+      setEmail('')
+      notify('Invitation créée', 'Transmettez le lien à la personne invitée.')
+      await reload()
+    } catch (e) {
+      setError(e?.message || 'Invitation impossible.')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search || '')
+    const fromHash = window.location.hash.includes('invite=')
+      ? new URLSearchParams(window.location.hash.split('?')[1] || '')
+      : params
+    const token = fromHash.get('invite')
+    if (token) setAcceptToken(token)
+  }, [])
+
+  return (
+    <section className="card" aria-labelledby="team-title">
+      <h2 className="card-title" id="team-title">Qui accède à votre commerce.</h2>
+      <p className="card-sub">
+        Membres et invitations,{' '}
+        {yourRole ? `votre rôle : ${TEAM_ROLE_LABELS[yourRole] || yourRole}.` : 'chargement de votre rôle…'}
+      </p>
+      {error && (
+        <p role="alert" className="tiny" style={{ color: 'var(--danger, #b00020)', marginTop: 8 }}>{error}</p>
+      )}
+      {loading && <p className="tiny" style={{ marginTop: 8 }}>Chargement de l’équipe…</p>}
+      {!loading && members && members.length === 0 && (
+        <p className="tiny" style={{ marginTop: 8 }}>Aucun membre pour le moment.</p>
+      )}
+      {members && members.length > 0 && (
+        <div style={{ marginTop: 12, display: 'grid', gap: 10 }}>
+          {members.map((m) => (
+            <div key={m.membership_id} className="toggle-row" style={{ alignItems: 'center' }}>
+              <div>
+                <p className="toggle-row__title">{m.display_name || m.email || m.user_id}</p>
+                <p className="toggle-row__text">
+                  {(TEAM_ROLE_LABELS[m.role] || m.role)} · {m.status === 'active' ? 'Actif' : m.status}
+                  {m.is_founder ? ' · fondateur' : ''}{m.is_self ? ' · vous' : ''}
+                </p>
+              </div>
+              {canWrite && !m.is_self && (
+                <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                  <select
+                    aria-label={`Rôle de ${m.display_name || m.email || 'ce membre'}`}
+                    value={m.role}
+                    disabled={busy || m.is_founder}
+                    onChange={(e) => act(() => businessTeamApi.changeRole(m.user_id, e.target.value, businessId), 'Rôle mis à jour')}
+                  >
+                    {m.role === 'owner' ? <option value="owner">Propriétaire</option> : null}
+                    {TEAM_ROLES.map((r) => <option key={r} value={r}>{TEAM_ROLE_LABELS[r]}</option>)}
+                  </select>
+                  {m.status === 'suspended' ? (
+                    <button type="button" className="btn btn--soft" disabled={busy}
+                      onClick={() => act(() => businessTeamApi.reactivate(m.user_id, businessId), 'Membre réactivé')}>
+                      Réactiver
+                    </button>
+                  ) : (
+                    <button type="button" className="btn btn--soft" disabled={busy}
+                      onClick={() => { if (window.confirm('Suspendre ce membre et révoquer ses sessions ?')) act(() => businessTeamApi.suspend(m.user_id, '', businessId), 'Membre suspendu') }}>
+                      Suspendre
+                    </button>
+                  )}
+                  {!m.is_founder && (
+                    <button type="button" className="btn btn--soft" disabled={busy}
+                      onClick={() => { if (window.confirm('Révoquer définitivement l’accès de ce membre ?')) act(() => businessTeamApi.revoke(m.user_id, '', businessId), 'Accès révoqué') }}>
+                      Révoquer
+                    </button>
+                  )}
+                </div>
+              )}
+            </div>
+          ))}
+        </div>
+      )}
+
+      {canWrite && (
+        <form onSubmit={doInvite} style={{ marginTop: 18, display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'end' }}>
+          <div className="field">
+            <label htmlFor="team-invite-email">E-mail de la personne invitée</label>
+            <input id="team-invite-email" className="input" type="email" required value={email}
+              onChange={(e) => setEmail(e.target.value)} placeholder="personne@exemple.com" />
+          </div>
+          <div className="field">
+            <label htmlFor="team-invite-role">Rôle</label>
+            <select id="team-invite-role" className="select" value={inviteRole} onChange={(e) => setInviteRole(e.target.value)}>
+              {TEAM_ROLES.map((r) => <option key={r} value={r}>{TEAM_ROLE_LABELS[r]}</option>)}
+            </select>
+          </div>
+          <button type="submit" className="btn btn--soft" disabled={busy}>Créer le lien d’invitation</button>
+        </form>
+      )}
+      {createdLink && (
+        <p className="tiny" style={{ marginTop: 8 }}>
+          Lien à transmettre (usage unique, 7 jours) : <a href={createdLink}>{createdLink}</a>
+        </p>
+      )}
+
+      {invitations.filter((i) => i.status === 'pending').length > 0 && (
+        <div style={{ marginTop: 14 }}>
+          <p className="tiny">Invitations en attente :</p>
+          {invitations.filter((i) => i.status === 'pending').map((inv) => (
+            <div key={inv.invitation_id} className="toggle-row" style={{ alignItems: 'center', marginTop: 6 }}>
+              <span className="tiny">{inv.email} · {TEAM_ROLE_LABELS[inv.role] || inv.role}</span>
+              {canWrite && (
+                <button type="button" className="btn btn--soft" disabled={busy}
+                  onClick={() => act(() => businessTeamApi.revokeInvitation(inv.invitation_id, businessId), 'Invitation révoquée')}>
+                  Révoquer
+                </button>
+              )}
+            </div>
+          ))}
+        </div>
+      )}
+
+      <form
+        onSubmit={(ev) => { ev.preventDefault(); act(() => businessTeamApi.acceptInvitation(extractInviteToken(acceptToken)), 'Invitation acceptée') }}
+        style={{ marginTop: 18, display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'end' }}
+      >
+        <div className="field">
+          <label htmlFor="team-accept-token">Vous avez reçu une invitation ?</label>
+          <input id="team-accept-token" className="input" value={acceptToken}
+            onChange={(e) => setAcceptToken(e.target.value)} placeholder="Collez le lien ou le code reçu" />
+        </div>
+        <button type="submit" className="btn btn--soft" disabled={busy || !acceptToken.trim()}>Accepter l’invitation</button>
+        <button type="button" className="btn btn--soft" disabled={busy || !acceptToken.trim()}
+          onClick={() => act(() => businessTeamApi.declineInvitation(extractInviteToken(acceptToken)), 'Invitation refusée')}>
+          Refuser
+        </button>
+      </form>
+      <p className="tiny" style={{ marginTop: 12 }}>
+        Le lien d’invitation n’est jamais envoyé par e-mail automatiquement : transmettez-le à la personne concernée.
+        Elle doit se connecter avec l’adresse e-mail invitée, puis accepter ici (usage unique, 7 jours).
+      </p>
+    </section>
   )
 }

@@ -88,7 +88,9 @@ def bootstrap_super_admin(
         resource_type="user",
         resource_id=admin.id,
         actor=actor or admin,
-        metadata={"email": email, "role": UserRole.SUPER_ADMIN.value},
+        # Lot A2 : aucune adresse e-mail en clair dans le journal (resource_id
+        # = id du compte suff pour la traçabilité ; l'historique n'est pas touché).
+        metadata={"role": UserRole.SUPER_ADMIN.value},
     )
     db.commit()
     return admin

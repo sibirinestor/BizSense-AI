@@ -91,6 +91,15 @@ class AnnouncementRequest(BaseModel):
     status: str = Field(default="draft", max_length=16)
 
 
+class AnnouncementUpdateRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    title: str | None = Field(default=None, max_length=120)
+    body: str | None = Field(default=None, max_length=2000)
+    kind: str | None = Field(default=None, max_length=16)
+    target: str | None = Field(default=None, max_length=64)
+    status: str | None = Field(default=None, max_length=16)
+
+
 def _deny(db, *, admin, request, action, resource_type, resource_id, reason, detail):
     record_audit(db, action=action, resource_type=resource_type, resource_id=resource_id, actor=admin, request=request, status="denied", metadata={"reason": reason})
     db.commit()
@@ -224,7 +233,7 @@ def list_subscriptions(
     rows, total = paginate(db, stmt, page, page_size)
     items = []
     for r in rows:
-        d = r.public()
+        d = _sub_with_lifecycle(r)
         biz = db.get(Business, r.business_id)
         d["business_name"] = biz.name if biz else None
         items.append(d)
@@ -297,7 +306,129 @@ def create_subscription(
     record_audit(db, action="admin.subscription.assigned", resource_type="business_subscription", resource_id=sub.id, business_id=payload.business_id, actor=admin, request=request, metadata={"plan_code": plan_code, "status": status_val, "source": source_val, "reason": reason, "amount_xof": sub.amount_xof})
     db.commit()
     db.refresh(sub)
-    return sub.public()
+    return _sub_with_lifecycle(sub)
+
+
+# --- Cycle de vie des abonnements (Lot D) ---
+# État dérivé : un abonnement trial/active/past_due dont la période est
+# terminée est « expired_pending » tant qu'aucun job ne l'a clôturé. Le
+# statut stocké n'est jamais réécrit par une lecture (aucun effet de bord
+# paresseux) : la clôture/renouvellement passent par des actions Super Admin
+# explicites, motivées et auditées, sans lien avec un paiement (aucun PSP).
+
+PeriodState = dict[str, Any]
+
+
+def _period_seconds(plan: SubscriptionPlan | None) -> int:
+    if plan is None:
+        return 30 * 86400
+    return {"monthly": 30, "quarterly": 90, "yearly": 365, "one_time": 365}.get(plan.period, 30) * 86400
+
+
+def _period_state(sub: BusinessSubscription) -> PeriodState:
+    end = sub.current_period_end
+    now = datetime.now(timezone.utc)
+    if end is None:
+        return {"state": "open_ended", "expired": False, "ends_in_seconds": None, "current_period_end": None}
+    end_utc = end if end.tzinfo else end.replace(tzinfo=timezone.utc)
+    seconds = int((end_utc - now).total_seconds())
+    if sub.status in BusinessSubscription.ACTIVE_STATUSES and seconds <= 0:
+        state = "expired_pending"
+    elif sub.status == "expired":
+        state = "expired"
+    elif seconds > 0:
+        state = "in_period"
+    else:
+        state = "closed"
+    return {
+        "state": state,
+        "expired": state in ("expired_pending", "expired"),
+        "ends_in_seconds": seconds,
+        "current_period_end": end_utc.isoformat(),
+    }
+
+
+def _sub_with_lifecycle(sub: BusinessSubscription, **extra: Any) -> dict[str, Any]:
+    data = sub.public()
+    data["lifecycle"] = _period_state(sub)
+    data.update(extra)
+    return data
+
+
+def _clean_reason_or_deny(db, admin, request, *, action, resource_type, resource_id, reason, detail):
+    cleaned = (reason or "").strip()
+    if len(cleaned) < 3:
+        _deny(db, admin=admin, request=request, action=action, resource_type=resource_type, resource_id=resource_id, reason="missing_reason", detail=detail)
+    return cleaned
+
+
+class SubscriptionCloseRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    reason: str = Field(default="", max_length=500)
+    target_status: str = Field(default="expired", max_length=16)
+
+
+class SubscriptionRenewRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    reason: str = Field(default="", max_length=500)
+    current_period_end: datetime | None = None
+
+
+@router.post("/superadmin/subscriptions/{subscription_id}/close")
+def close_subscription(
+    subscription_id: str,
+    payload: SubscriptionCloseRequest,
+    request: Request,
+    admin=Depends(require_admin_permission(Permission.ADMIN_SUBSCRIPTION_WRITE)),
+    db: Session = Depends(get_db),
+):
+    sub = db.get(BusinessSubscription, subscription_id)
+    if sub is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Subscription not found")
+    reason = _clean_reason_or_deny(db, admin, request, action="admin.subscription.closed_denied", resource_type="business_subscription", resource_id=sub.id, reason=payload.reason, detail="A reason is required to close a subscription")
+    target = payload.target_status.strip().lower()
+    if target not in {"expired", "cancelled", "suspended"}:
+        _deny(db, admin=admin, request=request, action="admin.subscription.closed_denied", resource_type="business_subscription", resource_id=sub.id, reason="invalid_target_status", detail="Invalid target status")
+    if sub.status not in BusinessSubscription.ACTIVE_STATUSES:
+        _deny(db, admin=admin, request=request, action="admin.subscription.closed_denied", resource_type="business_subscription", resource_id=sub.id, reason="not_active", detail="Only an active subscription can be closed")
+    previous = sub.status
+    sub.status = target
+    record_audit(db, action="admin.subscription.closed", resource_type="business_subscription", resource_id=sub.id, business_id=sub.business_id, actor=admin, request=request, metadata={"reason": reason, "previous_status": previous, "status": target, "amount_xof": sub.amount_xof})
+    db.commit()
+    db.refresh(sub)
+    return _sub_with_lifecycle(sub)
+
+
+@router.post("/superadmin/subscriptions/{subscription_id}/renew")
+def renew_subscription(
+    subscription_id: str,
+    payload: SubscriptionRenewRequest,
+    request: Request,
+    admin=Depends(require_admin_permission(Permission.ADMIN_SUBSCRIPTION_WRITE)),
+    db: Session = Depends(get_db),
+):
+    sub = db.get(BusinessSubscription, subscription_id)
+    if sub is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Subscription not found")
+    reason = _clean_reason_or_deny(db, admin, request, action="admin.subscription.renewed_denied", resource_type="business_subscription", resource_id=sub.id, reason=payload.reason, detail="A reason is required to renew a subscription")
+    if sub.status not in BusinessSubscription.ACTIVE_STATUSES:
+        _deny(db, admin=admin, request=request, action="admin.subscription.renewed_denied", resource_type="business_subscription", resource_id=sub.id, reason="not_active", detail="Only an active subscription can be renewed")
+    plan = db.get(SubscriptionPlan, sub.plan_id) if sub.plan_id else None
+    previous_end = sub.current_period_end
+    if payload.current_period_end is not None:
+        new_end = payload.current_period_end
+    else:
+        base = previous_end or datetime.now(timezone.utc)
+        if base.tzinfo is None:
+            base = base.replace(tzinfo=timezone.utc)
+        now = datetime.now(timezone.utc)
+        anchor = base if base > now else now
+        new_end = anchor + timedelta(seconds=_period_seconds(plan))
+    sub.current_period_end = new_end
+    record_audit(db, action="admin.subscription.renewed", resource_type="business_subscription", resource_id=sub.id, business_id=sub.business_id, actor=admin, request=request, metadata={"reason": reason, "previous_period_end": previous_end.isoformat() if previous_end else None, "current_period_end": new_end.isoformat(), "amount_xof": sub.amount_xof, "price_source": "subscription_snapshot"})
+    db.commit()
+    db.refresh(sub)
+    return _sub_with_lifecycle(sub)
 
 
 # --- Annonces ---
@@ -307,7 +438,7 @@ def list_announcements(
     db: Session = Depends(get_db),
 ):
     rows = db.execute(select(PlatformAnnouncement).order_by(PlatformAnnouncement.created_at.desc())).scalars().all()
-    return {"items": [r.public() for r in rows], "note": "Aucun envoi externe (WhatsApp/email/SMS) n'est déclenché par la création d'une annonce."}
+    return {"items": [r.public() for r in rows], "source": "sql", "note": "Aucun envoi externe (WhatsApp/email/SMS) n'est déclenché par la création d'une annonce."}
 
 
 @router.post("/superadmin/announcements", status_code=status.HTTP_201_CREATED)
@@ -342,6 +473,66 @@ def create_announcement(
     return ann.public()
 
 
+@router.patch("/superadmin/announcements/{announcement_id}")
+def update_announcement(
+    announcement_id: str,
+    payload: AnnouncementUpdateRequest,
+    request: Request,
+    admin=Depends(require_admin_permission(Permission.ADMIN_CONTENT_WRITE)),
+    db: Session = Depends(get_db),
+):
+    """Édition partielle d'une annonce SQL (Lot E §9) : seuls les champs
+    explicitement fournis sont modifiés. `published_at` est posé à la
+    première publication, conservé tant que l'annonce reste publiée, et
+    retiré si elle quitte le statut publié (même convention que le legacy).
+    Aucun envoi externe n'est déclenché : annonce = stockage seul.
+    """
+    ann = db.get(PlatformAnnouncement, announcement_id)
+    if ann is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Announcement not found")
+    provided = payload.model_fields_set
+    if not provided:
+        return ann.public()
+    if "title" in provided and not (payload.title or "").strip():
+        _deny(db, admin=admin, request=request, action="admin.content.announcement_invalid", resource_type="announcement", resource_id=ann.id, reason="missing_title", detail="Title is required")
+    if "body" in provided and not (payload.body or "").strip():
+        _deny(db, admin=admin, request=request, action="admin.content.announcement_invalid", resource_type="announcement", resource_id=ann.id, reason="missing_body", detail="Body is required")
+    kind = ann.kind
+    if "kind" in provided:
+        kind = (payload.kind or "").strip().lower()
+        if kind not in {"info", "warning", "maintenance", "success"}:
+            _deny(db, admin=admin, request=request, action="admin.content.announcement_invalid", resource_type="announcement", resource_id=ann.id, reason="invalid_kind", detail="Invalid kind")
+    new_status = ann.status
+    if "status" in provided:
+        new_status = (payload.status or "").strip().lower()
+        if new_status not in {"draft", "published", "archived"}:
+            _deny(db, admin=admin, request=request, action="admin.content.announcement_invalid", resource_type="announcement", resource_id=ann.id, reason="invalid_status", detail="Invalid status")
+    changes: dict[str, Any] = {}
+    if "title" in provided:
+        ann.title = payload.title.strip()[:120]; changes["title"] = ann.title
+    if "body" in provided:
+        ann.body = payload.body.strip()[:2000]; changes["body_length"] = len(ann.body)
+    if "kind" in provided and kind != ann.kind:
+        changes["kind"] = kind
+    if "kind" in provided:
+        ann.kind = kind
+    if "target" in provided:
+        ann.target = (payload.target or "all").strip()[:64] or "all"; changes["target"] = ann.target
+    if "status" in provided and new_status != ann.status:
+        changes["previous_status"] = ann.status
+        changes["status"] = new_status
+        if new_status == "published" and not ann.published_at:
+            ann.published_at = datetime.now(timezone.utc)
+        if new_status != "published":
+            ann.published_at = None
+        ann.status = new_status
+    db.flush()
+    record_audit(db, action="admin.content.announcement_updated", resource_type="announcement", resource_id=ann.id, actor=admin, request=request, metadata={"changes": changes})
+    db.commit()
+    db.refresh(ann)
+    return ann.public()
+
+
 
 # --- Détail entreprise (onglets) + révocation sessions marchand ---
 @router.get("/superadmin/businesses/{business_id}")
@@ -362,12 +553,13 @@ def business_detail(
     last_tx = db.execute(select(func.max(Transaction.occurred_at)).where(Transaction.business_id == biz.id)).scalar_one()
     conv_count = int(db.execute(select(func.count(Conversation.id)).where(Conversation.business_id == biz.id)).scalar_one() or 0)
     subs = db.execute(select(BusinessSubscription).where(BusinessSubscription.business_id == biz.id).order_by(BusinessSubscription.created_at.desc()).limit(5)).scalars().all()
+    sub_items = [_sub_with_lifecycle(s) for s in subs]
     audits = db.execute(select(AuditLog).where(AuditLog.business_id == biz.id).order_by(AuditLog.created_at.desc()).limit(15)).scalars().all()
     return {
         "general": {"id": biz.id, "name": biz.name, "city": biz.city, "sector": getattr(biz, "sector", None), "timezone": biz.timezone, "currency": biz.currency, "created_at": biz.created_at.isoformat() if biz.created_at else None, "owner_id": biz.owner_user_id, "owner_name": owner.display_name if owner else None, "owner_email": owner.email if owner else None, "status": "active" if (owner and owner.is_active) else "suspended"},
         "users": [{"id": biz.owner_user_id, "display_name": owner.display_name if owner else None, "email": owner.email if owner else None, "phone_masked": mask_phone(owner.phone_number) if owner else None, "is_active": bool(owner.is_active) if owner else None, "created_at": owner.created_at.isoformat() if owner and owner.created_at else None} for _ in [0] if owner],
         "activity": {"transactions_count": tx_count, "conversations_count": conv_count, "last_transaction_at": last_tx.isoformat() if last_tx else None},
-        "subscription": [s.public() for s in subs],
+        "subscription": sub_items,
         "ai": {"note": "Consommation IA par entreprise: voir Supervision IA (merchant_id). Aucun montant inventé ici."},
         "whatsapp": {"conversations_count": conv_count},
         "security": {"owner_active": bool(owner.is_active) if owner else None},
@@ -413,11 +605,15 @@ def billing_overview(
     expired = int(db.execute(select(func.count(BusinessSubscription.id)).where(BusinessSubscription.status == "expired")).scalar_one() or 0)
     past_due = int(db.execute(select(func.count(BusinessSubscription.id)).where(BusinessSubscription.status == "past_due")).scalar_one() or 0)
     manual_revenue = int(db.execute(select(func.coalesce(func.sum(BusinessSubscription.amount_xof), 0)).where(BusinessSubscription.status == "active")).scalar_one() or 0)
+    pending_query = select(BusinessSubscription).where(BusinessSubscription.status.in_(BusinessSubscription.ACTIVE_STATUSES))
+    pending_rows = db.execute(pending_query).scalars().all()
+    now = datetime.now(timezone.utc)
+    pending_expired = sum(1 for r in pending_rows if r.current_period_end is not None and (r.current_period_end if r.current_period_end.tzinfo else r.current_period_end.replace(tzinfo=timezone.utc)) < now)
     return {
         "provider_configured": False,
         "status": "not_configured",
         "message": "Aucun prestataire de paiement n'est intégré au projet. Les montants ci-dessous sont les montants des plans assignés manuellement (source=manual/trial/comp), jamais des encaissements confirmés.",
-        "counts": {"active": active, "trial": trial, "expired": expired, "past_due": past_due},
+        "counts": {"active": active, "trial": trial, "expired": expired, "past_due": past_due, "expired_pending": pending_expired},
         "assigned_amount_xof_active": manual_revenue,
         "currency": "XOF",
         "payments": [],

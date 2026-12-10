@@ -263,6 +263,39 @@ export const notificationsApi = {
   updatePreferences: (payload) => api.put('/api/intelligence/notifications/preferences', payload),
 }
 
+/* --------------------------- Équipe du commerce --------------------------- */
+// Lot B : membres, invitations, rôles internes. Le backend reste l’autorité
+// (permission d’équipe vérifiée côté serveur, dernier propriétaire protégé).
+
+export const businessTeamApi = {
+  members: (businessId, { search = '', page = 1, pageSize = 25 } = {}) => {
+    const params = new URLSearchParams()
+    if (businessId) params.set('business_id', businessId)
+    if (search) params.set('search', search)
+    params.set('page', String(page))
+    params.set('page_size', String(pageSize))
+    return api.get(`/api/business-team/members?${params.toString()}`)
+  },
+  invitations: (businessId) =>
+    api.get(`/api/business-team/invitations${businessId ? `?business_id=${encodeURIComponent(businessId)}` : ''}`),
+  invite: (payload, businessId) =>
+    api.post(`/api/business-team/invitations${businessId ? `?business_id=${encodeURIComponent(businessId)}` : ''}`, payload),
+  revokeInvitation: (invitationId, businessId) =>
+    api.post(`/api/business-team/invitations/${encodeURIComponent(invitationId)}/revoke${businessId ? `?business_id=${encodeURIComponent(businessId)}` : ''}`, {}),
+  acceptInvitation: (token) => api.post('/api/business-team/invitations/accept', { token }),
+  declineInvitation: (token) => api.post('/api/business-team/invitations/decline', { token }),
+  changeRole: (userId, role, businessId) =>
+    api.post(`/api/business-team/members/${encodeURIComponent(userId)}/role${businessId ? `?business_id=${encodeURIComponent(businessId)}` : ''}`, { role }),
+  suspend: (userId, reason, businessId) =>
+    api.post(`/api/business-team/members/${encodeURIComponent(userId)}/suspend${businessId ? `?business_id=${encodeURIComponent(businessId)}` : ''}`, { reason: reason || null }),
+  reactivate: (userId, businessId) =>
+    api.post(`/api/business-team/members/${encodeURIComponent(userId)}/reactivate${businessId ? `?business_id=${encodeURIComponent(businessId)}` : ''}`, {}),
+  revoke: (userId, reason, businessId) =>
+    api.post(`/api/business-team/members/${encodeURIComponent(userId)}/revoke${businessId ? `?business_id=${encodeURIComponent(businessId)}` : ''}`, { reason: reason || null }),
+  revokeSessions: (userId, businessId) =>
+    api.post(`/api/business-team/members/${encodeURIComponent(userId)}/revoke-sessions${businessId ? `?business_id=${encodeURIComponent(businessId)}` : ''}`, {}),
+}
+
 /* ------------------------------- WhatsApp --------------------------------- */
 
 export const whatsappApi = {

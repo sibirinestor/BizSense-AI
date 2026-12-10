@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from sqlalchemy import select
+from sqlalchemy import select, text
 from sqlalchemy.orm import Session
 
 from app.core.rbac import (
@@ -74,6 +74,7 @@ def set_role_permission(
     permission: Permission,
     enabled: bool,
     actor: User,
+    reason: str | None = None,
 ) -> RolePermissionOverride:
     normalized = normalize_role(role)
     if normalized is None or normalized in {UserRole.MERCHANT_OWNER, UserRole.SUPER_ADMIN}:
@@ -108,7 +109,7 @@ def set_role_permission(
         resource_type="role_permission",
         resource_id=f"{normalized.value}:{permission.value}",
         actor=actor,
-        metadata={"permission": permission.value, "enabled": enabled},
+        metadata={"permission": permission.value, "enabled": enabled, **({"reason": reason} if reason else {})},
     )
     return row
 
@@ -136,3 +137,34 @@ def count_active_super_admins(db: Session, *, excluding_user_id: str | None = No
     if excluding_user_id:
         stmt = stmt.where(User.id != excluding_user_id)
     return len(db.execute(stmt).scalars().all())
+
+
+# Clé du verrou consultatif transactionnel « garde dernier Super Admin ».
+_SUPER_ADMIN_GUARD_LOCK_KEY = 727272
+
+
+def lock_super_admin_guard(db: Session) -> None:
+    """Sérialise les opérations qui comptent les Super Admins actifs (Lot A1).
+
+    Deux désactivations/rétrogradations concurrentes ne doivent pas toutes
+    deux passer le contrôle « dernier Super Admin » puis laisser zéro
+    Super Admin actif. Sur PostgreSQL, `pg_advisory_xact_lock` acquiert un
+    verrou transactionnel (libéré au commit/rollback, partagé par toutes les
+    sessions) : la seconde transaction attend la première, puis son comptage
+    voit l'état commité. Sur SQLite (mono-processus de test), les écritures
+    sont déjà sérialisées par le verrou de base ; le `SELECT` des lignes
+    verrouillées reste un point de sérialisation explicite sans effet de bord.
+
+    À appeler AVANT tout `count_active_super_admins` dans la même transaction,
+    par tous les chemins pouvant désactiver/rétrograder un Super Admin.
+    """
+    bind = db.get_bind() if hasattr(db, "get_bind") else None
+    dialect = bind.dialect.name if bind is not None else ""
+    if dialect == "postgresql":
+        db.execute(text("SELECT pg_advisory_xact_lock(:k)"), {"k": _SUPER_ADMIN_GUARD_LOCK_KEY})
+        return
+    db.execute(
+        select(User)
+        .where(User.role == UserRole.SUPER_ADMIN)
+        .with_for_update()
+    ).scalars().all()
