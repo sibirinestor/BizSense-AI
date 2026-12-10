@@ -206,3 +206,53 @@ test('when the interactive relay fails, the complete text was already sent exact
   assert.equal(attemptedInteractive.length, 1);
   assert.equal(relayed.length, 0);
 });
+
+test('rendering diagnostics count structure without leaking message data', async () => {
+  const originalDebug = process.env.WHATSAPP_GATEWAY_DEBUG;
+  const originalInfo = console.info;
+  const lines: string[] = [];
+  const sensitive = [
+    'BODY-SENSITIVE', 'TITLE-SENSITIVE', 'ROW-SENSITIVE', 'menu:1',
+    '22890000001@s.whatsapp.net', '22890000001', 'SECRET-SENSITIVE',
+  ];
+  process.env.WHATSAPP_GATEWAY_DEBUG = 'true';
+  console.info = (value: string) => { lines.push(value); };
+  const socket = {
+    sendMessage: async () => ({
+      message: {
+        listMessage: { listType: 1 },
+        messageContextInfo: { messageSecret: new Uint8Array(32) },
+      },
+    }),
+  } as unknown as WASocket;
+  try {
+    await sendBaileysReply(socket, '22890000001@s.whatsapp.net', {
+      kind: 'interactive',
+      body: 'BODY-SENSITIVE',
+      fallback_text: 'TITLE-SENSITIVE',
+      interactive: {
+        list_button: 'TITLE-SENSITIVE',
+        sections: [{ title: 'TITLE-SENSITIVE', rows: [{ id: 'menu:1', title: 'ROW-SENSITIVE' }] }],
+      },
+    });
+  } finally {
+    console.info = originalInfo;
+    if (originalDebug === undefined) delete process.env.WHATSAPP_GATEWAY_DEBUG;
+    else process.env.WHATSAPP_GATEWAY_DEBUG = originalDebug;
+  }
+
+  const diagnostic = lines.filter((line) => line.startsWith('[DEBUG-BUTTONS]')).join('\n');
+  assert.ok(diagnostic.includes('[DEBUG-BUTTONS] reply_received'));
+  assert.ok(diagnostic.includes('[DEBUG-BUTTONS] interactive_send_called'));
+  assert.ok(diagnostic.includes('[DEBUG-BUTTONS] interactive_send_accepted'));
+  assert.ok(diagnostic.includes('"renderType":"list"'));
+  assert.ok(diagnostic.includes('"sections":1'));
+  assert.ok(diagnostic.includes('"rows":1'));
+  assert.ok(diagnostic.includes('"idsPresent":true'));
+  assert.ok(diagnostic.includes('"sendMessageAccepted":true'));
+  assert.ok(diagnostic.includes('"bizPresent":true'));
+  assert.ok(diagnostic.includes('"bizChildTag":"list"'));
+  assert.ok(diagnostic.includes('"bizType":"single_select"'));
+  assert.ok(diagnostic.includes('"messageSecretLength":32'));
+  for (const value of sensitive) assert.ok(!diagnostic.includes(value), `sensitive value leaked: ${value}`);
+});

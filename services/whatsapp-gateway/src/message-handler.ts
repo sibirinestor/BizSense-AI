@@ -11,6 +11,7 @@ import {
   resolvePrivateSender,
 } from './security.js';
 import { sendBaileysReply, sendButtonTestVariants } from './interactive.js';
+import { renderDiagnostic, safeErrorName } from './render-diagnostic.js';
 import { resolvePollVote } from './poll-votes.js';
 import { resolveEventResponse } from './event-choices.js';
 
@@ -85,16 +86,48 @@ export async function handleIncoming(socket: WASocket, config: GatewayConfig, me
   message = await withResolvedPhoneJid(socket, message);
   const inbound = allowedPrivateTextMessage(message, config.allowedNumbers, config.allowAllNumbers);
   if (inbound) {
+    const inboundCommand = inbound.text.trim().toLowerCase();
+    const diagnosticCommand = inboundCommand === 'menu' ? 'menu' : inboundCommand === 'testboutons' ? 'testboutons' : 'other';
+    renderDiagnostic('inbound_received', {
+      kind: 'text',
+      command: diagnosticCommand,
+      bodyLength: inbound.text.length,
+    });
     try {
       // Diagnostic boutons sur téléphone réel (commande explicite du commerçant).
-      if (inbound.text.trim().toLowerCase() === 'testboutons') {
+      if (inboundCommand === 'testboutons') {
+        renderDiagnostic('button_test_variants_called', { command: 'testboutons', sendMessageCalled: true });
         await sendButtonTestVariants(socket, inbound.replyJid);
         return;
       }
+      renderDiagnostic('turn_requested', { command: diagnosticCommand });
       const turn = await sendTurn(config, {
         from_number: inbound.sender,
         external_message_id: inbound.id,
         text: inbound.text,
+      });
+      const renderedMessages = turn.messages ?? [];
+      const rawMessages = renderedMessages as Array<{ kind?: unknown; interactive?: { buttons?: unknown[] | null; sections?: Array<{ rows?: unknown[] }> | null } }>;
+      const interactiveMessages = rawMessages.filter((turnMessage) => turnMessage.kind === 'interactive');
+      const kindCounts = rawMessages.reduce<Record<string, number>>((totals, turnMessage) => {
+        const kind = turnMessage.kind === 'interactive' || turnMessage.kind === 'text' || turnMessage.kind === 'cloud_sent' ? turnMessage.kind : 'other';
+        totals[kind] = (totals[kind] ?? 0) + 1;
+        return totals;
+      }, {});
+      renderDiagnostic('turn_response', {
+        kind: interactiveMessages.length > 0 ? 'interactive' : rawMessages.length > 0 ? 'text' : 'other',
+        messageCount: renderedMessages.length,
+        interactiveCount: kindCounts.interactive ?? 0,
+        textCount: kindCounts.text ?? 0,
+        cloudSentCount: kindCounts.cloud_sent ?? 0,
+        otherCount: kindCounts.other ?? 0,
+        buttons: interactiveMessages.reduce((total, turnMessage) => total + (turnMessage.interactive?.buttons?.length ?? 0), 0),
+        sections: interactiveMessages.reduce((total, turnMessage) => total + (turnMessage.interactive?.sections?.length ?? 0), 0),
+        rows: interactiveMessages.reduce(
+          (total, turnMessage) => total + (turnMessage.interactive?.sections ?? []).reduce((rowTotal, section) => rowTotal + (section.rows?.length ?? 0), 0),
+          0,
+        ),
+        duplicate: Boolean(turn.duplicate),
       });
       await replyToTurn(
         socket,
@@ -103,8 +136,9 @@ export async function handleIncoming(socket: WASocket, config: GatewayConfig, me
         "Je n'ai pas pu traiter ce message. Réessaie dans un instant.",
       );
     } catch (error) {
+      renderDiagnostic('inbound_turn_failed', { errorName: safeErrorName(error) });
       // Never log content, sender identifiers, tokens, or session material.
-      console.error('WhatsApp inbound turn failed; inspect FastAPI and gateway health logs.', error instanceof Error ? error.name : 'unknown');
+      console.error('WhatsApp inbound turn failed; inspect FastAPI and gateway health logs.', safeErrorName(error));
       try {
         await sendBaileysReply(socket, inbound.replyJid, {
           body: "Une erreur technique est survenue. Réessaie dans un instant.",
@@ -142,7 +176,7 @@ export async function handleIncoming(socket: WASocket, config: GatewayConfig, me
         "Je n'ai pas pu traiter ton choix. Réessaie dans un instant.",
       );
     } catch (error) {
-      console.error('WhatsApp poll vote turn failed; inspect FastAPI and gateway health logs.', error instanceof Error ? error.name : 'unknown');
+      console.error('WhatsApp poll vote turn failed; inspect FastAPI and gateway health logs.', safeErrorName(error));
       try {
         await sendBaileysReply(socket, pollVote.replyJid, {
           body: "Une erreur technique est survenue. Réessaie dans un instant.",
@@ -184,7 +218,7 @@ export async function handleIncoming(socket: WASocket, config: GatewayConfig, me
         "Je n'ai pas pu traiter ton choix. Réessaie dans un instant.",
       );
     } catch (error) {
-      console.error('WhatsApp event response turn failed; inspect FastAPI and gateway health logs.', error instanceof Error ? error.name : 'unknown');
+      console.error('WhatsApp event response turn failed; inspect FastAPI and gateway health logs.', safeErrorName(error));
       try {
         await sendBaileysReply(socket, eventResponse.replyJid, {
           body: "Une erreur technique est survenue. Réessaie dans un instant.",
@@ -216,7 +250,7 @@ export async function handleIncoming(socket: WASocket, config: GatewayConfig, me
       );
     } catch (error) {
       // Never log content, sender identifiers, tokens, or session material.
-      console.error('WhatsApp audio turn failed; inspect FastAPI and gateway health logs.', error instanceof Error ? error.name : 'unknown');
+      console.error('WhatsApp audio turn failed; inspect FastAPI and gateway health logs.', safeErrorName(error));
       try {
         await sendBaileysReply(socket, audioInbound.replyJid, {
           body: "Je n'ai pas pu lire ton message vocal. Réessaie avec un autre vocal ou écris en texte.",
