@@ -17,8 +17,8 @@ from uuid import uuid4
 import sqlalchemy as sa
 from alembic import op
 
-revision: str = "0040_business_memberships_invitations"
-down_revision: Union[str, Sequence[str], None] = "0039_subscription_active_uniqueness"
+revision: str = "0042_business_memberships_invitations"
+down_revision: Union[str, Sequence[str], None] = "0041_subscription_active_uniqueness"
 branch_labels: Union[str, Sequence[str], None] = None
 depends_on: Union[str, Sequence[str], None] = None
 
