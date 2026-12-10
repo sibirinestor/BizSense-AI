@@ -41,7 +41,7 @@ Raison : les contrôles sécurité de la console Super Admin (permissions backen
 | 16 | Snapshot d'abonnement insensible au changement de prix du plan | **PASS** | `test_subscription_policy_snapshot_not_affected_by_plan_price_change` |
 | 17 | Unicité code plan / source invalide `paid` refusée / motif obligatoire | **PASS** | tests dédiés |
 | 18 | Double source plans/annonces (JSON settings vs tables SQL) | **PASS WITH LIMITATIONS** | divergence réelle documentée ; aucun consommateur marchand aujourd'hui ; plan de bascule écrit (`SUPERADMIN_CUTOVER_PLAN.md`) — **ne pas retirer l'ancien** |
-| 19 | Doublons d'abonnements actifs (même entreprise) | **PASS WITH LIMITATIONS** | comportement actuel : accepté (visible/auditable), aucune contrainte unicité partielle. Décision produit requise. |
+| 19 | Doublons d'abonnements actifs (même entreprise) | **PASS (corrigé après audit)** | règle appliquée (commit `d2188fd`, migration 0039) : un seul trial/active/past_due par entreprise — index partiel unique PostgreSQL **et** SQLite (`sqlite_where`), refus API 409 explicite et audité, filet `IntegrityError` en course. Statut terminal assignable. Preuve : `test_subscription_single_active_per_business_enforced` (SQLite **et** PostgreSQL 32/32 verts) + cycle upgrade/downgrade 0039 vérifié sur PG 18. |
 | 20 | Expiration/renouvellement automatique | **NOT IMPLEMENTED (by design V1)** | statuts déclaratifs, pas de job. Non bloquant V1 si assumé. |
 | 21 | Sémantique PATCH plan (`update_plan`) | **PASS (corrigé après audit)** | `update_plan` ne modifie désormais que les champs explicitement fournis (`model_fields_set`) ; body vide = no-op. Preuve : `test_plan_patch_partial_does_not_reset_unspecified_fields` + `test_plan_patch_empty_body_is_noop` (2 tests ajoutés, suite Super Admin 32/32 verte). Avant correctif : FAIL. |
 | 22 | Incohérence permission export legacy | **PASS WITH LIMITATIONS** | `/superadmin/exports/report.csv` exige `ADMIN_REPORT_READ` ; `/exports/report.csv` (legacy) exige `ADMIN_DASHBOARD_READ` pour le même contenu agrégé. Les deux sont des permissions admin, mais le niveau n'est pas aligné. |
@@ -64,7 +64,7 @@ Raison : les contrôles sécurité de la console Super Admin (permissions backen
 1. **Fusion du lot mélangé** (critique process) : séparer A/B/C avant tout merge.
 2. **Double source plans/annonces** : confusion opérateur tant que le cutover n'est pas fait.
 3. **PATCH plan destructif par défauts** : corrigé après audit (PASS ligne 21).
-4. **Doublons d'abonnements actifs** : décision produit + contrainte partielle.
+4. **Doublons d'abonnements actifs** : corrigé après audit (PASS ligne 19).
 5. **Expiration non automatisée** : accepter explicitement en V1 ou planifier le job.
 6. **Rate limiting** recherche/exports à renforcer.
 7. **Suite backend complète terminée après rapport** : 2 échecs hors lot (§6).
@@ -124,5 +124,5 @@ Aucun autre fichier de production modifié. Aucun fichier de test existant suppr
 **READY FOR REVIEW.**
 
 - Pas bloqué par une fuite de données prouvée.
-- Depuis la rédaction initiale : bug PATCH plan corrigé, suite backend complète exécutée (2 échecs hors lot), lot Super Admin isolé dans le commit local `6023631`. Restent avant merge : double source non basculée, passe PostgreSQL de la suite, décision produit unicité abonnement actif, et relecture du commit isolé.
+- Depuis la rédaction initiale : bug PATCH plan corrigé, suite backend complète exécutée (2 échecs hors lot), lot Super Admin isolé (`6023631`), passe PostgreSQL Super Admin verte (32/32), unicité d'abonnement actif appliquée (`d2188fd`, migration 0039), lot IA/landing isolé dans `06dd09b` (inclut 0037 — la chaîne Alembic est complète : tête unique `0039_subscription_active_uniqueness`). Restent avant merge : double source non basculée, fichiers exploratoires non suivis à exclure du merge, et relecture des commits.
 - **Aucune fusion, aucun push, aucun déploiement effectué.**
