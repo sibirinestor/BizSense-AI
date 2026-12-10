@@ -1,4 +1,4 @@
-import { useCallback, useMemo } from 'react'
+import { useCallback, useMemo, useState } from 'react'
 import { Icon } from '../../components/Icon.jsx'
 import { useAdminAuth } from '../auth/useAdminAuth.js'
 import { useAdminResource } from '../hooks/useAdminResource.js'
@@ -18,6 +18,7 @@ import {
   TRANSACTION_TYPE_LABELS,
 } from '../lib/adminDashboard.js'
 import { formatNumber } from '../../lib/format.js'
+import { AdminPeriodFilter } from '../components/AdminPeriodFilter.jsx'
 
 function DashboardSkeleton() {
   return (
@@ -35,6 +36,8 @@ function DashboardSkeleton() {
 
 export default function AdminDashboard() {
   const { api, permissions } = useAdminAuth()
+  const [overviewDays, setOverviewDays] = useState(30)
+  const overview = useAdminResource((signal) => api.superadminOverview({ days: overviewDays }, { signal }), { deps: [overviewDays], enabled: hasPermission(permissions, 'admin:dashboard:read') })
 
   const dashboard = useAdminResource((signal) =>
     api.dashboard({ signal }).then(normalizeDashboardPayload),
@@ -53,11 +56,12 @@ export default function AdminDashboard() {
   )
 
   const reloadAll = useCallback(() => {
+    overview.reload()
     dashboard.reload()
     integrations.reload()
     whatsapp.reload()
     audit.reload()
-  }, [dashboard.reload, integrations.reload, whatsapp.reload, audit.reload])
+  }, [dashboard.reload, integrations.reload, whatsapp.reload, audit.reload, overview.reload])
 
   const refreshing = [dashboard, integrations, whatsapp, audit].some((r) => r.status === 'refreshing')
 
@@ -207,6 +211,44 @@ export default function AdminDashboard() {
               empty="Aucun commerçant répertorié."
             />
           </section>
+
+          {hasPermission(permissions, 'admin:dashboard:read') ? (
+            <section className="admin-card" aria-label="Vue d’ensemble Super Admin">
+              <header className="admin-card__head">
+                <h2>Vue d’ensemble (période)</h2>
+                <span className="admin-meta">Source backend · aucun chiffre simulé</span>
+              </header>
+              <div className="admin-filters">
+                <AdminPeriodFilter days={overviewDays} onChange={setOverviewDays} />
+                {hasPermission(permissions, 'admin:report:read') ? (
+                  <button type="button" className="admin-btn admin-btn--ghost" onClick={() => api.downloadSuperadminReport(overviewDays)}>
+                    <Icon name="download" size={15} /> Export CSV agrégats
+                  </button>
+                ) : null}
+              </div>
+              {overview.status === 'loading' ? <div className="admin-skeleton admin-skeleton--panel" aria-busy="true" /> : overview.status === 'error' ? (
+                <AdminPanelState title="Vue d’ensemble" message={overview.error?.message || 'Vue d’ensemble indisponible.'} tone="danger" actionLabel="Réessayer" onAction={overview.reload} />
+              ) : overview.data ? (
+                <>
+                  <dl className="admin-kv admin-kv--compact">
+                    <div><dt>Transactions (période)</dt><dd>{formatNumber(overview.data.totals?.transactions_period || 0)}</dd></div>
+                    <div><dt>Volume confirmé (période)</dt><dd>{formatNumber(overview.data.totals?.transaction_volume_period || 0)} XOF</dd></div>
+                    <div><dt>Nouveaux commerçants</dt><dd>{formatNumber(overview.data.totals?.new_merchants_period || 0)}</dd></div>
+                    <div><dt>Commerçants actifs (période)</dt><dd>{formatNumber(overview.data.totals?.active_merchants_period || 0)}</dd></div>
+                    <div><dt>Plans actifs</dt><dd>{formatNumber(overview.data.totals?.subscription_plans_active || 0)}</dd></div>
+                  </dl>
+                  {(overview.data.alerts || []).length ? (
+                    <ul className="admin-permission-list">
+                      {overview.data.alerts.slice(0, 6).map((a, i) => (
+                        <li key={i}><span>{a.title}</span><span className="admin-meta">{a.level} · {a.count ?? ''}</span></li>
+                      ))}
+                    </ul>
+                  ) : <p className="admin-hint">Aucune alerte dérivée des signaux récents.</p>}
+                  <p className="admin-hint">Facturation : {overview.data.billing?.status || 'not_configured'} — {overview.data.billing?.message}</p>
+                </>
+              ) : null}
+            </section>
+          ) : null}
 
           {whatsapp.status === 'loading' ? (
             <AdminSkeletonSection label="Supervision WhatsApp" />

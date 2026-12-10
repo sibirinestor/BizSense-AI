@@ -17,6 +17,8 @@ from app.api.routes import (
     admin_integrations,
     admin_merchants,
     admin_roles,
+    admin_platform,
+    admin_superadmin,
     admin_settings,
     admin_support,
     admin_transactions,
@@ -632,6 +634,8 @@ app.include_router(admin_audit_logs.router)
 app.include_router(admin_roles.router)
 app.include_router(admin_settings.router)
 app.include_router(admin_support.router)
+app.include_router(admin_platform.router)
+app.include_router(admin_superadmin.router)
 app.include_router(ai_analyses.router)
 app.include_router(audit.router)
 app.include_router(financial_accounts.router)

@@ -146,7 +146,25 @@ export const ADMIN_DATA_ROUTES = Object.freeze([
     path: adminPath('subscriptions'),
     page: 'subscriptions',
     title: 'Abonnements',
-    permission: 'admin:settings:read',
+    permission: 'admin:subscription:read',
+  },
+  {
+    path: adminPath('billing'),
+    page: 'billing',
+    title: 'Facturation',
+    permission: 'admin:billing:read',
+  },
+  {
+    path: adminPath('content'),
+    page: 'content',
+    title: 'Contenu et annonces',
+    permission: 'admin:subscription:read',
+  },
+  {
+    path: adminPath('security'),
+    page: 'security',
+    title: 'Sécurité',
+    permission: 'admin:audit:read',
   },
 ])
 
@@ -173,6 +191,9 @@ const ROUTE_TITLES = Object.freeze({
   [adminPath('support')]: 'Support',
   [adminPath('reports')]: 'Rapports',
   [adminPath('subscriptions')]: 'Abonnements',
+  [adminPath('billing')]: 'Facturation',
+  [adminPath('content')]: 'Contenu et annonces',
+  [adminPath('security')]: 'Sécurité',
 })
 
 export function normalizeAdminPathname(pathname) {

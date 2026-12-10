@@ -1,3 +1,4 @@
+from app.models.admin_extra import SubscriptionPlan, BusinessSubscription, PlatformAnnouncement
 from app.models.accounting import AccountBalanceDeclaration, DailyAccountClose
 from app.models.admin import PlatformSetting, RolePermissionOverride
 from app.models.ai_analysis import AIFinancialAnalysis
@@ -38,6 +39,9 @@ from app.models.suppliers import Supplier, SupplierDebt, SupplierDebtPayment
 
 __all__ = [
     "AIBudgetReservation",
+    "SubscriptionPlan",
+    "BusinessSubscription",
+    "PlatformAnnouncement",
     "AIFinancialAnalysis",
     "AIQuota",
     "AIPrice",
