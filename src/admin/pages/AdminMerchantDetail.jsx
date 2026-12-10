@@ -117,6 +117,8 @@ export default function AdminMerchantDetail({ userId }) {
   const canWrite = hasPermission('admin:user:write')
   const canReadPhone = hasPermission('admin:pii:phone:read')
   const [statusAction, setStatusAction] = useState(null)
+  const [revokeOpen, setRevokeOpen] = useState(false)
+  const [revokedSessions, setRevokedSessions] = useState(false)
   const [confirmedStatus, setConfirmedStatus] = useState(null)
   const [phoneAction, setPhoneAction] = useState(false)
   const [phoneReason, setPhoneReason] = useState('')
@@ -130,6 +132,8 @@ export default function AdminMerchantDetail({ userId }) {
 
   useEffect(() => {
     setStatusAction(null)
+    setRevokeOpen(false)
+    setRevokedSessions(false)
     setConfirmedStatus(null)
   }, [userId])
 
@@ -166,6 +170,19 @@ export default function AdminMerchantDetail({ userId }) {
       const updated = normalizeMerchant(result)
       setConfirmedStatus(updated.is_active)
       setStatusAction(null)
+      reloadAll()
+    } catch (error) {
+      throw new Error(statusActionErrorMessage(error))
+    }
+  }
+
+  // Lot C : révocation des sessions marchandes existantes uniquement ;
+  // n'altère ni le statut ni aucune donnée financière du compte.
+  async function confirmRevokeSessions(reason) {
+    try {
+      await api.revokeMerchantSessions(userId, reason)
+      setRevokedSessions(true)
+      setRevokeOpen(false)
       reloadAll()
     } catch (error) {
       throw new Error(statusActionErrorMessage(error))
@@ -238,18 +255,29 @@ export default function AdminMerchantDetail({ userId }) {
             <span>Retour à la liste</span>
           </AdminLink>
           {canWrite && detail.data ? (
-            <button
-              type="button"
-              className={`admin-btn ${detail.data.is_active ? 'admin-btn--warn' : 'admin-btn--ok'}`}
-              onClick={() => {
-                setConfirmedStatus(null)
-                setStatusAction(detail.data.is_active ? 'suspended' : 'active')
-              }}
-              disabled={refreshing}
-            >
-              <Icon name="shield" size={15} />
-              {detail.data.is_active ? 'Suspendre' : 'Réactiver'}
-            </button>
+            <>
+              <button
+                type="button"
+                className={`admin-btn ${detail.data.is_active ? 'admin-btn--warn' : 'admin-btn--ok'}`}
+                onClick={() => {
+                  setConfirmedStatus(null)
+                  setStatusAction(detail.data.is_active ? 'suspended' : 'active')
+                }}
+                disabled={refreshing}
+              >
+                <Icon name="shield" size={15} />
+                {detail.data.is_active ? 'Suspendre' : 'Réactiver'}
+              </button>
+              <button
+                type="button"
+                className="admin-btn admin-btn--ghost"
+                onClick={() => { setRevokedSessions(false); setRevokeOpen(true) }}
+                disabled={refreshing}
+              >
+                <Icon name="shield" size={15} />
+                Révoquer les sessions
+              </button>
+            </>
           ) : null}
           <button
             type="button"
@@ -270,6 +298,16 @@ export default function AdminMerchantDetail({ userId }) {
           <div>
             <strong>Statut confirmé par le serveur.</strong>
             <p>Le compte est désormais {confirmedStatus ? 'actif' : 'suspendu'}.</p>
+          </div>
+        </div>
+      ) : null}
+
+      {revokedSessions ? (
+        <div className="admin-notice admin-notice--info" role="status">
+          <Icon name="check" size={17} />
+          <div>
+            <strong>Sessions révoquées par le serveur.</strong>
+            <p>Toutes les sessions marchandes existantes de ce compte sont invalides ; le statut du compte est inchangé.</p>
           </div>
         </div>
       ) : null}
@@ -327,6 +365,20 @@ export default function AdminMerchantDetail({ userId }) {
         confirmLabel={statusAction === 'suspended' ? 'Confirmer la suspension' : 'Confirmer la réactivation'}
         onCancel={() => setStatusAction(null)}
         onConfirm={confirmStatusAction}
+      />
+
+      <AdminReasonDialog
+        open={revokeOpen}
+        title="Révoquer les sessions de ce commerçant"
+        description="Toutes les sessions marchandes existantes du compte seront invalidées après validation du serveur."
+        consequences={[
+          'Le commerçant devra se reconnecter ; son mot de passe et son statut (actif ou suspendu) ne sont pas modifiés.',
+          'Aucune donnée de commerce, vente, dépense ou solde n’est modifiée par cette action.',
+          'L’action est journalisée avec son motif administratif.',
+        ]}
+        confirmLabel="Confirmer la révocation"
+        onCancel={() => setRevokeOpen(false)}
+        onConfirm={confirmRevokeSessions}
       />
     </div>
   )

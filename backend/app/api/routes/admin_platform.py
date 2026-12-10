@@ -169,7 +169,7 @@ def security_summary(
 def export_report(
     days: int = Query(default=30, ge=1, le=365),
     request: Request = None,  # type: ignore[assignment]
-    admin=Depends(require_admin_permission(Permission.ADMIN_DASHBOARD_READ)),
+    admin=Depends(require_admin_permission(Permission.ADMIN_REPORT_READ)),
     db: Session = Depends(get_db),
 ):
     content, filename = platform.export_report_csv(db, days=days)

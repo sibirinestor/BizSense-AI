@@ -16,7 +16,7 @@ function normalizeTickets(payload) {
 
 export default function AdminSupport() {
   const { api, hasPermission } = useAdminAuth()
-  const canWrite = hasPermission('admin:user:write')
+  const canWrite = hasPermission('admin:support:manage') || hasPermission('admin:user:write')
   const [filters, setFilters] = useState({ status: '', priority: '', page: 1, page_size: 25 })
   const [dialog, setDialog] = useState(null)
   const [form, setForm] = useState({ subject: '', body: '', priority: 'normal', status: 'open', comment: '' })

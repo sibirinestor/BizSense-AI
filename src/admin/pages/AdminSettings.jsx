@@ -164,10 +164,12 @@ export default function AdminSettings() {
                     <strong>{KEY_LABELS[key] || key}</strong>
                     <span>{formatValue(resource.data.settings[key])}</span>
                   </div>
-                  {canWrite ? (
+                  {canWrite && !(resource.data.readOnlyKeys || []).includes(key) ? (
                     <button type="button" className="admin-btn admin-btn--ghost admin-btn--sm" onClick={() => startEdit(key)}>
                       Modifier
                     </button>
+                  ) : (resource.data.readOnlyKeys || []).includes(key) ? (
+                    <span className="admin-meta">Lecture seule</span>
                   ) : null}
                 </li>
               ))}

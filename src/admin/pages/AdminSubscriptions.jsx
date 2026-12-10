@@ -1,11 +1,21 @@
 import { useState } from 'react'
 import { Icon } from '../../components/Icon.jsx'
+import { AdminReasonDialog } from '../components/index.js'
 import { useAdminAuth } from '../auth/useAdminAuth.js'
 import { useAdminResource } from '../hooks/useAdminResource.js'
 import { AdminPanelState, AdminTable } from '../components/index.js'
 
+const LIFECYCLE_LABELS = {
+  in_period: 'En période',
+  expired_pending: 'Période terminée (à clôturer)',
+  expired: 'Expiré',
+  closed: 'Clôturé',
+  open_ended: 'Sans fin de période',
+}
+
 const PERIODS = [{ value: 'monthly', label: 'Mensuel' }, { value: 'quarterly', label: 'Trimestriel' }, { value: 'yearly', label: 'Annuel' }, { value: 'one_time', label: 'Ponctuel' }]
 const STATUSES = ['trial', 'active', 'past_due', 'expired', 'cancelled', 'suspended']
+const ACTIVE_STATUSES = ['trial', 'active', 'past_due']
 const SOURCES = ['manual', 'trial', 'comp']
 
 export default function AdminSubscriptions() {
@@ -17,6 +27,7 @@ export default function AdminSubscriptions() {
   const [subForm, setSubForm] = useState({ business_id: '', plan_code: '', status: 'trial', source: 'manual', reason: '' })
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState(null)
+  const [lifecycleAction, setLifecycleAction] = useState(null) // { kind: 'close'|'renew', row }
 
   async function createPlan(e) {
     e.preventDefault(); setBusy(true); setError(null)
@@ -25,6 +36,23 @@ export default function AdminSubscriptions() {
   async function assign(e) {
     e.preventDefault(); setBusy(true); setError(null)
     try { await api.createSuperadminSubscription(subForm); setSubForm({ business_id: '', plan_code: '', status: 'trial', source: 'manual', reason: '' }); subs.reload() } catch (err) { setError(err?.message || "Impossible d'assigner l'abonnement.") } finally { setBusy(false) }
+  }
+
+  // Lot D : clôture/renouvellement explicites via AdminReasonDialog
+  // (motif strict + confirmation) ; seul le serveur confirme l'effet.
+  async function confirmLifecycleAction(reason) {
+    if (!lifecycleAction) return
+    try {
+      if (lifecycleAction.kind === 'close') {
+        await api.closeSuperadminSubscription(lifecycleAction.row.id, { reason })
+      } else {
+        await api.renewSuperadminSubscription(lifecycleAction.row.id, reason)
+      }
+      setLifecycleAction(null)
+      subs.reload()
+    } catch (err) {
+      throw new Error(err?.message || 'Action impossible.')
+    }
   }
 
   return (
@@ -81,6 +109,17 @@ export default function AdminSubscriptions() {
               { key: 'source', label: 'Source' },
               { key: 'amount_xof', label: 'Montant (XOF)' },
               { key: 'current_period_end', label: 'Fin période', render: (r) => r.current_period_end ? String(r.current_period_end).slice(0, 10) : '—' },
+              { key: 'lifecycle', label: 'Cycle', render: (r) => LIFECYCLE_LABELS[r.lifecycle?.state] || r.lifecycle?.state || '—' },
+              ...(canWrite ? [{
+                key: 'actions',
+                label: 'Actions',
+                render: (r) => ACTIVE_STATUSES.includes(r.status) ? (
+                  <span className="admin-row-actions">
+                    <button type="button" className="admin-btn admin-btn--ghost admin-btn--sm" disabled={busy} onClick={() => setLifecycleAction({ kind: 'renew', row: r })}>Renouveler</button>
+                    <button type="button" className="admin-btn admin-btn--ghost admin-btn--sm" disabled={busy} onClick={() => setLifecycleAction({ kind: 'close', row: r })}>Clôturer</button>
+                  </span>
+                ) : '—',
+              }] : []),
             ]}
             rows={subs.data?.items || []}
             rowKey={(r) => r.id}
@@ -99,6 +138,21 @@ export default function AdminSubscriptions() {
           </form>
         ) : null}
       </section>
+
+      <AdminReasonDialog
+        open={Boolean(lifecycleAction)}
+        title={lifecycleAction?.kind === 'close' ? 'Clôturer l’abonnement' : 'Renouveler l’abonnement'}
+        description={lifecycleAction?.kind === 'close'
+          ? 'L’abonnement actif passera au statut « expiré ». Aucun paiement n’est impliqué.'
+          : 'La fin de période sera prolongée de manière explicite. Le montant assigné (snapshot) ne change pas.'}
+        consequences={[
+          'Aucune donnée de commerce, vente, dépense ou solde n’est modifiée.',
+          'L’action est journalisée avec son motif administratif.',
+        ]}
+        confirmLabel={lifecycleAction?.kind === 'close' ? 'Confirmer la clôture' : 'Confirmer le renouvellement'}
+        onCancel={() => setLifecycleAction(null)}
+        onConfirm={confirmLifecycleAction}
+      />
     </div>
   )
 }

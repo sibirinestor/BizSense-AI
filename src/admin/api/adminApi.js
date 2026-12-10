@@ -274,6 +274,22 @@ export function createAdminApi({
     return get('/api/admin/ai-budgets', options)
   }
 
+  // Lot I (§13) : grille tarifaire versionnée, lecture + publication auditée
+  // (garde backend ADMIN_SETTINGS_WRITE). Aucun tarif n'est pré-rempli par
+  // l'UI : sans grille publiée, le coût estimé reste « non calculable ».
+  function aiPrices(params = {}, options = {}) {
+    const query = buildQuery(params, ['provider', 'model', 'active_only'])
+    return get(`/api/admin/ai-prices${query ? `?${query}` : ''}`, options)
+  }
+
+  function updateAiPrice(payload, options = {}) {
+    return authenticatedRequest('/api/admin/ai-prices', {
+      ...options,
+      method: 'PUT',
+      body: payload,
+    })
+  }
+
   function updateAiBudget(payload, options = {}) {
     return authenticatedRequest('/api/admin/ai-budgets', {
       ...options,
@@ -503,6 +519,19 @@ export function createAdminApi({
     return get(`/api/admin/merchants/${id}/security-events${query ? `?${query}` : ''}`, options)
   }
 
+  // Lot C : révocation des sessions marchand (motif backend obligatoire >= 3).
+  // Le client impose le meme motif strict (15 caracteres) que les autres
+  // actions sensibles admin ; le backend reste l'autorite finale.
+  function revokeMerchantSessions(userId, reason, options = {}) {
+    const id = requireMerchantId(userId)
+    const cleanedReason = cleanMerchantReason(reason)
+    return authenticatedRequest(`/api/admin/superadmin/merchants/${id}/revoke-sessions`, {
+      ...options,
+      method: 'POST',
+      body: { reason: cleanedReason },
+    })
+  }
+
   function merchantAdminActions(userId, params = {}, options = {}) {
     const id = requireMerchantId(userId)
     const query = buildMerchantQuery(params)
@@ -532,9 +561,35 @@ export function createAdminApi({
   function createSuperadminSubscription(payload, options = {}) {
     return authenticatedRequest('/api/admin/superadmin/subscriptions', { ...options, method: 'POST', body: payload })
   }
+  // Lot D : cycle de vie explicite (motif backend obligatoire >= 3).
+  // Aucun paiement n'est impliqué : clôture/renouvellement manuels, audités.
+  function closeSuperadminSubscription(subscriptionId, payload = {}, options = {}) {
+    const id = requireResourceId(subscriptionId, 'abonnement')
+    const reason = cleanMerchantReason(payload?.reason)
+    return authenticatedRequest(`/api/admin/superadmin/subscriptions/${id}/close`, {
+      ...options,
+      method: 'POST',
+      body: { reason, target_status: payload?.target_status || 'expired' },
+    })
+  }
+  function renewSuperadminSubscription(subscriptionId, reason, options = {}) {
+    const id = requireResourceId(subscriptionId, 'abonnement')
+    const cleanedReason = cleanMerchantReason(reason)
+    return authenticatedRequest(`/api/admin/superadmin/subscriptions/${id}/renew`, {
+      ...options,
+      method: 'POST',
+      body: { reason: cleanedReason },
+    })
+  }
   function superadminAnnouncements(options = {}) { return get('/api/admin/superadmin/announcements', options) }
   function createSuperadminAnnouncement(payload, options = {}) {
     return authenticatedRequest('/api/admin/superadmin/announcements', { ...options, method: 'POST', body: payload })
+  }
+  // Lot E (§9) : édition/publication partielle d'une annonce SQL, auditée côté
+  // backend. Aucun envoi externe (stockage seul).
+  function updateSuperadminAnnouncement(id, payload, options = {}) {
+    const announcementId = requireResourceId(id, 'annonce')
+    return authenticatedRequest(`/api/admin/superadmin/announcements/${announcementId}`, { ...options, method: 'PATCH', body: payload })
   }
   function superadminBilling(options = {}) { return get('/api/admin/superadmin/billing', options) }
   function superadminBusinessDetail(id, options = {}) {
@@ -619,6 +674,7 @@ export function createAdminApi({
     setMerchantStatus,
     merchantSecurityEvents,
     merchantAdminActions,
+    revokeMerchantSessions,
     superadminOverview,
     globalSearch,
     superadminPlans,
@@ -626,8 +682,11 @@ export function createAdminApi({
     updateSuperadminPlan,
     superadminSubscriptions,
     createSuperadminSubscription,
+    closeSuperadminSubscription,
+    renewSuperadminSubscription,
     superadminAnnouncements,
     createSuperadminAnnouncement,
+    updateSuperadminAnnouncement,
     superadminBilling,
     superadminBusinessDetail,
     securitySummary,

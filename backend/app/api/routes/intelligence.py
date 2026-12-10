@@ -8,6 +8,7 @@ from sqlalchemy.orm import Session
 from app.api.deps import get_current_user, get_db, require_permission
 from app.services.authorization_service import resolve_business_id as _resolve_business_id
 from app.core.rbac import Permission
+from app.services import business_membership_service as teamSvc
 from app.models.intelligence import BusinessNotification, BusinessReport
 from app.schemas.intelligence import (
     NotificationList,
@@ -118,9 +119,22 @@ def put_notification_preferences(
     payload: NotificationPreferenceUpdate,
     db: Session = Depends(get_db),
     current_user=Depends(get_current_user),
-    _=Depends(require_permission(Permission.FINANCE_READ)),
+    _=Depends(require_permission(Permission.FINANCE_WRITE)),
+    business_id: str | None = Query(None),
 ):
-    business_id = _resolve_business_id(db, current_user, None)
+    resolved = _resolve_business_id(db, current_user, business_id)
+    business_id = resolved
+    # §7 : une écriture exige FINANCE_WRITE au niveau commerce. Les rôles
+    # d’adhésion (VIEWER lecture seule) passent par has_membership_permission
+    # ; les fondateurs sont reconnus owner implicitement. Le garde global
+    # ci-dessus reste en défense en profondeur (MERCHANT_OWNER plateforme).
+    from app.models.merchant import Business
+
+    biz = db.get(Business, business_id)
+    if biz is not None and not teamSvc.has_membership_permission(
+        db, business=biz, user=current_user, permission=Permission.FINANCE_WRITE
+    ):
+        raise HTTPException(status_code=403, detail="Permission denied")
     return update_preferences(db, business_id, payload)
 
 

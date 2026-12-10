@@ -310,6 +310,48 @@ def require_admin_permission(permission: Permission):
     return _check
 
 
+def require_admin_any_permission(permissions):
+    """Comme `require_admin_permission`, mais accepte l'une des permissions.
+
+    Usage Lot F (tickets support) : `admin:support:manage` (rôle SUPPORT)
+    ou `admin:user:write` (rôle ADMIN) — alignement additif, aucun rôle ne
+    perd un droit existant. L'audit de refus reste `admin.rbac.denied`.
+    """
+    permissions = tuple(permissions)
+
+    def _check(
+        request: Request,
+        current_user: User = Depends(get_current_admin_user),
+        db: Session = Depends(get_db),
+    ) -> User:
+        if not any(has_admin_permission(db, current_user, p) for p in permissions):
+            try:
+                record_audit(
+                    db,
+                    action="admin.rbac.denied",
+                    resource_type="admin_endpoint",
+                    resource_id="|".join(p.value for p in permissions),
+                    actor=current_user,
+                    request=request,
+                    status="denied",
+                    metadata={
+                        "permissions": [p.value for p in permissions],
+                        "method": request.method,
+                        "path": request.url.path,
+                    },
+                )
+                db.commit()
+            except Exception:
+                db.rollback()
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Permission denied",
+            )
+        return current_user
+
+    return _check
+
+
 def require_permission(permission: Permission):
     """Dependency factory enforcing the backend permission matrix."""
 

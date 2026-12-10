@@ -60,6 +60,14 @@ export default function AdminAI() {
     (signal) => api.aiReadiness({ signal }),
     { deps: [] },
   )
+  const pricesResource = useAdminResource(
+    (signal) => api.aiPrices({}, { signal }),
+    { deps: [] },
+  )
+  const [priceForm, setPriceForm] = useState({ provider: '', model: '', pricingUnit: 'per_million_tokens', inputPrice: '', outputPrice: '', unitPrice: '', currency: 'USD' })
+  const [priceBusy, setPriceBusy] = useState(false)
+  const [priceError, setPriceError] = useState(null)
+  const [priceSaved, setPriceSaved] = useState(false)
   const [quotaForm, setQuotaForm] = useState({ merchantId: '', feature: GLOBAL_FEATURE, limit: '' })
   const [quotaBusy, setQuotaBusy] = useState(false)
   const [quotaError, setQuotaError] = useState(null)
@@ -79,6 +87,8 @@ export default function AdminAI() {
   const quotaData = quotaResource.data
   const quotas = quotaData?.quotas || []
   const budgets = budgetResource.data?.budgets || []
+  const prices = pricesResource.data?.prices || []
+  const budgetAlerts = budgetResource.data?.alerts || []
   const quotaAlerts = quotaData?.alerts || []
   const timeouts = quotaData?.timeouts || {}
   const period = quotas[0] || null
@@ -131,6 +141,32 @@ export default function AdminAI() {
       setMaintenanceError(operationsErrorMessage(error, 'La réconciliation n’a pas pu être exécutée.'))
     } finally {
       setMaintenanceBusy(false)
+    }
+  }
+
+  async function savePrice(event) {
+    event.preventDefault()
+    setPriceBusy(true)
+    setPriceError(null)
+    setPriceSaved(false)
+    try {
+      const perCall = priceForm.pricingUnit !== 'per_million_tokens'
+      await api.updateAiPrice({
+        provider: priceForm.provider.trim(),
+        model: priceForm.model.trim(),
+        pricing_unit: priceForm.pricingUnit,
+        input_price_per_million: perCall ? 0 : Number(priceForm.inputPrice || 0),
+        output_price_per_million: perCall ? 0 : Number(priceForm.outputPrice || 0),
+        unit_price: perCall ? Number(priceForm.unitPrice || 0) : null,
+        currency: priceForm.currency.trim() || 'USD',
+      })
+      setPriceSaved(true)
+      pricesResource.reload()
+      usageResource.reload()
+    } catch (error) {
+      setPriceError(operationsErrorMessage(error, 'Le tarif n’a pas pu être publié.'))
+    } finally {
+      setPriceBusy(false)
     }
   }
 
@@ -442,6 +478,78 @@ export default function AdminAI() {
             ) : null}
           </section>
 
+          <section className="admin-card" aria-label="Tarifs IA">
+            <header className="admin-card__head"><h2>Tarifs IA</h2></header>
+            {prices.length > 0 ? (
+              <ul className="admin-breakdown">
+                {prices.map((price) => (
+                  <li key={price.id} className="admin-breakdown__row">
+                    <div className="admin-breakdown__head">
+                      <span className="admin-breakdown__label">{price.provider} · {price.model}</span>
+                      <span className="admin-breakdown__value">
+                        {price.pricing_unit === 'per_million_tokens'
+                          ? `${price.input_price_per_million} / ${price.output_price_per_million} par million de tokens ${price.currency}`
+                          : `${price.unit_price} par unité (${price.pricing_unit}) ${price.currency}`} · {price.is_active ? 'actif' : 'clos'} · depuis {formatDay(price.effective_from)}
+                      </span>
+                    </div>
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              <p className="admin-empty">Aucun tarif publié : le coût estimé reste indisponible.</p>
+            )}
+            {pricesResource.status === 'error' ? (
+              <p className="admin-hint">Tarifs indisponibles : {operationsErrorMessage(pricesResource.error, 'Les tarifs IA n’ont pas pu être chargés.')} {pricesResource.data?.note || ''}</p>
+            ) : null}
+            {pricesResource.data?.note ? <p className="admin-hint">{pricesResource.data.note}</p> : null}
+            {canWriteQuota ? (
+              <form className="admin-filters" onSubmit={savePrice}>
+                <label className="admin-field">
+                  <span className="admin-field__label">Fournisseur</span>
+                  <input className="admin-input" required value={priceForm.provider} onChange={(event) => setPriceForm((c) => ({ ...c, provider: event.target.value }))} />
+                </label>
+                <label className="admin-field">
+                  <span className="admin-field__label">Modèle</span>
+                  <input className="admin-input" required value={priceForm.model} onChange={(event) => setPriceForm((c) => ({ ...c, model: event.target.value }))} />
+                </label>
+                <label className="admin-field">
+                  <span className="admin-field__label">Unité de prix</span>
+                  <select className="admin-input admin-select" value={priceForm.pricingUnit} onChange={(event) => setPriceForm((c) => ({ ...c, pricingUnit: event.target.value }))}>
+                    <option value="per_million_tokens">Par million de tokens</option>
+                    <option value="per_minute_audio">Par minute audio</option>
+                    <option value="per_call">Par appel</option>
+                  </select>
+                </label>
+                {priceForm.pricingUnit === 'per_million_tokens' ? (
+                  <>
+                    <label className="admin-field">
+                      <span className="admin-field__label">Prix entrée / million</span>
+                      <input className="admin-input" type="number" min="0" step="0.00000001" required value={priceForm.inputPrice} onChange={(event) => setPriceForm((c) => ({ ...c, inputPrice: event.target.value }))} />
+                    </label>
+                    <label className="admin-field">
+                      <span className="admin-field__label">Prix sortie / million</span>
+                      <input className="admin-input" type="number" min="0" step="0.00000001" required value={priceForm.outputPrice} onChange={(event) => setPriceForm((c) => ({ ...c, outputPrice: event.target.value }))} />
+                    </label>
+                  </>
+                ) : (
+                  <label className="admin-field">
+                    <span className="admin-field__label">Prix par unité</span>
+                    <input className="admin-input" type="number" min="0" step="0.00000001" required value={priceForm.unitPrice} onChange={(event) => setPriceForm((c) => ({ ...c, unitPrice: event.target.value }))} />
+                  </label>
+                )}
+                <label className="admin-field">
+                  <span className="admin-field__label">Devise</span>
+                  <input className="admin-input" value={priceForm.currency} onChange={(event) => setPriceForm((c) => ({ ...c, currency: event.target.value }))} />
+                </label>
+                <button type="submit" className="admin-btn admin-btn--primary" disabled={priceBusy}>
+                  Publier le tarif
+                </button>
+                {priceSaved ? <p className="admin-hint">Tarif publié et journalisé.</p> : null}
+                {priceError ? <p className="admin-field__error" role="alert">{priceError}</p> : null}
+              </form>
+            ) : null}
+          </section>
+
           <section className="admin-card" aria-label="Budgets IA">
             <header className="admin-card__head"><h2>Budgets financiers IA</h2></header>
             {budgets.length > 0 ? (
@@ -464,6 +572,11 @@ export default function AdminAI() {
             )}
             {budgetResource.status === 'error' ? (
               <p className="admin-hint">Budgets indisponibles : {operationsErrorMessage(budgetResource.error, 'Les budgets IA n’ont pas pu être chargés.')}</p>
+            ) : null}
+            {budgetAlerts.length > 0 ? (
+              <p className="admin-hint">
+                Alertes budgets : {budgetAlerts.map((alert) => `${alert.scope_type}${alert.merchant_id ? ` · ${alert.merchant_id}` : ''}${alert.feature ? ` · ${alert.feature}` : ''} — ${alert.status} (${alert.used_amount}/${alert.limit_amount} ${alert.currency || ''})`).join(', ')}
+              </p>
             ) : null}
 
             {canWriteQuota ? (

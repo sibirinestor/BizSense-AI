@@ -218,6 +218,9 @@ export function normalizePlatformSettings(payload) {
   return {
     settings: payload.settings,
     allowedKeys: requiredStringList(payload, 'allowed_keys'),
+    // Lot H (§12) : le backend déclare les clés en lecture seule
+    // (p. ex. `terms.version`) ; l'UI ne doit pas proposer leur édition.
+    readOnlyKeys: Array.isArray(payload.read_only_keys) ? payload.read_only_keys : [],
     note: requiredString(payload, 'note', { nullable: true }),
   }
 }

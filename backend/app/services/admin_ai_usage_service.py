@@ -400,6 +400,9 @@ def get_ai_usage_summary(db: Session, days: int = 30) -> dict[str, Any]:
         alert = _quota_alert(quota)
         if alert is not None:
             alerts.append(alert)
+        global_alert = _unlimited_global_alert(quota)
+        if global_alert is not None:
+            alerts.append(global_alert)
 
     return {
         "period_days": max(1, days),

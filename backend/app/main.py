@@ -28,6 +28,7 @@ from app.api.routes import (
     assistant_voice,
     audit,
     auth,
+    business_team,
     categories,
     conversations,
     customers,
@@ -652,6 +653,7 @@ app.add_middleware(
 app.include_router(health.router)
 app.include_router(privacy.router)
 app.include_router(auth.router)
+app.include_router(business_team.router)
 app.include_router(verification.router, prefix="/api/auth/verification")
 app.include_router(verification.router, prefix="/auth/verification")
 app.include_router(onboarding.router)

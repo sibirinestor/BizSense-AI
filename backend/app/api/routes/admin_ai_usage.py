@@ -308,8 +308,27 @@ def admin_ai_budgets(
 ):
     """Budgets financiers de la période courante (global, marchands, fonctionnalités)."""
     rows = ai_budget_service.list_budgets(db)
+    budgets = [ai_budget_service.budget_status(row) for row in rows]
+    alerts = []
+    for budget in budgets:
+        status = budget.get("status")
+        if status in {"warning", "critical", "exceeded"}:
+            alerts.append(
+                {
+                    "type": f"budget_{status}",
+                    "scope_type": budget.get("scope_type"),
+                    "merchant_id": budget.get("merchant_id"),
+                    "feature": budget.get("feature"),
+                    "status": status,
+                    "limit_amount": budget.get("limit_amount"),
+                    "used_amount": budget.get("used_amount"),
+                    "currency": budget.get("currency"),
+                    "percent": budget.get("percent"),
+                }
+            )
     return {
-        "budgets": [ai_budget_service.budget_status(row) for row in rows],
+        "budgets": budgets,
+        "alerts": alerts,
         "note": (
             "Les montants sont conservés dans leur devise d'origine. Aucune conversion "
             "implicite n'est effectuée entre devises différentes."
