@@ -9,7 +9,8 @@ from datetime import datetime
 
 from zoneinfo import ZoneInfo
 
-from app.schemas.transaction import PendingConfirmationPayload
+from app.models.enums import TransactionType
+from app.schemas.transaction import PendingConfirmationPayload, TransactionOperationDraft
 from app.services.message_processor import _merge_clarification_answer
 from app.services.transaction_extraction import DeterministicTransactionExtractor
 
@@ -121,3 +122,140 @@ def test_repayment_not_sale():
     # Ne doit pas être transformé silencieusement en vente.
     if r.operations:
         assert r.operations[0].transaction_type.value != "cash_sale"
+
+# ---------------------------------------------------------------------------
+# Transcript réel (10/12/2026) — dépense classée vente, client demandé deux
+# fois, description « Précision: ... » dupliquée avec « .. ».
+# ---------------------------------------------------------------------------
+
+
+def _customer_payload() -> PendingConfirmationPayload:
+    return PendingConfirmationPayload(
+        source_text="Moussa a pris un crédit de 5000 francs.",
+        operations=[
+            TransactionOperationDraft(
+                operation_index=1,
+                transaction_type=TransactionType.CREDIT_SALE,
+                amount=5000,
+                occurred_at=datetime.now(ZoneInfo("Africa/Lome")),
+                needs_clarification=True,
+                clarification_question="Quel est le nom du client pour cette vente à crédit ?",
+            )
+        ],
+    )
+
+
+def test_fait_une_depense_is_expense_not_sale():
+    r = _extract("j'ai fait une dépense de 18000 francs tout en espèces")
+    assert r.operations, r.errors
+    assert r.operations[0].transaction_type == TransactionType.EXPENSE
+    assert r.operations[0].amount == 18000
+
+
+def test_customer_sentence_answer_merges_canonically_once():
+    merged = _merge_clarification_answer(
+        "Moussa a pris un crédit de 5000 francs.",
+        "Le nom du client, c'est Moussa.",
+        _customer_payload(),
+    )
+    assert ".." not in merged
+    assert merged.count("Précision") == 1
+    assert "pour le client Moussa" in merged
+    # La fusion doit suffire : plus de seconde demande du nom du client.
+    result = _extract(merged)
+    assert result.operations
+    op = result.operations[0]
+    assert (op.customer_name or "").lower() == "moussa"
+    assert not op.needs_clarification
+
+
+def test_credit_customer_detected_from_sentence_precision():
+    r = _extract(
+        "Moussa a pris un crédit de 5000 francs. "
+        "Précision: Le nom du client, c'est Moussa"
+    )
+    assert r.operations, r.errors
+    op = r.operations[0]
+    assert (op.customer_name or "").lower() == "moussa"
+
+
+def test_precision_join_no_double_period_and_no_duplicate():
+    src = "j ai vendu 25 000."
+    m1 = _merge_clarification_answer(src, "en espèces", _payload())
+    assert ".." not in m1
+    assert m1.count("Précision") == 1
+    m2 = _merge_clarification_answer(m1, "en espèces", _payload())
+    assert m2.count("Précision") == 1
+    assert ".." not in m2
+
+
+# ---------------------------------------------------------------------------
+# Audit d'intégration tranche bot — formulations contradictoires, opérations
+# multiples et réponses client ambiguës (issues du transcript réel).
+# ---------------------------------------------------------------------------
+
+
+def test_contradictory_expense_and_sale_split_into_two_operations():
+    r = _extract("j'ai fait une dépense de 18000 francs et vendu 5000 cash")
+    assert r.operations, r.errors
+    kinds = [(op.transaction_type, op.amount) for op in r.operations]
+    assert (TransactionType.EXPENSE, 18000) in kinds
+    assert (TransactionType.CASH_SALE, 5000) in kinds
+
+
+def test_transcript_three_sentences_never_misclassifies_silently():
+    # Dictée réelle : vente 50 000 (sans moyen de paiement), dépense 18 000
+    # cash, crédit 5 000. Le chemin déterministe multi-opérations doit soit
+    # classer chaque fragment correctement, soit demander une clarification —
+    # jamais transformer la dépense de 18 000 en vente silencieusement.
+    r = _extract(
+        "J'ai vendu 50000 francs dans la journée. "
+        "J'ai fait une dépense de 18000 francs tout en espèces. "
+        "Moussa a pris un crédit de 5000 francs."
+    )
+    ops = r.operations or []
+    assert all(
+        op.amount != 18000 or op.transaction_type == TransactionType.EXPENSE
+        for op in ops
+    )
+    if not ops:
+        assert r.needs_clarification
+
+
+def test_ambiguous_customer_answers_are_not_invented():
+    # Pronoms et désignations génériques ne sont pas des noms de client :
+    # aucun faux client (« Meme », « lui »…) ne doit passer sans clarification.
+    for ans in ["le client", "lui", "le même client", "ce client"]:
+        merged = _merge_clarification_answer(
+            "Moussa a pris un crédit de 5000 francs.", ans, _customer_payload()
+        )
+        result = _extract(merged)
+        assert result.operations, (ans, result.errors)
+        op = result.operations[0]
+        assert not op.customer_name, (ans, op.customer_name)
+        assert op.needs_clarification, ans
+
+
+def test_customer_answer_cest_kossi_canonical():
+    merged = _merge_clarification_answer(
+        "Moussa a pris un crédit de 5000 francs.", "c'est Kossi", _customer_payload()
+    )
+    assert "pour le client Kossi" in merged
+    assert "client c'est" not in merged.lower()
+    result = _extract(merged)
+    assert result.operations
+    assert (result.operations[0].customer_name or "").lower() == "kossi"
+
+
+def test_customer_answer_bundled_with_payment():
+    merged = _merge_clarification_answer(
+        "Moussa a pris un crédit de 5000 francs.",
+        "Kossi, en espèces",
+        _customer_payload(),
+    )
+    assert "pour le client Kossi" in merged
+    result = _extract(merged)
+    assert result.operations
+    op = result.operations[0]
+    assert (op.customer_name or "").lower() == "kossi"
+    assert op.payment_method.value == "cash"

@@ -1272,6 +1272,87 @@ def _has_amount(text: str) -> bool:
     return bool(find_word_amounts(text))
 
 
+def _append_precision(source_text: str, fragment: str, *, label: str = "Précision") -> str:
+    """Ajoute « Précision: … » sans « .. » ni répétition identique.
+
+    La source se termine souvent par « . » (dictée transcrite) : joindre avec
+    « . Précision » donnait « .. Précision » dans l'aperçu. Si le même
+    fragment est déjà présent, on ne le recopie pas (réponse répétée ou
+    double fusion après une clarification déjà appliquée)."""
+    clean = (fragment or "").strip()
+    source = (source_text or "").strip()
+    if not clean:
+        return source
+    collapsed_source = re.sub(r"\s+", " ", source).lower()
+    if re.sub(r"\s+", " ", clean).lower() in collapsed_source:
+        return source
+    base = re.sub(r"[.\s]+$", "", source)
+    if not base:
+        return f"{label}: {clean}".strip()
+    return f"{base}. {label}: {clean}".strip()
+
+
+_CUSTOMER_SENTENCE_RE = re.compile(
+    r"(?:le\s+nom\s+du\s+client|nom\s+du\s+client|le\s+client|client)\s*(?:,|:\s*|-)?\s*"
+    r"(?:c['’]est|est)?\s*[:\-]?\s*"
+    r"([A-Za-zÀ-ÿ'’\-]+(?:\s+[A-Za-zÀ-ÿ'’\-]+){0,2})",
+    re.IGNORECASE,
+)
+
+
+_GENERIC_CLIENT_WORDS = {
+    "le", "la", "les", "client", "cliente", "lui", "elle", "même", "meme",
+    "celui", "celle", "ce", "cet", "cette",
+    "cash", "momo", "mobile", "money", "flooz", "tmoney",
+    "espèce", "espèces", "espece", "especes", "liquide", "en", "au", "par",
+}
+
+_CUSTOMER_BUNDLED_PAYMENT_RE = re.compile(
+    r"^([A-Za-zÀ-ÿ'’\-]+(?:\s+[A-Za-zÀ-ÿ'’\-]+){0,2})\s*,\s*(?:en|au|par)?\s*"
+    r"(?:espèces?|cash|liquide|mobile money|momo|flooz|tmoney)\s*$",
+    re.IGNORECASE,
+)
+_CUSTOMER_CEST_RE = re.compile(
+    r"^(?:c['’]est|est)\s+([A-Za-zÀ-ÿ'’\-]+(?:\s+[A-Za-zÀ-ÿ'’\-]+){0,2})\s*\.?$",
+    re.IGNORECASE,
+)
+
+
+def _is_generic_client_answer(name: str) -> bool:
+    """Pronom ou désignation générique (« lui », « le même client », « cash ») :
+    jamais un nom de client inventé (sinon « Meme » devient un client)."""
+    words = re.findall(r"[A-Za-zÀ-ÿ'’\-]+", (name or "").lower())
+    return not words or all(word in _GENERIC_CLIENT_WORDS for word in words)
+
+
+def _customer_name_from_answer(clean: str) -> str | None:
+    """Nom seul (« Moussa »), phrase (« Le nom du client, c'est Moussa »),
+    « c'est Moussa » ou nom groupé avec le paiement (« Kossi, en espèces »)."""
+    text = (clean or "").strip().rstrip(".")
+    if not text or re.search(r"\d", text):
+        return None
+    for pattern in (_CUSTOMER_BUNDLED_PAYMENT_RE, _CUSTOMER_CEST_RE):
+        match = pattern.match(text)
+        if match:
+            name = match.group(1).strip(" .,!?:;")
+            if name and not _is_generic_client_answer(name):
+                return name
+            return None
+    if _NAME_ANSWER_RE.fullmatch(text):
+        return None if _is_generic_client_answer(text) else text
+    match = _CUSTOMER_SENTENCE_RE.search(text)
+    if not match:
+        return None
+    name = match.group(1).strip(" .,!?:;")
+    if (
+        not name
+        or _is_generic_client_answer(name)
+        or _PAYMENT_OR_TYPE_WORDS_RE.search(name.lower())
+    ):
+        return None
+    return name
+
+
 def _merge_clarification_answer(source_text: str, answer: str, payload: PendingConfirmationPayload) -> str:
     """Merge a short answer into the original message without losing its context.
 
@@ -1288,24 +1369,28 @@ def _merge_clarification_answer(source_text: str, answer: str, payload: PendingC
         for op in payload.operations
     )
     clean = answer.strip()
-    if (
-        asks_customer
-        and clean
-        and _NAME_ANSWER_RE.fullmatch(clean)
-        and not re.search(r"\d", clean)
-        and not _PAYMENT_OR_TYPE_WORDS_RE.search(clean.lower())
-    ):
-        return f"{source_text}. Précision: pour le client {clean}".strip()
+    if asks_customer and clean:
+        customer_name = _customer_name_from_answer(clean)
+        if customer_name:
+            fragment = f"pour le client {customer_name}"
+            bundled = _CUSTOMER_BUNDLED_PAYMENT_RE.match(clean.strip().rstrip("."))
+            if bundled:
+                # « Kossi, en espèces » : le paiement groupé fait partie de la
+                # réponse, on le conserve au lieu de le perdre.
+                tail = clean.strip().rstrip(".")[bundled.end(1):].strip(" ,")
+                if tail:
+                    fragment += f", {tail}"
+            return _append_precision(source_text, fragment)
 
     lowered = clean.lower()
     is_correction = any(cue in lowered for cue in _CORRECTION_CUES) and _has_amount(clean)
     if is_correction:
         stripped = _strip_amounts(source_text)
         if stripped:
-            return f"{stripped}. Précision (remplace le montant): {clean}".strip()
+            return _append_precision(stripped, clean, label="Précision (remplace le montant)")
         return f"Précision (remplace le montant): {clean}".strip()
 
-    return f"{source_text}. Précision: {clean}".strip()
+    return _append_precision(source_text, clean)
 
 
 _CONSULTATION_START_RE = re.compile(
@@ -1922,7 +2007,7 @@ async def _handle_clarification(
                 merged_text = text
             cancel_pending(db, pending=pending)
     elif source_text:
-        merged_text = f"{source_text}. Précision: {text.strip()}".strip()
+        merged_text = _append_precision(source_text, text.strip())
 
     extraction = extractor.extract(merged_text)
     return await _handle_extraction_result(db, provider, conversation, wa_id, extraction, inbound)

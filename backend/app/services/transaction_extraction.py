@@ -372,6 +372,11 @@ def _detect_customer_name(text: str, tx_type: TransactionType) -> str | None:
         r"\bcredit\s+(?:a|au|pour)\s+([a-z][a-z\-']+(?:\s+[a-z][a-z\-']+){0,2})",
         # « vendu à crédit 10 000 à Koffi » : le nom vient après le montant.
         r"\bcredit\b[^.]*\b(?:a|au|pour)\s+([a-z][a-z\-']+(?:\s+[a-z][a-z\-']+){0,2})",
+        # Réponse à la question « quel client ? » sous forme de phrase complète
+        # (« Le nom du client, c'est Moussa ») : sans ces motifs, le nom est
+        # perdu et la même question est reposée (vu en réel le 10/12/2026).
+        r"\bnom\s+du\s+client\s*(?:,\s*)?(?:c\s*'?est|est)?\s*[:\-]?\s*([a-z][a-z\-']+(?:\s+[a-z][a-z\-']+){0,2})",
+        r"\bclient\s*(?:,\s*)?(?:c\s*'?est|est)\s+([a-z][a-z\-']+(?:\s+[a-z][a-z\-']+){0,2})",
         r"\bclient\s+([a-z][a-z\-']+(?:\s+[a-z][a-z\-']+){0,2})",
     ]
     for pattern in patterns:
@@ -682,6 +687,14 @@ def _looks_like_owner_contribution(text: str) -> bool:
 
 
 def _looks_like_sale(text: str) -> bool:
+    # « J'ai fait une dépense de 18 000 » : le mot dépense explicite l'emporte
+    # sur le « j'ai fait » générique, sinon une dépense dictée devient une
+    # vente cash (vu en réel le 10/12/2026). Un vrai verbe de vente
+    # (« vendu », « vente », « encaissé ») reste prioritaire.
+    if _contains_any(text, ["depense"]) and not _contains_any(
+        text, ["vendu", "vendre", "vente", "encaisse", "encaissement"]
+    ):
+        return False
     # « J'ai reçu 20 000 sur TMoney » décrit un encaissement de vente. Les
     # remboursements et les ventes à crédit sont détectés avant, donc ce motif
     # ne les capture pas.

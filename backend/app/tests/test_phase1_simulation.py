@@ -658,3 +658,21 @@ def test_webhook_placeholder_not_configured(client):
     resp = client.get("/webhooks/whatsapp", params={"hub.mode": "subscribe", "hub.verify_token": "x", "hub.challenge": "123"})
     assert resp.status_code == 503
     assert "simulate" in resp.json()["detail"].lower()
+
+
+def test_invalid_answer_then_confirm_writes_once(client):
+    number = "+22890000040"
+    _send(client, number, "Bonjour")
+    _send(client, number, "J'ai vendu 5000 cash")
+
+    bad = _send(client, number, "n'importe quoi")
+    assert "pas compris" in bad["outbound_messages"][0]["body_text"].lower()
+    assert client.get("/api/transactions").json() == []
+
+    confirmed = _send(client, number, "1")
+    assert "C'est enregistré" in confirmed["outbound_messages"][0]["body_text"]
+    assert len(client.get("/api/transactions").json()) == 1
+
+    # Même réponse répétée après enregistrement : aucune écriture supplémentaire.
+    _send(client, number, "1")
+    assert len(client.get("/api/transactions").json()) == 1
