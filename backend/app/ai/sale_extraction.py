@@ -122,7 +122,7 @@ _AMOUNT_RE = re.compile(
 )
 _PREFIX_RE = re.compile(
     r"^(?:j[\'’]?ai\s+vendu|jai\s+vendu|j\s+ai\s+vendu|j[\'’]?ai\s+fait\s+une\s+vente\s+de|"
-    r"une\s+vente\s+de|vente\s+de|vendu|vends)\s+",
+    r"une\s+vente\s+de|vente\s+de|vendu|vends|je\s+viens\s+de\s+vendre|vendre)\s+",
     re.IGNORECASE,
 )
 _PARTITIVE_RE = re.compile(r"^(?:du|de\s+la|de\s+l[\'’]?|des|le|la|les)\s+(.+)$", re.IGNORECASE)
@@ -157,7 +157,7 @@ _CLIENT_PURCHASE_PREFIX_RE = re.compile(
     re.IGNORECASE,
 )
 _SALE_HINT_RE = re.compile(
-    r"\b(?:vendu|vends|vente|encaisse|encaissement)\b", re.IGNORECASE
+    r"\b(?:vendu|vends|vente|vendre|encaisse|encaissement)\b", re.IGNORECASE
 )
 _CLIENT_PURCHASE_HINT_RE = re.compile(
     r"\bclient\b.*\b(?:prend|prendre|pris|achete|paye)\b|\ba\s+credit\b",
@@ -165,7 +165,7 @@ _CLIENT_PURCHASE_HINT_RE = re.compile(
 )
 _CUSTOMER_PATTERNS = (
     re.compile(
-        r"\bclient\s+(?!(?:vient|a|prend|achete|paye|paie|me|nous|qui|est)\b)"
+        r"\bclient\s+(?!(?:vient|a|prend|achete|paye|paie|m|me|nous|qui|est)\b)"
         r"([a-z][a-z'\-]+(?:\s+[a-z][a-z'\-]+){0,2})",
         re.IGNORECASE,
     ),
@@ -536,7 +536,7 @@ class SimulatedSaleExtractionProvider:
                 continue
 
             is_payment_clause = bool(
-                re.search(r"\b(paye|paie|verse|versement|remis|regle|donne)\b", clause_norm)
+                re.search(r"\b(paye|paie|verse|versement|remis|regle|donne|rendu|rend)\b", clause_norm)
             )
             if is_payment_clause:
                 amounts = list(_AMOUNT_RE.finditer(clause_norm))

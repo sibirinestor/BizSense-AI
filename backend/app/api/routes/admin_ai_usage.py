@@ -10,7 +10,7 @@ from sqlalchemy.orm import Session
 from app.api.deps import get_db, require_admin_permission
 from app.core.rbac import Permission
 from app.services import ai_usage_service as usage_service
-from app.services.admin_ai_usage_service import _scope, get_ai_quotas
+from app.services.admin_ai_usage_service import _scope, get_ai_quotas, get_ai_readiness
 from app.services.ai_gateway import registry
 from app.services import ai_budget_service
 from app.services.audit_service import record_audit
@@ -44,21 +44,42 @@ class AiBudgetUpdateRequest(BaseModel):
 
 
 class AiPriceUpsertRequest(BaseModel):
-    """Tarif négocié, exprimé pour un million de tokens.
+    """Tarif négocié : par million de tokens, par minute audio, ou par appel.
 
     Aucun tarif n'est fourni par défaut : le Super Admin publie uniquement une
     grille réellement connue. Sans grille, les coûts restent indisponibles.
+    ``unit_price`` est le prix par unité pour ``per_minute_audio``/``per_call``.
     """
 
     model_config = ConfigDict(extra="forbid")
 
     provider: str = Field(..., min_length=1, max_length=64)
     model: str = Field(..., min_length=1, max_length=128)
-    input_price_per_million: Decimal = Field(..., ge=0)
-    output_price_per_million: Decimal = Field(..., ge=0)
+    input_price_per_million: Decimal = Field(default=Decimal("0"), ge=0)
+    output_price_per_million: Decimal = Field(default=Decimal("0"), ge=0)
     cached_price_per_million: Decimal | None = Field(default=None, ge=0)
+    pricing_unit: str = Field(default="per_million_tokens", min_length=1, max_length=32)
+    unit_price: Decimal | None = Field(default=None, ge=0)
     currency: str = Field(default="USD", min_length=3, max_length=8)
     effective_from: datetime | None = None
+
+
+class AiActualCostRequest(BaseModel):
+    """Coût réellement facturé, transmis par une source fiable (facture/export).
+
+    Jamais une estimation : le montant publié est rapproché de l'appel tracé
+    par ``provider_request_id`` (ou ``correlation_id``), de façon idempotente
+    sur ``billing_reference``.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    provider: str = Field(..., min_length=1, max_length=64)
+    provider_request_id: str | None = Field(default=None, min_length=1, max_length=128)
+    correlation_id: str | None = Field(default=None, min_length=1, max_length=128)
+    amount: Decimal = Field(..., ge=0)
+    currency: str = Field(..., min_length=3, max_length=8)
+    billing_reference: str = Field(..., min_length=1, max_length=128)
 
 
 def _iso(value):
@@ -117,6 +138,12 @@ def admin_ai_prices(
                     else float(row.cached_price_per_million)
                 ),
                 "currency": row.currency,
+                "pricing_unit": getattr(row, "pricing_unit", None) or "per_million_tokens",
+                "unit_price": (
+                    None
+                    if getattr(row, "unit_price", None) is None
+                    else float(row.unit_price)
+                ),
                 "is_active": bool(row.is_active),
                 "effective_from": _iso(row.effective_from),
                 "effective_to": _iso(row.effective_to),
@@ -149,6 +176,8 @@ def admin_upsert_ai_price(
             cached_price_per_million=payload.cached_price_per_million,
             currency=payload.currency,
             effective_from=payload.effective_from,
+            pricing_unit=payload.pricing_unit,
+            unit_price=payload.unit_price,
         )
     except ValueError as exc:
         raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=str(exc)) from exc
@@ -173,6 +202,8 @@ def admin_upsert_ai_price(
         "provider": price.provider,
         "model": price.model,
         "currency": price.currency,
+        "pricing_unit": getattr(price, "pricing_unit", None) or "per_million_tokens",
+        "unit_price": None if getattr(price, "unit_price", None) is None else float(price.unit_price),
         "effective_from": _iso(price.effective_from),
         "effective_to": _iso(price.effective_to),
         "is_active": bool(price.is_active),
@@ -352,3 +383,113 @@ def admin_update_ai_budget(
     )
     db.commit()
     return ai_budget_service.budget_status(budget)
+
+
+@router.get("/ai-readiness")
+def admin_ai_readiness(
+    _admin=Depends(require_admin_permission(Permission.ADMIN_DASHBOARD_READ)),
+    db: Session = Depends(get_db),
+):
+    """Diagnostic local de configuration IA, sans appel réseau ni secret."""
+    return get_ai_readiness(db)
+
+
+@router.post("/ai-billing/actual-costs")
+def admin_record_ai_actual_cost(
+    payload: AiActualCostRequest,
+    request: Request,
+    admin=Depends(require_admin_permission(Permission.ADMIN_SETTINGS_WRITE)),
+    db: Session = Depends(get_db),
+):
+    """Rapproche un montant réellement facturé de l'appel tracé correspondant.
+
+    Idempotent sur ``billing_reference``. L'estimation d'origine est conservée ;
+    le coût réel est stocké avec sa propre devise. Audité, sans secret.
+    """
+    try:
+        record = usage_service.apply_actual_cost(
+            db,
+            provider=payload.provider,
+            amount=payload.amount,
+            currency=payload.currency,
+            billing_reference=payload.billing_reference,
+            provider_request_id=payload.provider_request_id,
+            correlation_id=payload.correlation_id,
+        )
+    except LookupError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="No usage record matches this billing entry",
+        ) from exc
+    except ValueError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=str(exc),
+        ) from exc
+
+    record_audit(
+        db,
+        action="admin.ai_billing_recorded",
+        resource_type="ai_usage_record",
+        resource_id=str(record.id),
+        actor=admin,
+        request=request,
+        metadata={
+            "provider": payload.provider,
+            "provider_request_id": payload.provider_request_id,
+            "billing_reference": payload.billing_reference,
+            "amount": str(payload.amount),
+            "currency": (payload.currency or "").strip().upper(),
+        },
+    )
+    db.commit()
+    return {
+        "usage_record_id": record.id,
+        "provider": record.provider,
+        "model": record.model,
+        "feature": record.feature,
+        "estimated_cost": (
+            None if record.estimated_cost is None else float(record.estimated_cost)
+        ),
+        "actual_cost": None if record.actual_cost is None else float(record.actual_cost),
+        "actual_currency": record.actual_currency,
+        "billing_reference": record.billing_reference,
+        "cost_kind": record.cost_kind,
+    }
+
+
+@router.post("/ai-maintenance/reconcile")
+def admin_reconcile_ai_maintenance(
+    request: Request,
+    admin=Depends(require_admin_permission(Permission.ADMIN_SETTINGS_WRITE)),
+    db: Session = Depends(get_db),
+):
+    """Réconcilie les réservations orphelines et archive les périodes anciennes.
+
+    Les réservations ``reserved`` plus vieilles que le seuil configuré passent
+    en ``unknown_after_call`` (quota conservé, aucun retry). L'archivage est
+    logique : aucune ligne n'est supprimée.
+    """
+    reconciled = usage_service.reconcile_stale_reservations(db)
+    expired_budgets = ai_budget_service.expire_stale_budget_reservations(db)
+    archived = usage_service.archive_expired_quota_periods(db)
+    record_audit(
+        db,
+        action="admin.ai_maintenance_reconciled",
+        resource_type="ai_maintenance",
+        resource_id="reconcile",
+        actor=admin,
+        request=request,
+        metadata={
+            "reconciled_reservations": reconciled,
+            "expired_budget_reservations": expired_budgets,
+            "archived_quota_periods": archived,
+        },
+    )
+    db.commit()
+    return {
+        "reconciled_reservations": reconciled,
+        "expired_budget_reservations": expired_budgets,
+        "archived_quota_periods": archived,
+        "retention": usage_service.quota_retention_report(db),
+    }

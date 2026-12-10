@@ -266,7 +266,7 @@ def usage_sink(monkeypatch):
     def _release(db, quota, amount=1):
         released.append(quota)
 
-    def _estimate(db, *, provider, model, input_tokens, output_tokens, cached_tokens=None):
+    def _estimate(db, *, provider, model, input_tokens, output_tokens, cached_tokens=None, duration_seconds=None):
         estimates.append({"provider": provider, "model": model, "input_tokens": input_tokens, "output_tokens": output_tokens, "cached_tokens": cached_tokens})
         return Decimal("1.25"), "USD"
 

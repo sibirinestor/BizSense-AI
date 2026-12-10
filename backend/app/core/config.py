@@ -119,10 +119,12 @@ class Settings(BaseSettings):
     message_understanding_provider: str = "none"  # none | rodium
 
     # Planificateur conversationnel central (Claude Haiku 5.5 via RodiumAI).
-    # Désactivé par défaut : tant que ``none``, le pipeline déterministe reste
-    # strictement inchangé. Le modèle doit en outre figurer dans
-    # AI_GATEWAY_ALLOWED_MODELS, sinon la passerelle refuse l'appel (échec fermé).
-    conversation_planner_provider: str = "none"  # none | rodium
+    # ``auto`` (défaut) active le planificateur dès que RODIUM_API_KEY et le
+    # modèle sont présents, et retombe sur le pipeline déterministe sinon :
+    # aucune requête n'est tentée sans clé. ``none`` désactive explicitement.
+    # Le modèle doit en outre figurer dans AI_GATEWAY_ALLOWED_MODELS, sinon la
+    # passerelle refuse l'appel (échec fermé) et le déterministe reprend la main.
+    conversation_planner_provider: str = "auto"  # none | rodium | auto
     conversation_planner_model: str = "anthropic/claude-haiku-5-5"
     conversation_planner_timeout_seconds: float = 20.0
     conversation_planner_max_output_tokens: int = 1500
@@ -138,6 +140,22 @@ class Settings(BaseSettings):
     # Fenêtre d'historique conversationnel envoyée au planificateur.
     conversation_history_max_messages: int = 8
 
+    # Relances proactives (bilan du jour, bilan de la semaine). Le worker de
+    # notifications génère au plus un récapitulatif par jour et par semaine et
+    # par commerce, uniquement avec consentement WhatsApp explicite. Aucune
+    # écriture financière n'est créée ; le texte vient des rapports backend.
+    whatsapp_recap_enabled: bool = True
+    # Heure locale du commerce à partir de laquelle le bilan du jour part.
+    whatsapp_recap_hour: int = 20
+    whatsapp_recap_weekly_enabled: bool = True
+    # 0 = lundi. Le bilan de la semaine est envoyé ce jour-là dès l'heure ci-dessus.
+    whatsapp_recap_weekly_weekday: int = 0
+    # Borne de sécurité par lot du worker (aucun envoi en masse non borné).
+    whatsapp_recap_max_businesses: int = 200
+    # Fréquence de balayage des relances (secondes). Les envois eux-mêmes sont
+    # dédupliqués en base : ce réglage ne fait que borner le coût de calcul.
+    whatsapp_recap_sweep_seconds: int = 3600
+
     # Sale comprehension (Task 8). "simulated" is deterministic and free (default).
     sale_extraction_provider: str = "simulated"  # simulated | rodium | openai | none
     sale_extraction_api_key: str = ""
@@ -145,9 +163,10 @@ class Settings(BaseSettings):
     sale_extraction_model: str = "gpt-4o-mini"
     sale_extraction_timeout_seconds: float = 20.0
 
-    # Passerelle IA centralisée. La liste blanche est vide par défaut : aucune
-    # nouvelle restriction ne s'applique aux configurations explicites déjà
-    # en place. Format : ``provider_access:model`` séparés par des virgules.
+    # Passerelle IA centralisée. Liste blanche épinglée, séparée par des
+    # virgules, au format ``provider_access:model``. Vide = aucun modèle
+    # autorisé (échec fermé) : pour activer l'assistant Claude Haiku 5.5, il
+    # faut y inscrire ``rodium:anthropic/claude-haiku-5-5``.
     ai_gateway_allowed_models: str = ""
     # 0 = aucune borne. Au-delà, une entrée trop volumineuse est refusée avant
     # tout appel réseau (aucun contenu n'est journalisé).
@@ -157,6 +176,21 @@ class Settings(BaseSettings):
     # feature="__all__"), réservée par la passerelle en PLUS du quota
     # (marchand, fonctionnalité) avant tout appel réseau. Aucun réglage inactif.
     ai_quota_timezone: str = "UTC"
+    # Plafond appliqué aux lignes de quota créées implicitement quand aucune
+    # limite n'a été définie (ni reportée de la période précédente).
+    # 0 = illimité : comportement historique, visible comme alerte côté admin
+    # pour le plafond global ``__all__``. Valeur positive = plafond réel.
+    ai_quota_default_limit: int = 0
+    # Rétention des périodes de quota : 0 = tout conserver sans archivage.
+    # Au-delà de ce nombre de mois, la maintenance admin marque les anciennes
+    # périodes comme archivées (aucune ligne n'est jamais supprimée).
+    ai_quota_retention_months: int = 0
+    # Une réservation d'usage sans issue après ce délai est réconciliée en
+    # ``unknown_after_call`` par la maintenance (quota conservé, aucun retry).
+    ai_reservation_stale_minutes: int = 15
+    # Timeout de connexion passerelle (valeur initiale de développement D11).
+    # Le délai de lecture reste celui de la fonctionnalité (voir ci-dessous).
+    ai_gateway_connect_timeout_seconds: float = 5.0
     # Timeouts par fonctionnalité (aucun timeout global de 30 s) :
     #   analyze_financial_snapshot -> rodium_timeout_seconds (90)
     #   understand_message / extract_sale -> rodium_fast_timeout_seconds (25)

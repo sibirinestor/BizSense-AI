@@ -100,11 +100,16 @@ class _NoOpUsageService:
         input_tokens: int | None,
         output_tokens: int | None,
         cached_tokens: int | None = None,
+        duration_seconds: Any = None,
     ) -> tuple[None, None]:
         return None, None
 
     @staticmethod
     def record_usage(db: object, **kwargs: Any) -> object | None:
+        return None
+
+    @staticmethod
+    def update_usage_record(db: object, record_id: str, **kwargs: Any) -> object | None:
         return None
 
 
@@ -185,6 +190,7 @@ def estimate_cost(
     input_tokens: int | None,
     output_tokens: int | None,
     cached_tokens: int | None = None,
+    duration_seconds: Any = None,
 ) -> tuple[Any, Any]:
     return _call_usage(
         db,
@@ -195,11 +201,39 @@ def estimate_cost(
         input_tokens=input_tokens,
         output_tokens=output_tokens,
         cached_tokens=cached_tokens,
+        duration_seconds=duration_seconds,
     )
 
 
 def record_usage(db: object | None, **kwargs: Any) -> object | None:
     return _call_usage(db, "record_usage", db, **kwargs)
+
+
+def update_usage_record(db: object | None, record_id: str | None, **kwargs: Any) -> object | None:
+    if not record_id:
+        return None
+    return _call_usage(db, "update_usage_record", db, record_id, **kwargs)
+
+
+def connect_timeout_seconds() -> float:
+    """Délai de connexion passerelle (valeur initiale de développement D11)."""
+    try:
+        value = float(getattr(get_settings(), "ai_gateway_connect_timeout_seconds", 5.0) or 5.0)
+    except (TypeError, ValueError):
+        return 5.0
+    return max(0.1, value)
+
+
+def _http_timeout(total_seconds: float) -> httpx.Timeout:
+    """Timeout httpx décomposé : connexion bornée, lecture par fonctionnalité.
+
+    Le délai total d'une fonctionnalité borne la lecture/écriture ; la
+    connexion (et l'attente de connexion du pool) est plafonnée au réglage
+    ``ai_gateway_connect_timeout_seconds`` sans jamais dépasser le total.
+    """
+    total = max(0.1, float(total_seconds))
+    connect = min(connect_timeout_seconds(), total)
+    return httpx.Timeout(connect=connect, read=total, write=total, pool=connect)
 
 
 def _text_value_chars(value: Any, *, key: str | None = None) -> int:
@@ -333,43 +367,60 @@ def _record(
     currency: Any,
     actual_cost: Any = None,
     actual_currency: Any = None,
+    usage_record_id: str | None = None,
 ) -> None:
     """Écrit l'usage dans une transaction courte, indépendante du métier.
+
+    Quand une ligne ``reserved`` a été créée avant l'appel (cas général avec
+    base liée), l'issue est écrite sur cette même ligne : un crash entre la
+    réservation et l'appel laisse une trace réconciliable au lieu d'un trou.
+    Sans ligne pré-créée (``db=None``, tests unitaires), l'insertion directe
+    historique est conservée.
 
     Une erreur de persistance est journalisée sans invalider la réponse déjà
     payée : rejouer l'appel coûterait deux fois. Aucun contenu n'est journalisé.
     """
     token_measurement = _token_measurement(usage)
     cost_kind = _cost_kind(estimated_cost, actual_cost)
-    record_currency = actual_currency if actual_cost is not None else currency
+    fields = dict(
+        access_provider=provider,
+        model_provider=model_publisher(model),
+        input_tokens=usage.input_tokens,
+        output_tokens=usage.output_tokens,
+        total_tokens=usage.total_tokens,
+        cached_tokens=usage.cached_tokens,
+        estimated_cost=estimated_cost,
+        # ``currency`` reste celle de l'estimation ; la devise du coût réel
+        # transité par ``actual_currency`` ne l'écrase jamais.
+        currency=currency,
+        latency_ms=latency_ms,
+        status=status,
+        measurement=cost_kind,  # miroir de cost_kind
+        token_measurement=token_measurement,
+        cost_kind=cost_kind,
+        actual_cost=actual_cost,
+        actual_currency=actual_currency,
+        audio_duration_seconds=usage.audio_duration_seconds,
+        billing_reference=request_id if actual_cost is not None else None,
+        provider_request_id=request_id,
+        correlation_id=ctx.correlation_id,
+    )
     try:
         with _accounting_scope(db) as accounting:
-            record_usage(
-                accounting,
-                provider=provider,
-                access_provider=provider,
-                model=model,
-                model_provider=model_publisher(model),
-                merchant_id=ctx.merchant_id,
-                user_id=ctx.user_id,
-                feature=feature,
-                call_type=call_type,
-                input_tokens=usage.input_tokens,
-                output_tokens=usage.output_tokens,
-                total_tokens=usage.total_tokens,
-                cached_tokens=usage.cached_tokens,
-                estimated_cost=estimated_cost,
-                currency=record_currency,
-                latency_ms=latency_ms,
-                status=status,
-                measurement=cost_kind,  # miroir de cost_kind
-                token_measurement=token_measurement,
-                cost_kind=cost_kind,
-                actual_cost=actual_cost,
-                billing_reference=request_id if actual_cost is not None else None,
-                provider_request_id=request_id,
-                correlation_id=ctx.correlation_id,
-            )
+            updated = None
+            if usage_record_id:
+                updated = update_usage_record(accounting, usage_record_id, **fields)
+            if updated is None:
+                record_usage(
+                    accounting,
+                    provider=provider,
+                    model=model,
+                    merchant_id=ctx.merchant_id,
+                    user_id=ctx.user_id,
+                    feature=feature,
+                    call_type=call_type,
+                    **fields,
+                )
             _commit(accounting)
     except Exception:  # pragma: no cover - panne DB rare, jamais de retry
         logger.exception(
@@ -392,6 +443,36 @@ def _record(
     )
 
 
+def _call_estimate_cost(
+    db: object | None,
+    *,
+    provider: str,
+    model: str,
+    input_tokens: int | None,
+    output_tokens: int | None,
+    cached_tokens: int | None = None,
+    duration_seconds: Any = None,
+) -> tuple[Any, Any]:
+    """Appelle le proxy ``estimate_cost`` (remplaçable par les tests).
+
+    ``duration_seconds`` n'est transmis que lorsqu'une durée audio existe :
+    les doubles historiques à l'ancienne signature restent valides pour les
+    appels LLM, et le service réel traite l'absence comme ``None``.
+    """
+    kwargs: dict[str, Any] = {}
+    if duration_seconds is not None:
+        kwargs["duration_seconds"] = duration_seconds
+    return estimate_cost(
+        db,
+        provider=provider,
+        model=model,
+        input_tokens=input_tokens,
+        output_tokens=output_tokens,
+        cached_tokens=cached_tokens,
+        **kwargs,
+    )
+
+
 def _estimate(
     db: object | None, *, provider: str, model: str, usage: UsageMetadata
 ) -> tuple[Any, Any]:
@@ -399,16 +480,18 @@ def _estimate(
         usage.input_tokens is None
         and usage.output_tokens is None
         and usage.total_tokens is None
+        and usage.audio_duration_seconds is None
     ):
         return None, None
     with _accounting_scope(db) as accounting:
-        return estimate_cost(
+        return _call_estimate_cost(
             accounting,
             provider=provider,
             model=model,
             input_tokens=usage.input_tokens,
             output_tokens=usage.output_tokens,
             cached_tokens=usage.cached_tokens,
+            duration_seconds=usage.audio_duration_seconds,
         )
 
 
@@ -461,15 +544,26 @@ async def execute_http_call(
     if db is not None:
         input_tokens_estimate = estimate_input_tokens(json_payload, data)
         max_output_tokens = _max_output_tokens_for_feature(json_payload, effective_feature)
-        if input_tokens_estimate is not None:
+        # STT : la durée réelle n'est connue qu'après l'appel ; la réservation
+        # budgétaire prudente utilise la durée maximale admise par la config.
+        budget_duration_seconds = None
+        if effective_call_type == "stt":
             try:
-                estimated_max_cost, cost_currency = estimate_cost(
+                budget_duration_seconds = float(
+                    getattr(get_settings(), "transcription_max_duration_seconds", 300) or 300
+                )
+            except (TypeError, ValueError):
+                budget_duration_seconds = 300.0
+        if input_tokens_estimate is not None or budget_duration_seconds is not None:
+            try:
+                estimated_max_cost, cost_currency = _call_estimate_cost(
                     db,
                     provider=provider,
                     model=model,
                     input_tokens=input_tokens_estimate,
                     output_tokens=max_output_tokens,
                     cached_tokens=0,
+                    duration_seconds=budget_duration_seconds,
                 )
             except Exception:
                 estimated_max_cost = None
@@ -520,13 +614,46 @@ async def execute_http_call(
             except Exception:  # pragma: no cover
                 logger.exception("ai_gateway.quota_release_failed")
             raise
+        # Ligne d'intention ``reserved``, commitée avec les réservations : si
+        # le processus meurt pendant l'appel, elle reste comme trace à
+        # réconcilier (``unknown_after_call``), au lieu d'un trou comptable.
+        # Création via le service réel (pas le proxy record_usage des tests)
+        # afin de ne pas fausser les sondes unitaires branchées sur le proxy.
+        usage_record_id = None
+        if reservation_db is not None:
+            try:
+                # Point de sauvegarde : un échec d'insertion de la trace ne doit
+                # ni empoisonner la session ni annuler les quotas déjà réservés.
+                with reservation_db.begin_nested():
+                    created = _call_usage(
+                        reservation_db,
+                        "record_usage",
+                        reservation_db,
+                        provider=provider,
+                        access_provider=provider,
+                        model=model,
+                        model_provider=model_publisher(model),
+                        merchant_id=ctx.merchant_id,
+                        user_id=ctx.user_id,
+                        feature=effective_feature,
+                        call_type=effective_call_type,
+                        status="reserved",
+                        measurement="unavailable",
+                        token_measurement="unavailable",
+                        cost_kind="unavailable",
+                        correlation_id=ctx.correlation_id,
+                    )
+                usage_record_id = getattr(created, "id", None)
+            except Exception:  # pragma: no cover - la réservation reste la barrière
+                logger.exception("ai_gateway.reserve_usage_failed")
+                usage_record_id = None
         _commit(reservation_db)
     reserved = (quota, global_quota, budget_rows)
 
     empty_usage = UsageMetadata()
     started = perf_counter()
     try:
-        async with httpx.AsyncClient(timeout=timeout, transport=transport) as client:
+        async with httpx.AsyncClient(timeout=_http_timeout(timeout), transport=transport) as client:
             response = await client.request(
                 method,
                 url,
@@ -565,6 +692,7 @@ async def execute_http_call(
             request_id=None,
             estimated_cost=None,
             currency=None,
+            usage_record_id=usage_record_id,
         )
         raise
     except Exception as exc:
@@ -596,6 +724,7 @@ async def execute_http_call(
                 request_id=None,
                 estimated_cost=None,
                 currency=None,
+                usage_record_id=usage_record_id,
             )
         raise
 
@@ -625,6 +754,7 @@ async def execute_http_call(
         currency=currency,
         actual_cost=actual_cost,
         actual_currency=actual_currency,
+        usage_record_id=usage_record_id,
     )
     budget_rows = reserved[2] if isinstance(reserved, (tuple, list)) and len(reserved) > 2 else []
     consumed_cost = estimated_cost if estimated_cost is not None else estimated_max_cost

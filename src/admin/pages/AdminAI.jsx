@@ -56,12 +56,23 @@ export default function AdminAI() {
     (signal) => api.aiBudgets({ signal }),
     { deps: [] },
   )
+  const readinessResource = useAdminResource(
+    (signal) => api.aiReadiness({ signal }),
+    { deps: [] },
+  )
   const [quotaForm, setQuotaForm] = useState({ merchantId: '', feature: GLOBAL_FEATURE, limit: '' })
   const [quotaBusy, setQuotaBusy] = useState(false)
   const [quotaError, setQuotaError] = useState(null)
   const [budgetBusy, setBudgetBusy] = useState(false)
   const [budgetError, setBudgetError] = useState(null)
   const [budgetForm, setBudgetForm] = useState({ scopeType: 'global', merchantId: '', feature: '', limit: '', currency: 'USD', warning: '70', critical: '90', block: true })
+  const [maintenanceBusy, setMaintenanceBusy] = useState(false)
+  const [maintenanceError, setMaintenanceError] = useState(null)
+  const [maintenanceResult, setMaintenanceResult] = useState(null)
+  const [actualForm, setActualForm] = useState({ provider: '', requestId: '', amount: '', currency: 'USD', reference: '' })
+  const [actualBusy, setActualBusy] = useState(false)
+  const [actualError, setActualError] = useState(null)
+  const [actualSaved, setActualSaved] = useState(false)
 
   const data = resource.data
   const usage = usageResource.data
@@ -104,6 +115,45 @@ export default function AdminAI() {
       setQuotaError(operationsErrorMessage(error, 'Le plafond n’a pas pu être enregistré.'))
     } finally {
       setQuotaBusy(false)
+    }
+  }
+
+  async function runMaintenance() {
+    setMaintenanceBusy(true)
+    setMaintenanceError(null)
+    setMaintenanceResult(null)
+    try {
+      const result = await api.reconcileAiMaintenance()
+      setMaintenanceResult(result)
+      readinessResource.reload()
+      quotaResource.reload()
+    } catch (error) {
+      setMaintenanceError(operationsErrorMessage(error, 'La réconciliation n’a pas pu être exécutée.'))
+    } finally {
+      setMaintenanceBusy(false)
+    }
+  }
+
+  async function saveActualCost(event) {
+    event.preventDefault()
+    setActualBusy(true)
+    setActualError(null)
+    setActualSaved(false)
+    try {
+      await api.recordAiActualCost({
+        provider: actualForm.provider.trim(),
+        provider_request_id: actualForm.requestId.trim() || null,
+        amount: Number(actualForm.amount),
+        currency: actualForm.currency.trim() || 'USD',
+        billing_reference: actualForm.reference.trim(),
+      })
+      setActualSaved(true)
+      usageResource.reload()
+      readinessResource.reload()
+    } catch (error) {
+      setActualError(operationsErrorMessage(error, 'Le coût réel n’a pas pu être enregistré.'))
+    } finally {
+      setActualBusy(false)
     }
   }
 
@@ -325,6 +375,70 @@ export default function AdminAI() {
                 </button>
                 {quotaError ? <p className="admin-field__error" role="alert">{quotaError}</p> : null}
               </form>
+            ) : null}
+          </section>
+
+          <section className="admin-card" aria-label="Diagnostic IA">
+            <header className="admin-card__head"><h2>Diagnostic et maintenance IA</h2></header>
+            {readinessResource.data ? (
+              <ul className="admin-breakdown">
+                {(readinessResource.data.checks || []).map((check) => (
+                  <li key={check.key} className="admin-breakdown__row">
+                    <div className="admin-breakdown__head">
+                      <span className="admin-breakdown__label">{check.key} · {check.status}</span>
+                      <span className="admin-breakdown__value">{check.detail}</span>
+                    </div>
+                  </li>
+                ))}
+              </ul>
+            ) : readinessResource.status === 'error' ? (
+              <p className="admin-hint">Diagnostic indisponible : {operationsErrorMessage(readinessResource.error, 'Le diagnostic IA n’a pas pu être chargé.')}</p>
+            ) : (
+              <p className="admin-empty">Diagnostic en cours de chargement.</p>
+            )}
+            <p className="admin-hint">
+              Connexion : {readinessResource.data?.connect_timeout_seconds ?? '—'} s · Lecture par fonctionnalité ci-dessus · Réservations orphelines : {formatNumber(readinessResource.data?.stale_reservations || 0)}.
+              {' '}{readinessResource.data?.note || ''}
+            </p>
+            {canWriteQuota ? (
+              <>
+                <button type="button" className="admin-btn admin-btn--ghost" onClick={runMaintenance} disabled={maintenanceBusy}>
+                  Réconcilier et archiver
+                </button>
+                {maintenanceResult ? (
+                  <p className="admin-hint">
+                    Réservations réconciliées : {formatNumber(maintenanceResult.reconciled_reservations || 0)} · Budgets expirés : {formatNumber(maintenanceResult.expired_budget_reservations || 0)} · Périodes archivées : {formatNumber(maintenanceResult.archived_quota_periods || 0)} (aucune suppression).
+                  </p>
+                ) : null}
+                {maintenanceError ? <p className="admin-field__error" role="alert">{maintenanceError}</p> : null}
+                <form className="admin-filters" onSubmit={saveActualCost}>
+                  <label className="admin-field">
+                    <span className="admin-field__label">Coût réel facturé — fournisseur</span>
+                    <input className="admin-input" required value={actualForm.provider} onChange={(event) => setActualForm((c) => ({ ...c, provider: event.target.value }))} />
+                  </label>
+                  <label className="admin-field">
+                    <span className="admin-field__label">Identifiant fournisseur de l’appel</span>
+                    <input className="admin-input" required value={actualForm.requestId} onChange={(event) => setActualForm((c) => ({ ...c, requestId: event.target.value }))} />
+                  </label>
+                  <label className="admin-field">
+                    <span className="admin-field__label">Montant facturé</span>
+                    <input className="admin-input" required type="number" min="0" step="0.00000001" value={actualForm.amount} onChange={(event) => setActualForm((c) => ({ ...c, amount: event.target.value }))} />
+                  </label>
+                  <label className="admin-field">
+                    <span className="admin-field__label">Devise</span>
+                    <input className="admin-input" value={actualForm.currency} onChange={(event) => setActualForm((c) => ({ ...c, currency: event.target.value }))} />
+                  </label>
+                  <label className="admin-field">
+                    <span className="admin-field__label">Référence de facturation</span>
+                    <input className="admin-input" required value={actualForm.reference} onChange={(event) => setActualForm((c) => ({ ...c, reference: event.target.value }))} />
+                  </label>
+                  <button type="submit" className="admin-btn admin-btn--primary" disabled={actualBusy}>
+                    Enregistrer le coût réel
+                  </button>
+                  {actualSaved ? <p className="admin-hint">Coût réel rapproché de l’appel tracé.</p> : null}
+                  {actualError ? <p className="admin-field__error" role="alert">{actualError}</p> : null}
+                </form>
+              </>
             ) : null}
           </section>
 

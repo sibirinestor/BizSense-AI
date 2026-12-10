@@ -14,6 +14,7 @@ from typing import Any
 
 import httpx
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.core.config import Settings, get_settings
@@ -37,6 +38,16 @@ class ComposedAnswer(BaseModel):
     answer: str = Field(min_length=1)
 
 
+_STRICT_ADDENDUM = """
+
+RAPPEL CRITIQUE : ta réponse précédente contenait un nombre absent des
+résultats. Ne cite un montant que s'il apparaît littéralement dans les
+résultats. Ne calcule aucune somme, aucune différence, aucun reste, aucun
+pourcentage. Si une valeur n'est pas fournie, écris qu'elle n'est pas
+disponible au lieu de l'estimer.
+"""
+
+
 _SYSTEM_PROMPT = """Tu es le rédacteur des réponses de BizSense AI.
 Tu reçois la question d'un commerçant et les résultats calculés par le backend.
 Tu rédiges une réponse claire, courte et naturelle, en français.
@@ -51,6 +62,8 @@ Règles impératives :
 - Ne mentionne jamais de nom de champ technique, d'identifiant ou de business_id.
 - Ne propose jamais d'enregistrer une opération : la confirmation est gérée
   par l'interface.
+- Exprime chaque montant dans la devise indiquée dans le champ ``currency``
+  (par exemple FCFA à Lomé) ; n'utilise jamais une autre devise (ni €, ni $).
 - Réponds exclusivement par un objet JSON : {"answer": "..."}.
 """
 
@@ -87,6 +100,9 @@ def allowed_numbers(tool_results: list[dict[str, Any]]) -> set[float]:
     for value in list(allowed):
         allowed.add(float(round(value)))
         allowed.add(float(int(value)))
+        # Le signe est souvent porté par les mots (« solde négatif de 4 000 »
+        # pour -4 000) : la valeur absolue reste ancrée sur le chiffre backend.
+        allowed.add(abs(float(value)))
     return allowed
 
 
@@ -102,6 +118,21 @@ def answer_is_grounded(answer: str, tool_results: list[dict[str, Any]]) -> bool:
         if value not in allowed:
             return False
     return True
+
+
+def _merchant_currency(db: Any, merchant_id: str | None) -> str:
+    """Devise du commerce, pour éviter qu'un modèle réponde en euros."""
+    if db is None or not merchant_id:
+        return "FCFA"
+    try:
+        from app.models.merchant import Business
+
+        currency = db.execute(
+            select(Business.currency).where(Business.id == merchant_id)
+        ).scalar_one_or_none()
+    except Exception:  # noqa: BLE001 - une devise absente ne bloque jamais la réponse
+        return "FCFA"
+    return str(currency or "FCFA")
 
 
 class RodiumAnswerComposer:
@@ -139,10 +170,16 @@ class RodiumAnswerComposer:
         channel: str | None = None,
         correlation_id: str | None = None,
         source_message_id: str | None = None,
+        strict: bool = False,
     ) -> str:
+        system_prompt = _SYSTEM_PROMPT
+        if strict:
+            # Deuxième tentative : le modèle a produit un nombre non ancré.
+            system_prompt = _SYSTEM_PROMPT + _STRICT_ADDENDUM
         payload = json.dumps(
             {
                 "locale": locale,
+                "currency": _merchant_currency(db, merchant_id),
                 "user_question": text,
                 "tool_results": tool_results,
             },
@@ -156,7 +193,7 @@ class RodiumAnswerComposer:
             "max_tokens": self._max_output_tokens,
             "response_format": {"type": "json_object"},
             "messages": [
-                {"role": "system", "content": _SYSTEM_PROMPT},
+                {"role": "system", "content": system_prompt},
                 {"role": "user", "content": payload},
             ],
         }
@@ -216,7 +253,9 @@ def build_answer_composer(
 ) -> RodiumAnswerComposer | None:
     cfg = settings or get_settings()
     provider = (cfg.conversation_planner_provider or "none").strip().lower()
-    if provider != "rodium" or not cfg.conversation_composer_enabled:
+    # ``auto`` suit la même règle que le planificateur : actif dès qu'une clé
+    # et un modèle existent, inactif (et silencieux) sinon.
+    if provider not in {"rodium", "auto"} or not cfg.conversation_composer_enabled:
         return None
     api_key = (cfg.rodium_api_key or "").strip()
     model = (cfg.conversation_planner_model or "").strip()
