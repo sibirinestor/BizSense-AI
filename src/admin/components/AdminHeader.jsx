@@ -4,6 +4,7 @@ import { roleLabel } from '../lib/adminPermissions.js'
 import { AdminBreadcrumbs } from './AdminBreadcrumbs.jsx'
 import { AdminBrand } from './AdminBrand.jsx'
 import { AdminUserMenu } from './AdminUserMenu.jsx'
+import { AdminGlobalSearch } from './AdminGlobalSearch.jsx'
 
 export function AdminHeader({ onOpenNavigation }) {
   const { admin } = useAdminAuth()
@@ -27,6 +28,7 @@ export function AdminHeader({ onOpenNavigation }) {
       </div>
 
       <div className="admin-topbar__right">
+        <AdminGlobalSearch />
         <span className="admin-role-badge admin-role-badge--soft">{roleLabel(admin?.role)}</span>
         <AdminUserMenu />
       </div>

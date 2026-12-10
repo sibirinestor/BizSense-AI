@@ -20,6 +20,12 @@ const PERMISSION_LABELS = Object.freeze({
   'admin:settings:read': 'Lecture des paramètres',
   'admin:settings:write': 'Modification des paramètres',
   'admin:pii:phone:read': 'Numéros de téléphone complets',
+  'admin:subscription:read': 'Consultation des abonnements',
+  'admin:subscription:write': 'Gestion des plans et abonnements',
+  'admin:billing:read': 'Consultation de la facturation',
+  'admin:content:write': "Gestion du contenu et des annonces",
+  'admin:report:read': 'Lecture des rapports et exports',
+  'admin:support:manage': 'Gestion du support',
 })
 
 export function isAdminRole(role) {

@@ -4,6 +4,7 @@ import { AdminProtectedRoute } from './components/AdminProtectedRoute.jsx'
 import { AdminShell } from './components/AdminShell.jsx'
 import AdminAI from './pages/AdminAI.jsx'
 import AdminAuditLogs from './pages/AdminAuditLogs.jsx'
+import AdminBusinessDetail from './pages/AdminBusinessDetail.jsx'
 import AdminBusinesses from './pages/AdminBusinesses.jsx'
 import AdminDashboard from './pages/AdminDashboard.jsx'
 import AdminFinancial from './pages/AdminFinancial.jsx'
@@ -20,6 +21,9 @@ import AdminReports from './pages/AdminReports.jsx'
 import AdminRoles from './pages/AdminRoles.jsx'
 import AdminSettings from './pages/AdminSettings.jsx'
 import AdminSubscriptions from './pages/AdminSubscriptions.jsx'
+import AdminBilling from './pages/AdminBilling.jsx'
+import AdminContent from './pages/AdminContent.jsx'
+import AdminSecurity from './pages/AdminSecurity.jsx'
 import AdminSupport from './pages/AdminSupport.jsx'
 import AdminTransactionDetail from './pages/AdminTransactionDetail.jsx'
 import AdminTransactions from './pages/AdminTransactions.jsx'
@@ -83,6 +87,16 @@ function AdminRoutes() {
     )
   }
 
+  if (route.page === 'business-detail') {
+    return (
+      <AdminProtectedRoute permission={route.permission}>
+        <AdminShell>
+          <AdminBusinessDetail businessId={route.param.value} />
+        </AdminShell>
+      </AdminProtectedRoute>
+    )
+  }
+
   if (route.page === 'transaction-detail') {
     return (
       <AdminProtectedRoute permission={route.permission}>
@@ -109,6 +123,9 @@ function AdminRoutes() {
     support: AdminSupport,
     reports: AdminReports,
     subscriptions: AdminSubscriptions,
+    billing: AdminBilling,
+    content: AdminContent,
+    security: AdminSecurity,
   }
   if (route.kind === 'page' && dataPages[route.page]) {
     const Page = dataPages[route.page]

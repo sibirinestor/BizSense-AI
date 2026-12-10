@@ -1,3 +1,4 @@
+from app.models.admin_extra import SubscriptionPlan, BusinessSubscription, PlatformAnnouncement
 from app.models.accounting import AccountBalanceDeclaration, DailyAccountClose
 from app.models.admin import PlatformSetting, RolePermissionOverride
 from app.models.ai_analysis import AIFinancialAnalysis
@@ -21,6 +22,7 @@ from app.models.finance import (
     Transaction,
     TransactionCorrection,
 )
+from app.models.membership import BusinessInvitation, BusinessMembership
 from app.models.merchant import (
     Business,
     FinancialAccount,
@@ -38,6 +40,9 @@ from app.models.suppliers import Supplier, SupplierDebt, SupplierDebtPayment
 
 __all__ = [
     "AIBudgetReservation",
+    "SubscriptionPlan",
+    "BusinessSubscription",
+    "PlatformAnnouncement",
     "AIFinancialAnalysis",
     "AIQuota",
     "AIPrice",
@@ -45,6 +50,8 @@ __all__ = [
     "AccountBalanceDeclaration",
     "AuditLog",
     "Business",
+    "BusinessInvitation",
+    "BusinessMembership",
     "BusinessNotification",
     "BusinessNotificationPreference",
     "BusinessReport",
