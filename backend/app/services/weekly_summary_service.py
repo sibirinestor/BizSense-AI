@@ -37,6 +37,10 @@ class WeeklyActivity(BaseModel):
     mobile_money_sales_total: int = 0
     credit_sales_total: int = 0
     sales_total: int = 0
+    # D1 aliases and explicit split: sales_total == sales_net.
+    sales_gross: int = 0
+    returns: int = 0
+    sales_net: int = 0
     collected_sales_total: int = 0
     repayments_total: int = 0
     expense_total: int = 0
@@ -327,6 +331,9 @@ def build_weekly_summary(
         mobile_money_sales_total=totals.mobile_money_sales_total,
         credit_sales_total=totals.credit_sales_total,
         sales_total=totals.sales_total,
+        sales_gross=totals.sales_gross,
+        returns=totals.returns,
+        sales_net=totals.sales_total,
         collected_sales_total=totals.collected_sales_total,
         repayments_total=totals.repayments_total,
         expense_total=totals.expense_total,
@@ -581,6 +588,7 @@ def summary_as_text(summary: WeeklySummary) -> str:
         f"📅 *Ta semaine du {summary.week_start.isoformat()} au {summary.week_end.isoformat()}*",
         f"• Complet ? {summary.quality.status}. {summary.quality.explanation}",
         f"• Argent de départ : {format_fcfa(summary.opening_balance_total)}.",
+        f"• CA brut : {format_fcfa(a.sales_gross)} ; retours : {format_fcfa(a.returns)} ; CA net : {format_fcfa(a.sales_net)}.",
         f"• Ventes payées : {format_fcfa(summary.collected_sales_total)} ; ventes à crédit (pas encore reçues) : {format_fcfa(a.credit_sales_total)}.",
         f"• Remboursements reçus : {format_fcfa(summary.repayments_received_total)}.",
         f"• Dépenses : {format_fcfa(summary.expenses_total)} ; frais Mobile Money : {format_fcfa(summary.mobile_money_fees_total)} ; retraits pour toi : {format_fcfa(summary.personal_withdrawals_total)}.",

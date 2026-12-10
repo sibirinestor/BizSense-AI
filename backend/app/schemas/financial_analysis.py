@@ -98,6 +98,10 @@ class SnapshotActivity(SnapshotSchema):
     mobile_money_sales_total: int
     credit_sales_total: int
     sales_total: int
+    # D1 explicit split. sales_total remains compatible alias for sales_net.
+    sales_gross: int = 0
+    returns: int = 0
+    sales_net: int = 0
     repayments_total: int
     expense_total: int
     stock_purchase_total: int

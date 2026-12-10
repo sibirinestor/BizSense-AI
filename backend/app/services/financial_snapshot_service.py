@@ -21,6 +21,7 @@ from app.models.accounting import AccountBalanceDeclaration, DailyAccountClose
 from app.models.enums import PaymentMethod, TransactionStatus, TransactionType
 from app.models.finance import CustomerReceivable, Transaction
 from app.models.merchant import Business, FinancialAccount
+from app.services.activity_aggregator import aggregate_activity
 from app.schemas.financial_analysis import (
     FinancialSnapshot,
     SnapshotAccount,
@@ -322,12 +323,16 @@ def _build_activity(
     )
 
     days_without = [day for day in period_dates if daily_counts[day] == 0]
+    d1_totals = aggregate_activity(transactions)
     activity = SnapshotActivity(
         transaction_count=len(all_details),
         cash_sales_total=cash_sales_total,
         mobile_money_sales_total=mobile_money_sales_total,
         credit_sales_total=credit_sales_total,
         sales_total=cash_sales_total + mobile_money_sales_total + credit_sales_total,
+        sales_gross=d1_totals.sales_gross,
+        returns=d1_totals.returns,
+        sales_net=d1_totals.sales_total,
         repayments_total=repayments_total,
         expense_total=expense_total,
         stock_purchase_total=stock_purchase_total,

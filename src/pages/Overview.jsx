@@ -41,6 +41,11 @@ const METHOD_SHORT = {
   flooz: 'Flooz (Moov Money)',
 }
 
+function formatKnownNumber(value) {
+  if (value === null || value === undefined || !Number.isFinite(Number(value))) return '·'
+  return formatNumber(value)
+}
+
 const DAY_BUCKETS = [
   { key: 'matin', label: 'Mat.', from: 0, to: 12 },
   { key: 'apres-midi', label: 'Apr.', from: 12, to: 18 },
@@ -305,13 +310,15 @@ export default function Overview() {
       )}
 
       <div className="grid grid--4 mt-gap">
+        <Stat label="CA brut" value={formatKnownNumber(stats.sales_gross)} unit="FCFA" foot="Ventes confirmées, réductions accordées déduites" />
+        <Stat label="Retours" value={formatKnownNumber(stats.returns)} unit="FCFA" foot="Retours acceptés, comptés une seule fois" />
         <Stat
-          label={period === 'today' ? 'Ventes du jour' : period === '7days' ? 'Ventes · 7 jours' : 'Ventes de la semaine'}
-          value={formatNumber(stats.sales)}
+          label="CA net"
+          value={formatKnownNumber(stats.sales_net)}
           unit="FCFA"
           foot={
             stats.creditSales > 0
-              ? `Dont ${formatNumber(stats.creditSales)} FCFA à crédit`
+              ? `CA brut - retours = CA net ; ${formatNumber(stats.creditSales)} FCFA à crédit`
               : stats.salesDelta === null
                 ? isCustomRange
                   ? 'Pas de période précédente comparable'

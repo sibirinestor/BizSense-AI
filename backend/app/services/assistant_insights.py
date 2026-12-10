@@ -62,6 +62,9 @@ _EN_TODAY = re.compile(r"\b(today)\b", re.IGNORECASE)
 # _BALANCE : on reconnaît explicitement la question du solde attendu.
 _EXPECTED_BALANCE = re.compile(
     r"(devrais[- ]?je avoir|devrais avoir|combien (?:j'ai|me reste|il me reste)|"
+    # Forme inversée très fréquente à l'oral : « il me reste combien ? ».
+    # On exclut les questions de stock (« combien de riz / de sacs »).
+    r"(?:il\s+)?me\s+reste\s+combien(?!\s+(?:de|d'|en\s+stock))|"
     r"argent attendu|solde attendu)",
     re.IGNORECASE,
 )
@@ -117,6 +120,10 @@ def _period_totals(
     totals = aggregate_activity(transactions)
     return {
         "sales": totals.sales_total,
+        # D1 naming: sales_total remains compatible alias for sales_net.
+        "sales_gross": totals.sales_gross,
+        "returns": totals.returns,
+        "sales_net": totals.sales_total,
         "cash_sales": totals.cash_sales_total,
         "mobile_sales": totals.mobile_money_sales_total,
         "credit_sales": totals.credit_sales_total,
@@ -142,7 +149,9 @@ def _answer_day_summary(db: Session, *, business_id: str, today: date) -> str:
     net = inflow - outflow
     lines = [
         f"📊 *Bilan du jour — {today.isoformat()}*",
-        f"• Ventes : {format_fcfa(totals['sales'])}",
+        f"• CA brut : {format_fcfa(totals['sales_gross'])}",
+        f"• Retours : {format_fcfa(totals['returns'])}",
+        f"• CA net : {format_fcfa(totals['sales_net'])}",
         f"• Argent reçu (ventes payées + remboursements) : {format_fcfa(totals['collected'])}",
         f"• Dépenses et achats : {format_fcfa(totals['expenses'] + totals['stock'])}",
         f"• Résultat du jour : {format_fcfa(net)}",
@@ -669,7 +678,11 @@ def _answer_stock_quantity(db: Session, *, business_id: str, text: str) -> str |
         .all()
     )
     if not products:
-        return "Aucun produit avec suivi de stock dans ton catalogue."
+        if "stock" in normalized or "restant" in normalized:
+            return "Aucun produit avec suivi de stock dans ton catalogue."
+        # « il me reste combien ? » sans produit nommé est une question de
+        # solde, pas une demande de stock : laisser les autres branches répondre.
+        return None
 
     def _qty(product: Product) -> str:
         quantity = product.quantity
@@ -694,7 +707,9 @@ def _answer_stock_quantity(db: Session, *, business_id: str, text: str) -> str |
             lines.append(f"• {product.name} : {_qty(product)}{unit}")
         return "\n".join(lines)
 
-    if "stock" in normalized or "reste" in normalized:
+    # Un simple « reste » sans produit nommé ne doit pas vider tout le
+    # catalogue : c'est le plus souvent une question de solde.
+    if "stock" in normalized or "restant" in normalized:
         lines = ["Stock des produits suivis :"]
         for product in products[:10]:
             unit = f" {product.unit}".strip()
@@ -817,7 +832,10 @@ def answer_business_question(
         totals = _period_totals(db, business_id=business_id, start=start, end=end)
         if english:
             return (
-                f"Sales recorded {label}: {format_fcfa(totals['sales'])}.\n"
+                f"Sales recorded {label}.\n"
+                f"Gross revenue: {format_fcfa(totals['sales_gross'])}\n"
+                f"Returns: {format_fcfa(totals['returns'])}\n"
+                f"Net revenue: {format_fcfa(totals['sales_net'])}\n"
                 f"• Cash: {format_fcfa(totals['cash_sales'])}\n"
                 f"• Mobile Money: {format_fcfa(totals['mobile_sales'])}\n"
                 f"• Credit: {format_fcfa(totals['credit_sales'])}\n"
@@ -825,12 +843,15 @@ def answer_business_question(
                 "Revenue includes credit sales, which have not been received yet."
             )
         return (
-            f"Ventes enregistrées {label} : {format_fcfa(totals['sales'])}.\n"
+            f"Ventes enregistrées {label}.\n"
+            f"CA brut : {format_fcfa(totals['sales_gross'])}\n"
+            f"Retours : {format_fcfa(totals['returns'])}\n"
+            f"CA net : {format_fcfa(totals['sales_net'])}\n"
             f"• Espèces : {format_fcfa(totals['cash_sales'])}\n"
             f"• Mobile Money : {format_fcfa(totals['mobile_sales'])}\n"
             f"• À crédit : {format_fcfa(totals['credit_sales'])}\n"
             f"Argent reçu (ventes payées + remboursements) : {format_fcfa(totals['collected'])}.\n"
-            "Les ventes à crédit comptent dans les ventes, mais l'argent n'est pas encore reçu."
+            "Les ventes à crédit comptent dans le chiffre d'affaires, mais l'argent n'est pas encore reçu."
         )
 
     if expenses_re.search(cleaned):
