@@ -288,6 +288,8 @@ def upsert_price(
     cached_price_per_million: Any = None,
     currency: str = "USD",
     effective_from: datetime | None = None,
+    pricing_unit: str | None = None,
+    unit_price: Any = None,
 ) -> AIPrice:
     """Publie un nouveau tarif versionné et clôt le précédent.
 
@@ -302,6 +304,12 @@ def upsert_price(
     currency_key = (currency or "USD").strip().upper()
     if not currency_key or len(currency_key) > 8:
         raise ValueError("invalid currency")
+    unit_key = (pricing_unit or "per_million_tokens").strip() or "per_million_tokens"
+    if unit_key not in {"per_million_tokens", "per_minute_audio", "per_call"}:
+        raise ValueError(f"unsupported pricing_unit: {unit_key!r}")
+    unit_amount = None if unit_price is None else _as_decimal(unit_price)
+    if unit_amount is not None and unit_amount < 0:
+        raise ValueError("prices must be non-negative")
 
     start = effective_from or utcnow()
     input_price = _as_decimal(input_price_per_million)
@@ -343,6 +351,9 @@ def upsert_price(
         existing.output_price_per_million = output_price
         existing.cached_price_per_million = cached_price
         existing.currency = currency_key
+        if hasattr(existing, "pricing_unit"):
+            existing.pricing_unit = unit_key
+            existing.unit_price = unit_amount
         existing.is_active = True
         existing.effective_to = None
         db.flush()
@@ -355,6 +366,8 @@ def upsert_price(
         output_price_per_million=output_price,
         cached_price_per_million=cached_price,
         currency=currency_key,
+        pricing_unit=unit_key,
+        unit_price=unit_amount,
         is_active=True,
         effective_from=start,
         effective_to=None,
