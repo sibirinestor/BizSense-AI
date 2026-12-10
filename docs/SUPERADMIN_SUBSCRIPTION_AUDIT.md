@@ -24,9 +24,9 @@ Suite : `backend/app/tests/test_admin_superadmin_hardening.py` (21 tests verts) 
 | Plan inexistant | **Refusé 400** | `create_subscription` |
 | Changement de prix du plan après assignation | **L'abonnement existant conserve 5 000 XOF** (snapshot), le nouveau prix ne s'applique qu'aux futures assignations | `test_subscription_policy_snapshot_not_affected_by_plan_price_change` |
 | Plan désactivé (`is_active=false`) | Reste lisible (historique), pas de suppression physique | `public()` + PATCH |
-| **Deux abonnements actifs simultanés pour la même entreprise** | **Acceptés** : aucune contrainte « un seul actif » n'existe (ni DB ni code). Les deux lignes sont visibles/auditables mais le « courant » est ambigu. | `test_subscription_duplicate_active_allowed_but_visible` |
+| **Deux abonnements actifs simultanés pour la même entreprise** | **Refusés 409** (correctif post-audit, commit `d2188fd`) : un seul trial/active/past_due par entreprise — index partiel unique (migration 0039, PostgreSQL + SQLite) + contrôle API avant insertion. Un statut terminal (cancelled) reste assignable. | `test_subscription_single_active_per_business_enforced` |
 | Essai gratuit (`status=trial`, `trial_days`) | Fin de période calculée depuis `plan.trial_days` ou la durée de période | `create_subscription` |
-| Assignation répétée (même plan, même entreprise) | Acceptée (autre ligne) | voir doublons ci-dessus |
+| Assignation répétée (même plan, même entreprise) | **Refusée 409** : un seul abonnement actif (trial/active/past_due) par entreprise — contrôle API + index partiel unique (migration 0039) ; un statut terminal (cancelled) reste assignable. Test : `test_subscription_single_active_per_business_enforced` |
 | Fuseaux | Timestamps timezone-aware UTC (`datetime.now(timezone.utc)`), `started_at`/`current_period_end` en `timestamptz` | modèles + migration |
 
 ### Politique prix/limites (constat, pas modification)
@@ -35,7 +35,7 @@ Un changement de prix/limites d'un plan **n'affecte que les futurs abonnements**
 
 ### Points à décision produit (ne pas trancher en silence)
 
-1. **Unicité de l'abonnement actif** : faut-il interdire deux actifs par entreprise (index partiel PostgreSQL `WHERE status='active'`) ou bien garder l'historique multiple avec une règle de résolution (« le plus récent gagne ») ? Aujourd'hui : multiple accepté, pas de résolution automatique.
+1. **Unicité de l'abonnement actif** : **décidé et appliqué** (post-audit) — un seul trial/active/past_due par entreprise, index partiel unique (0039) + refus API 409 audité. Les statuts terminaux (expired/cancelled/suspended) restent assignables pour l'historique.
 2. **Renouvellement/expiration automatiques** : aucun job ne passe `active → expired` à `current_period_end`, ni ne renouvelle. Les statuts sont déclaratifs (assignés par l'admin). À brancher sur le job scheduler existant (`job_runs`) si le produit l'exige — hors périmètre V1.
 
 ## 3. Double source de vérité (Phase 6) — cartographie

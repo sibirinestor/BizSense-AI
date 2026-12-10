@@ -76,3 +76,10 @@ psql -h 127.0.0.1 -p 55438 -U sa_test -d postgres -c "CREATE DATABASE superadmin
 cd backend && DATABASE_URL="postgresql+psycopg://sa_test@127.0.0.1:55438/superadmin_test" \
   PYTHONPATH=. .venv/bin/alembic upgrade head
 ```
+
+
+## Mise à jour post-audit (0039 + passe suite PostgreSQL)
+
+- Migration `0039_subscription_active_uniqueness` validée sur PostgreSQL 18 jetable : upgrade 0038→0039 crée `uq_business_subscriptions_active_business` (UNIQUE partiel WHERE status IN trial/active/past_due), downgrade →0038 le supprime (compte 0), re-upgrade le recrée (compte 1), `alembic_version = 0039_subscription_active_uniqueness`.
+- Passe suite Super Admin sur PostgreSQL réel (`BIZ_TEST_USE_POSTGRES=1`, base jetable dédiée) : `test_admin_superadmin.py` + `test_admin_superadmin_hardening.py` → **32/32 verts, EXIT 0** (SQLite également 32/32).
+- Frontend après séparation des lots : `npm test` 274 pass / 0 fail ; `npm run build` succès (`AdminApp` 205,76 kB).
