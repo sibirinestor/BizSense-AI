@@ -662,6 +662,10 @@ def _parse_tx_type(text: str) -> TransactionType | None:
 
 def apply_correction(db: Session, *, pending: PendingConfirmation, text: str, now: datetime | None = None) -> ConfirmationResult:
     now_dt = now or utcnow()
+    # Même verrou que confirm/cancel : une correction concurrente d'une
+    # confirmation est sérialisée sur la ligne du pending au lieu d'écraser
+    # silencieusement le payload relue par l'autre tour.
+    pending = lock_instance(db, pending)
     pending = expire_if_needed(db, pending, now=now_dt)
     if pending.status != PendingConfirmationStatus.PENDING:
         return ConfirmationResult(

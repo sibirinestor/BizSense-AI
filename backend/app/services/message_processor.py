@@ -65,6 +65,7 @@ from app.services.confirmation_service import (
     get_active_pending_confirmation,
     load_payload,
 )
+from app.services.db_locking import lock_instance
 from app.services.conversation_service import (
     get_message_by_external_id,
     get_or_create_conversation,
@@ -1592,6 +1593,10 @@ async def _handle_cancellation_confirmation(
         return [msg], ConversationState.AWAITING_TRANSACTION_CONFIRMATION
 
     try:
+    # Verrou du pending d'annulation avant lecture du payload et écriture du
+    # reversal : une confirmation répétée/concurrente est sérialisée dessus
+    # (le reversal lui-même reste idempotent côté transaction_service).
+    pending = lock_instance(db, pending)
         payload = json.loads(pending.payload or "{}")
         transaction_id = payload.get("transaction_id")
     except (TypeError, ValueError):

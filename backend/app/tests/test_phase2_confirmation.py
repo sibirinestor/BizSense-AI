@@ -194,3 +194,33 @@ def test_db_failure_during_confirmation_rolls_back(db_session, monkeypatch):
     assert db_session.query(Transaction).count() == 0
     refreshed = db_session.get(PendingConfirmation, pending.id)
     assert refreshed.status == PendingConfirmationStatus.PENDING
+
+
+def test_apply_correction_locks_pending_row(db_session, monkeypatch):
+    # Lot A : la correction mute le payload du pending ; elle doit prendre le
+    # même verrou ligne que confirm/cancel, sinon correction et confirmation
+    # concurrentes peuvent s'écraser silencieusement.
+    import app.services.confirmation_service as cs
+
+    business, conv = make_business(db_session)
+    pending = create_pending_confirmation(
+        db_session, business_id=business.id, conversation_id=conv.id,
+        payload=make_payload(), now=NOW,
+    )
+    db_session.commit()
+
+    calls: list[str] = []
+    original = cs.lock_instance
+
+    def spy(db, instance):
+        calls.append(instance.id)
+        return original(db, instance)
+
+    monkeypatch.setattr(cs, "lock_instance", spy)
+    result = apply_correction(
+        db_session, pending=pending, text="montant 30000",
+        now=NOW + timedelta(minutes=1),
+    )
+    db_session.commit()
+    assert result.ok is True
+    assert calls == [pending.id]

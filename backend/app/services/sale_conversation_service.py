@@ -1115,6 +1115,10 @@ def _apply_clarification_answer(
 def handle_sale_clarification(
     db: Session, *, pending: PendingConfirmation, text: str, now: datetime | None = None
 ) -> SaleFlowResult:
+    # Verrou de la ligne du pending (comme confirmation/annulation) : deux
+    # réponses de clarification concurrentes ne doivent pas muter le même
+    # brouillon en parallèle.
+    pending = lock_instance(db, pending)
     payload = load_sale_payload(pending)
     business_id = pending.business_id
 
@@ -1530,6 +1534,9 @@ def _partial_payment_correction_error(pending: PendingConfirmation) -> SaleFlowR
 def handle_sale_correction(
     db: Session, *, pending: PendingConfirmation, text: str, now: datetime | None = None
 ) -> SaleFlowResult:
+    # Verrou de la ligne du pending (comme confirmation/annulation) avant
+    # toute mutation du brouillon de vente.
+    pending = lock_instance(db, pending)
     payload = load_sale_payload(pending)
     business_id = pending.business_id
 

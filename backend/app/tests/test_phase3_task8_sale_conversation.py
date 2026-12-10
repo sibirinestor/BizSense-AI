@@ -670,3 +670,80 @@ def test_decimal_quantity_rounding(client, db_session):
     sale = _sales(db_session)[0]
     assert sale.lines[0].line_total == 1875
     assert Decimal(str(sale.lines[0].quantity)) == Decimal("1.5")
+
+
+# --- Lot A : verrouillage des clarifications/corrections vente + choix client ---
+
+
+def test_sale_clarification_answer_locks_pending(client, db_session, auth_context, monkeypatch):
+    import app.services.sale_conversation_service as scs
+
+    _product(client, name="Riz", sale_price=18000)
+    _customer(db_session, auth_context["business_id"], "Kossi")
+    number = "+22881000041"
+    _sim(client, number, "Bonjour")
+    _sim(client, number, "J'ai vendu 2 sacs de riz à 18 000 à crédit.")
+    _sim(client, number, "chacun")
+
+    calls: list[str] = []
+    original = scs.lock_instance
+
+    def spy(db, instance):
+        calls.append(instance.id)
+        return original(db, instance)
+
+    monkeypatch.setattr(scs, "lock_instance", spy)
+    _sim(client, number, "Kossi")
+    assert calls, "réponse de clarification vente sans verrou du pending"
+
+
+def test_sale_correction_locks_pending(client, db_session, monkeypatch):
+    import app.services.sale_conversation_service as scs
+
+    _product(client, name="Riz", sale_price=18000)
+    number = "+22881000042"
+    _sim(client, number, "Bonjour")
+    _sim(client, number, "J'ai vendu du riz à 18 000, payé 36 000 en espèces.")
+    _sim(client, number, "2")
+    _sim(client, number, "2")
+
+    calls: list[str] = []
+    original = scs.lock_instance
+
+    def spy(db, instance):
+        calls.append(instance.id)
+        return original(db, instance)
+
+    monkeypatch.setattr(scs, "lock_instance", spy)
+    _sim(client, number, "prix 19000")
+    assert calls, "correction vente sans verrou du pending"
+
+
+def test_customer_choice_invalid_answers_do_not_guess(db_session, auth_context):
+    from app.models.merchant import Business
+    from app.schemas.sale_extraction import SaleDraftPayload, SaleQuestion
+    from app.services.sale_conversation_service import _apply_clarification_answer
+
+    business_id = auth_context["business_id"]
+    first = _customer(db_session, business_id, "Kossi")
+    second = _customer(db_session, business_id, "Kossi")
+    other_business = Business(owner_user_id=auth_context["user"]["id"], name="Autre commerce")
+    db_session.add(other_business)
+    db_session.flush()
+    foreign = _customer(db_session, other_business.id, "Kossi")
+
+    payload = SaleDraftPayload(
+        source_text="vente à crédit",
+        customer_name="Kossi",
+        questions=[SaleQuestion(kind="customer_choice", text="Plusieurs clients")],
+    )
+    # Numéro hors limites et réponse non numérique : aucun client deviné.
+    assert _apply_clarification_answer(db_session, payload, business_id, "9") is False
+    assert payload.customer_id is None
+    assert _apply_clarification_answer(db_session, payload, business_id, "Kossi") is False
+    assert payload.customer_id is None
+    # Choix valide : uniquement un client du même commerce.
+    assert _apply_clarification_answer(db_session, payload, business_id, "1") is True
+    assert payload.customer_id in {first.id, second.id}
+    assert payload.customer_id != foreign.id
+    assert payload.customer_name == "Kossi"
