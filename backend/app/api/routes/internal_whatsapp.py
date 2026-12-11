@@ -450,6 +450,81 @@ async def receive_audio_turn(
     )
 
 
+@router.post("/document-turn")
+async def receive_document_turn(
+    request: Request,
+    db: Session = Depends(get_db),
+    internal_token: str | None = Header(default=None, alias="X-BizSense-Internal-Token"),
+    sale_extraction_provider: SaleExtractionProvider | None = Depends(get_sale_extraction_provider),
+    financial_analysis_provider: FinancialAnalysisProvider | None = Depends(
+        get_financial_analysis_provider
+    ),
+    from_number: str = Form(...),
+    external_message_id: str = Form(...),
+    caption: str | None = Form(default=None),
+    document: UploadFile = File(...),
+) -> dict[str, Any]:
+    """Tour document Baileys : texte extrait (PDF/image) puis pipeline normal.
+
+    Le document n'écrit jamais rien par lui-même : son texte entre dans le
+    cycle habituel proposition → aperçu → confirmation explicite. En cas
+    d'échec d'extraction, l'utilisateur reçoit un message clair (jamais de
+    silence ni de contenu inventé).
+    """
+    settings = _authorize_internal_request(request, internal_token)
+    sender = _validate_phone_field(from_number)
+    message_id = _validate_message_id_field(external_message_id)
+    if caption is not None and len(caption) > 2000:
+        raise HTTPException(status_code=422, detail="Invalid WhatsApp turn")
+
+    max_bytes = 10 * 1024 * 1024
+    chunks: list[bytes] = []
+    total = 0
+    while True:
+        chunk = await document.read(1024 * 1024)
+        if not chunk:
+            break
+        total += len(chunk)
+        if total > max_bytes:
+            raise HTTPException(status_code=413, detail="Document too large")
+        chunks.append(chunk)
+    data = b"".join(chunks)
+    if not data:
+        raise HTTPException(status_code=422, detail="Invalid WhatsApp turn")
+
+    from app.services.document_extraction import (
+        DocumentExtractionError,
+        extract_document_text,
+    )
+
+    mime_type = (document.content_type or "").split(";", 1)[0].strip().lower()
+    try:
+        extracted = extract_document_text(
+            data, mime_type=mime_type, filename=document.filename or ""
+        )
+    except DocumentExtractionError as exc:
+        provider = _make_turn_provider(settings)
+        await provider.send_text(to=sender, body=exc.message)
+        return {"messages": provider.messages, "duplicate": False}
+
+    text = f"{caption.strip()}\n{extracted}" if caption and caption.strip() else extracted
+    inbound = SimulatedInboundMessage(
+        from_number=sender,
+        text=text[:8000],
+        message_type=MessageType.TEXT,
+        external_message_id=message_id,
+        phone_number_id="baileys_demo",
+    )
+    return await _execute_turn(
+        db,
+        settings,
+        sender=sender,
+        inbound=inbound,
+        sale_extraction_provider=sale_extraction_provider,
+        financial_analysis_provider=financial_analysis_provider,
+    )
+
+
 class ProactiveSweepRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
     force: bool = False
