@@ -44,6 +44,17 @@ type InboundMessage = {
       fileLength?: number | string | { toString(): string } | null;
       ptt?: boolean | null;
     } | null;
+    imageMessage?: {
+      caption?: string | null;
+      mimetype?: string | null;
+      fileLength?: number | string | { toString(): string } | null;
+    } | null;
+    documentMessage?: {
+      caption?: string | null;
+      fileName?: string | null;
+      mimetype?: string | null;
+      fileLength?: number | string | { toString(): string } | null;
+    } | null;
   } | null;
 };
 
@@ -254,5 +265,43 @@ export function allowedPrivateAudioMessage(
     mimeType: audio.mimetype || 'audio/ogg; codecs=opus',
     seconds,
     fileLength,
+  };
+}
+
+export type InboundPrivateDocument = PrivateSenderContext & {
+  kind: 'image' | 'document';
+  mimeType: string;
+  fileName?: string;
+  caption?: string;
+};
+
+/**
+ * Photo ou PDF privé autorisé : le contenu est téléchargé par le handler et
+ * envoyé au backend pour extraction de texte (jamais lu localement).
+ */
+export function allowedPrivateDocumentMessage(
+  message: InboundMessage,
+  allowedNumbers: Set<string>,
+  allowAll: boolean = false,
+): InboundPrivateDocument | null {
+  const image = message.message?.imageMessage;
+  const document = message.message?.documentMessage;
+  if (!image && !document) return null;
+  const senderCtx = resolvePrivateSender(message, allowedNumbers, allowAll);
+  if (!senderCtx) return null;
+  if (image) {
+    return {
+      ...senderCtx,
+      kind: 'image',
+      mimeType: image.mimetype || 'image/jpeg',
+      ...(image.caption?.trim() ? { caption: image.caption.trim() } : {}),
+    };
+  }
+  return {
+    ...senderCtx,
+    kind: 'document',
+    mimeType: document?.mimetype || 'application/octet-stream',
+    ...(document?.fileName?.trim() ? { fileName: document.fileName.trim() } : {}),
+    ...(document?.caption?.trim() ? { caption: document.caption.trim() } : {}),
   };
 }

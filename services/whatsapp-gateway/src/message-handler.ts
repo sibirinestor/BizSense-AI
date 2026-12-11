@@ -1,10 +1,11 @@
 import type { GatewayConfig } from './config.js';
 import type { GatewayReply, TurnResult } from './backend-client.js';
-import { sendAudioTurn, sendTurn } from './backend-client.js';
+import { sendAudioTurn, sendDocumentTurn, sendTurn } from './backend-client.js';
 import type { WASocket, WAMessage } from '@whiskeysockets/baileys';
 import { downloadContentFromMessage } from '@whiskeysockets/baileys';
 import {
   allowedPrivateAudioMessage,
+  allowedPrivateDocumentMessage,
   allowedPrivateEventResponseMessage,
   allowedPrivatePollVoteMessage,
   allowedPrivateTextMessage,
@@ -54,6 +55,27 @@ async function downloadAudioBuffer(message: WAMessage): Promise<Buffer> {
     chunks.push(buffer);
   }
   if (total === 0) throw new Error('empty_audio');
+  return Buffer.concat(chunks);
+}
+
+const MAX_DOCUMENT_BYTES = 10 * 1024 * 1024;
+
+async function downloadDocumentBuffer(message: WAMessage, kind: 'image' | 'document'): Promise<Buffer> {
+  const content = kind === 'image' ? message.message?.imageMessage : message.message?.documentMessage;
+  if (!content) throw new Error('missing_document');
+  const stream = await downloadContentFromMessage(
+    content as Parameters<typeof downloadContentFromMessage>[0],
+    kind,
+  );
+  const chunks: Buffer[] = [];
+  let total = 0;
+  for await (const chunk of stream as AsyncIterable<Uint8Array>) {
+    const buffer = Buffer.from(chunk);
+    total += buffer.length;
+    if (total > MAX_DOCUMENT_BYTES) throw new Error('document_too_large');
+    chunks.push(buffer);
+  }
+  if (total === 0) throw new Error('empty_document');
   return Buffer.concat(chunks);
 }
 
@@ -255,6 +277,41 @@ export async function handleIncoming(socket: WASocket, config: GatewayConfig, me
       try {
         await sendBaileysReply(socket, audioInbound.replyJid, {
           body: "Je n'ai pas pu lire ton message vocal. Réessaie avec un autre vocal ou écris en texte.",
+          kind: 'text',
+        });
+      } catch {
+        // Best-effort: don't crash the handler.
+      }
+    }
+    return;
+  }
+
+  // Photo ou PDF : téléchargement borné puis extraction côté backend ; le
+  // texte extrait suit le pipeline normal (proposition → confirmation).
+  const documentInbound = allowedPrivateDocumentMessage(message, config.allowedNumbers, config.allowAllNumbers);
+  if (documentInbound) {
+    try {
+      const data = await downloadDocumentBuffer(message, documentInbound.kind);
+      const turn = await sendDocumentTurn(config, {
+        from_number: documentInbound.sender,
+        external_message_id: documentInbound.id,
+        data,
+        mimeType: documentInbound.mimeType,
+        filename: documentInbound.fileName,
+        caption: documentInbound.caption,
+      });
+      await replyToTurn(
+        socket,
+        documentInbound.replyJid,
+        turn,
+        "Je n'ai pas pu lire ce document. Réessaie avec une photo nette ou un PDF.",
+      );
+    } catch (error) {
+      // Never log content, sender identifiers, tokens, or session material.
+      console.error('WhatsApp document turn failed; inspect FastAPI and gateway health logs.', safeErrorName(error));
+      try {
+        await sendBaileysReply(socket, documentInbound.replyJid, {
+          body: "Je n'ai pas pu lire ce document. Réessaie avec une photo nette ou un PDF, ou recopie les informations en texte.",
           kind: 'text',
         });
       } catch {

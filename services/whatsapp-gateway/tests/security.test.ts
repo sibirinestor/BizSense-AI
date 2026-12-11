@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { allowedPrivateAudioMessage, allowedPrivateEventResponseMessage, allowedPrivatePollVoteMessage, allowedPrivateTextMessage, oversizePrivateTextMessage } from '../src/security.js';
+import { allowedPrivateAudioMessage, allowedPrivateEventResponseMessage, allowedPrivatePollVoteMessage, allowedPrivateTextMessage, allowedPrivateDocumentMessage, oversizePrivateTextMessage } from '../src/security.js';
 
 const allowlist = new Set(['22890000001']);
 const event = (remoteJid: string, fromMe = false) => ({
@@ -200,4 +200,35 @@ test('text length boundary is harmonized at 4096 with explicit oversize detectio
     message: { conversation: 'a'.repeat(4097) },
   };
   assert.equal(oversizePrivateTextMessage(foreign as never, allowlist), null);
+});
+
+test('accepts private image and document messages for document turn', () => {
+  const image = {
+    key: { remoteJid: '22890000001@s.whatsapp.net', fromMe: false, id: 'BAE5-doc-img-01' },
+    message: { imageMessage: { caption: 'facture riz', mimetype: 'image/jpeg' } },
+  };
+  assert.deepEqual(allowedPrivateDocumentMessage(image as never, allowlist), {
+    sender: '22890000001', id: 'BAE5-doc-img-01', replyJid: '22890000001@s.whatsapp.net',
+    kind: 'image', mimeType: 'image/jpeg', caption: 'facture riz',
+  });
+
+  const pdf = {
+    key: { remoteJid: '22890000001@s.whatsapp.net', fromMe: false, id: 'BAE5-doc-pdf-01' },
+    message: { documentMessage: { fileName: 'facture.pdf', mimetype: 'application/pdf' } },
+  };
+  const parsed = allowedPrivateDocumentMessage(pdf as never, allowlist);
+  assert.equal(parsed?.kind, 'document');
+  assert.equal(parsed?.mimeType, 'application/pdf');
+  assert.equal(parsed?.fileName, 'facture.pdf');
+
+  const foreign = {
+    key: { remoteJid: '22890000002@s.whatsapp.net', fromMe: false, id: 'BAE5-doc-foreign' },
+    message: { documentMessage: { fileName: 'facture.pdf', mimetype: 'application/pdf' } },
+  };
+  assert.equal(allowedPrivateDocumentMessage(foreign as never, allowlist), null);
+  const group = {
+    key: { remoteJid: '123@g.us', fromMe: false, id: 'BAE5-doc-group' },
+    message: { documentMessage: { fileName: 'facture.pdf', mimetype: 'application/pdf' } },
+  };
+  assert.equal(allowedPrivateDocumentMessage(group as never, allowlist), null);
 });
