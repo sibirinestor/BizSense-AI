@@ -874,8 +874,22 @@ def _detect_transaction_type(text: str, payment_method: PaymentMethod) -> Transa
     return None
 
 
+def _labeled_stock_total(normalized: str) -> int | None:
+    """Total explicitement étiqueté (« , total 40000 ») d'un achat de stock.
+
+    Sur une facture dictée/extraitée, prix unitaire + total étiqueté ne sont
+    pas ambiguës : le total étiqueté est le montant de l'opération."""
+    m = re.search(r"\btotal\b[^0-9]{0,12}(\d[\d\s.,]*\d|\d+)", normalized)
+    if not m:
+        return None
+    return _parse_amount(m.group(1))
+
+
 def _stock_purchase_total(normalized: str, fallback: int) -> int:
     """« acheté 10 sacs de riz à 4000 » → total 10 × 4000 (hors total explicite)."""
+    labeled = _labeled_stock_total(normalized)
+    if labeled is not None:
+        return labeled
     if _contains_any(normalized, ["au total", "en tout"]):
         return fallback
     m = re.search(
@@ -1335,11 +1349,17 @@ class DeterministicTransactionExtractor:
                     blocking_errors.add("missing_amount")
                 continue
             if len(amounts) > 1:
-                # Ambiguous: multiple amounts in one fragment.
-                questions.append("J'ai détecté plusieurs montants dans la même opération. Peux-tu préciser le montant exact à enregistrer ?")
-                errors.append("ambiguous_amounts")
-                blocking_errors.add("ambiguous_amounts")
-                continue
+                # Achat de stock avec total étiqueté (« à 4000, total 40000 ») :
+                # pas d'ambiguïté, le montant est résolu par _stock_purchase_total.
+                if not (
+                    tx_type == TransactionType.STOCK_PURCHASE
+                    and _labeled_stock_total(normalized_fragment) is not None
+                ):
+                    # Ambiguous: multiple amounts in one fragment.
+                    questions.append("J'ai détecté plusieurs montants dans la même opération. Peux-tu préciser le montant exact à enregistrer ?")
+                    errors.append("ambiguous_amounts")
+                    blocking_errors.add("ambiguous_amounts")
+                    continue
             if tx_type is None:
                 # Un montant seul (ou accompagné uniquement d'un moyen de
                 # paiement) ne suffit pas à déterminer une opération. Ne jamais

@@ -259,3 +259,13 @@ def test_customer_answer_bundled_with_payment():
     op = result.operations[0]
     assert (op.customer_name or "").lower() == "kossi"
     assert op.payment_method.value == "cash"
+
+
+def test_stock_purchase_explicit_total_label_resolves_amounts():
+    # Facture dictée/extraite : prix unitaire + total étiqueté = un seul
+    # montant d'achat de stock, pas une ambiguïté.
+    r = _extract("acheté 10 sacs de riz à 4000, total 40000")
+    assert r.operations, r.errors
+    assert len(r.operations) == 1
+    assert r.operations[0].transaction_type == TransactionType.STOCK_PURCHASE
+    assert r.operations[0].amount == 40000
