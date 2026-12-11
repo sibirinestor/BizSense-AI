@@ -1,5 +1,10 @@
 # BizSense AI - Architecture de reference
 
+> **Note de lecture (décembre 2026)** : ce document décrit l'architecture au 30 novembre 2026.
+> Depuis, le mode vocal web, le TTS optionnel (OpenAI/Rodium/ElevenLabs) et la page WhatsApp
+> classique branchée sur l'assistant réel ont été ajoutés. Pour l'état courant, voir
+> [ARCHITECTURE.md](ARCHITECTURE.md), [WEB_MODES.md](WEB_MODES.md) et [TTS.md](TTS.md).
+
 **Date :** 30 novembre 2026  
 **Mission :** Mission 1 - architecture de reference et consolidation documentaire  
 **Statut :** reference technique ; production externe **non verifiee** dans cette mission  
@@ -9,7 +14,7 @@
 
 ## 1. Resume
 
-BizSense AI est un monorepo React/Vite + FastAPI. Le frontend marchand et l'administration sont serves par **Cloudflare Pages**. Les appels API navigateur sont **same-origin `/api/*`** relayes par **Cloudflare Pages Functions** vers le backend **FastAPI sur Render**. Le backend est la seule autorite d'authentification, d'autorisation, de validation, de calcul financier et d'ecriture. **PostgreSQL** (Neon en cible documentee ; PostgreSQL 16 valide localement) est la source de verite. Les fournisseurs externes sont minimises : **WhatsApp Cloud API**, **RodiumAI**, **SMTP**, **STT**. **Aucun TTS**. L'IA passe par **AI Gateway**, sans ecriture directe ni appel reel dans cette mission.
+BizSense AI est un monorepo React/Vite + FastAPI. Le frontend marchand et l'administration sont serves par **Cloudflare Pages**. Les appels API navigateur sont **same-origin `/api/*`** relayes par **Cloudflare Pages Functions** vers le backend **FastAPI sur Render**. Le backend est la seule autorite d'authentification, d'autorisation, de validation, de calcul financier et d'ecriture. **PostgreSQL** (Neon en cible documentee ; PostgreSQL 16 valide localement) est la source de verite. Les fournisseurs externes sont minimises : **WhatsApp Cloud API**, **RodiumAI**, **SMTP**, **STT**, et un **TTS serveur optionnel** (OpenAI/Rodium/ElevenLabs, desactive par defaut). L'IA passe par **AI Gateway**, sans ecriture directe ni appel reel dans cette mission.
 
 **Cible** `dev` preview/staging, `main` production, bases separees. **Etat actuel verifie :** branche `dev`, `render.yaml branch: dev`, `APP_ENV=production` dans `render.yaml`, `autoDeployTrigger: off`, pas de branche locale `main`, pas de merge, pas de preuve Render staging/production. Voir `docs/ENVIRONMENT_MATRIX.md`.
 
