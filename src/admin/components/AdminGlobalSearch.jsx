@@ -31,22 +31,22 @@ export function AdminGlobalSearch() {
   }
 
   return (
-    <div className="admin-global-search" style={{ position: 'relative', minWidth: 200 }}>
+    <div className="admin-global-search">
       <label className="sr-only" htmlFor="admin-global-search-input">Recherche globale</label>
       <input
         id="admin-global-search-input"
         className="admin-input"
         type="search"
-        placeholder="Rechercher (perm. backend)…"
+placeholder="Rechercher un commerçant, une transaction…"
         value={q}
         onChange={(e) => { setQ(e.target.value); run(e.target.value) }}
         onFocus={() => results.length && setOpen(true)}
         onBlur={() => setTimeout(() => setOpen(false), 200)}
       />
       {open && (loading || results.length > 0) ? (
-        <div className="admin-card" style={{ position: 'absolute', top: 'calc(100% + 6px)', left: 0, right: 0, zIndex: 50, padding: 8, maxHeight: 360, overflow: 'auto' }} role="listbox" aria-label="Résultats de recherche">
+        <div className="admin-global-search__results" role="listbox" aria-label="Résultats de recherche">
           {loading ? <p className="admin-hint">Recherche…</p> : results.map((r) => (
-            <AdminLink key={`${r.kind}-${r.id}`} to={resultToHref(r)} className="admin-nav__link" onClick={() => setOpen(false)}>
+            <AdminLink key={`${r.kind}-${r.id}`} to={resultToHref(r)} className="admin-global-search__result" onClick={() => setOpen(false)}>
               <Icon name="search" size={14} />
               <span>{r.label}</span>
               <span className="admin-meta">{r.kind}{r.meta ? ` · ${r.meta}` : ''}</span>

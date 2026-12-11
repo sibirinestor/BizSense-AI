@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import json
 from collections import defaultdict
-from datetime import date, datetime, time, timedelta, timezone
+from datetime import date, datetime, timedelta
 from decimal import Decimal
 from typing import Any
 
@@ -12,7 +12,7 @@ from sqlalchemy.orm import Session, selectinload
 from app.core.time_utils import as_utc
 from app.models.catalog import Product
 from app.models.finance import CustomerReceivable, Transaction
-from app.models.sales import Sale, SaleLine
+from app.models.sales import Sale
 from app.models.merchant import Business, FinancialAccount
 from app.models.accounting import DailyAccountClose
 from app.schemas.intelligence import (
@@ -30,19 +30,16 @@ from app.schemas.intelligence import (
     SalesReport,
     StockReport,
 )
-from app.services.activity_aggregator import ActivityTotals, aggregate_activity
-from app.services.expected_balance_service import compute_expected_balances
+from app.services.activity_aggregator import aggregate_activity
 from app.services.financial_account_service import get_account_balances
 from app.services.financial_calendar import (
     business_now,
-    business_timezone,
     business_today,
     end_of_day,
     start_of_day,
 )
 from app.services.notification_service import create_notification
 from app.services.receivable_rules import is_open_receivable, receivable_remaining
-from app.services.stock_service import is_low_stock
 from app.services.weekly_summary_service import build_weekly_summary, summary_as_text
 
 
@@ -315,7 +312,6 @@ def build_daily_report(
         report_date = business_today(business)
     if now is None:
         now = business_now(business)
-    tz = business_timezone(business)
     start = start_of_day(report_date, business)
     end = end_of_day(report_date, business)
 

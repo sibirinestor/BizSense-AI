@@ -26,7 +26,6 @@ export default function AdminContent() {
     <div className="admin-page">
       <header className="admin-page__head">
         <div>
-          <p className="admin-eyebrow">Gestion · Contenu</p>
           <h1 className="admin-page__title">Contenu et annonces</h1>
           <p className="admin-page__sub">Annonces stockées localement. Aucun envoi externe WhatsApp/email/SMS n’est déclenché par leur création.</p>
         </div>
@@ -48,15 +47,15 @@ export default function AdminContent() {
       </section>
 
       {canWrite ? (
-        <form className="admin-card" style={{ marginTop: 16 }} onSubmit={create} aria-label="Créer une annonce">
+        <form className="admin-card" onSubmit={create} aria-label="Créer une annonce">
           <header className="admin-card__head"><h2>Nouvelle annonce</h2></header>
           <div className="admin-filters">
             <label className="admin-field"><span className="admin-field__label">Titre</span><input className="admin-input" value={form.title} onChange={(e) => setForm({ ...form, title: e.target.value })} required /></label>
             <label className="admin-field"><span className="admin-field__label">Type</span><select className="admin-input admin-select" value={form.kind} onChange={(e) => setForm({ ...form, kind: e.target.value })}><option value="info">Info</option><option value="warning">Alerte</option><option value="maintenance">Maintenance</option><option value="success">Succès</option></select></label>
             <label className="admin-field"><span className="admin-field__label">Statut</span><select className="admin-input admin-select" value={form.status} onChange={(e) => setForm({ ...form, status: e.target.value })}><option value="draft">Brouillon</option><option value="published">Publiée (stockage local)</option><option value="archived">Archivée</option></select></label>
           </div>
-          <label className="admin-field" style={{ marginTop: 12 }}><span className="admin-field__label">Corps</span><textarea className="admin-input admin-textarea" rows={4} value={form.body} onChange={(e) => setForm({ ...form, body: e.target.value })} required /></label>
-          <div className="admin-filters__actions" style={{ marginTop: 12 }}><button type="submit" className="admin-btn admin-btn--primary" disabled={busy}>Enregistrer (sans envoi externe)</button></div>
+          <label className="admin-field admin-gap-top--sm"><span className="admin-field__label">Corps</span><textarea className="admin-input admin-textarea" rows={4} value={form.body} onChange={(e) => setForm({ ...form, body: e.target.value })} required /></label>
+          <div className="admin-filters__actions admin-gap-top--sm"><button type="submit" className="admin-btn admin-btn--primary" disabled={busy}>Enregistrer (sans envoi externe)</button></div>
         </form>
       ) : <p className="admin-hint">Permission `admin:content:write` requise pour créer des annonces (non délégable).</p>}
     </div>

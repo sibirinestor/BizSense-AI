@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from datetime import date, datetime, time, timezone
+from datetime import date, datetime, timezone
 from uuid import uuid4
 
 from fastapi import Request
@@ -8,14 +8,13 @@ from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, joinedload
 
-from app.models.accounting import AccountBalanceDeclaration, DailyAccountClose
+from app.models.accounting import DailyAccountClose
 from app.models.merchant import Business, FinancialAccount, User
 from app.schemas.financial_account import BalanceDeclarationCreate
 from app.schemas.reconciliation import DailyCloseCreate
 from app.services.audit_service import record_audit
 from app.services.financial_calendar import business_today, end_of_day
 from app.services.financial_account_service import (
-    AccountServiceError,
     create_balance_declaration,
     get_account_balances,
 )

@@ -38,6 +38,7 @@ from app.models.enums import (
     MessageDirection,
     MessageStatus,
     MessageType,
+    PaymentMethod,
     PendingConfirmationStatus,
     TransactionStatus,
     TransactionType,
@@ -104,7 +105,6 @@ from app.services.conversation_orchestrator import run_conversation_planner
 from app.services.transaction_extraction import (
     AMOUNT_TOKEN_RE,
     _extract_amounts,
-    _split_operations,
     get_transaction_extractor,
     has_negative_amount,
     looks_like_new_transaction,
@@ -1390,34 +1390,6 @@ def _looks_like_consultation(text: str) -> bool:
         AssistantIntent.ASK_EXPLANATION,
         AssistantIntent.COMPARE_PERIODS,
     }
-
-
-def _last_inbound_text(
-    db: Session, *, conversation: Conversation, current: Message
-) -> str | None:
-    """Texte du message entrant précédent, pour prolonger une clarification.
-
-    Une demande de précision sans opération extraite ne crée aucun
-    ``PendingConfirmation``. Le texte d'origine doit donc être relu dans
-    l'historique de la conversation pour que la réponse suivante soit fusionnée
-    avec lui au lieu de repartir de zéro.
-    """
-    from sqlalchemy import select
-    from app.models.enums import MessageDirection as MD
-
-    previous = db.execute(
-        select(Message)
-        .where(
-            Message.conversation_id == conversation.id,
-            Message.direction == MD.INBOUND,
-            Message.id != current.id,
-        )
-        .order_by(Message.created_at.desc())
-    ).scalars().first()
-    if previous is None:
-        return None
-    value = (previous.transcription_text or previous.body_text or "").strip()
-    return value or None
 
 
 _CONSULTATION_INTENTS = {

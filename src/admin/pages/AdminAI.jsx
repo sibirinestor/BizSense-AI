@@ -221,7 +221,6 @@ export default function AdminAI() {
     <div className="admin-page admin-ai">
       <header className="admin-page__head">
         <div>
-          <p className="admin-eyebrow">Pilotage · Intelligence artificielle</p>
           <h1 className="admin-page__title">Supervision IA</h1>
           <p className="admin-page__sub">
             Statistiques calculées à partir des analyses et des appels enregistrés. Aucun fournisseur n’est modifiable ici.

@@ -165,7 +165,6 @@ export default function AdminLogin() {
         <main className="admin-auth__main">
           <section className="admin-login" aria-labelledby="admin-enroll-title">
             <header className="admin-login__head">
-              <p className="admin-eyebrow">Sécurité obligatoire</p>
               <h1 id="admin-enroll-title" className="admin-login__title">
                 Activer la MFA
               </h1>
@@ -221,7 +220,6 @@ export default function AdminLogin() {
         <AdminBrand tone="light" />
 
         <div className="admin-auth__message">
-          <p className="admin-eyebrow admin-eyebrow--light">Espace administration</p>
           <p className="admin-auth__headline">Le centre de contrôle de BizSense AI.</p>
           <p className="admin-auth__lead">
             Supervision de la plateforme, accès encadrés et traçabilité des actions sensibles.
@@ -249,7 +247,6 @@ export default function AdminLogin() {
       <main className="admin-auth__main">
         <section className="admin-login" aria-labelledby="admin-login-title">
           <header className="admin-login__head">
-            <p className="admin-eyebrow">Administration</p>
             <h1 id="admin-login-title" className="admin-login__title">
               Connexion
             </h1>

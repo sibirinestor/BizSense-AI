@@ -95,7 +95,6 @@ export default function AdminAuditLogs() {
     <div className="admin-page admin-audit-logs">
       <header className="admin-page__head">
         <div>
-          <p className="admin-eyebrow">Sécurité · Plateforme</p>
           <h1 className="admin-page__title">Journaux d’audit</h1>
           <p className="admin-page__sub">
             Événements journalisés par le serveur, avec filtres et pagination. Les données sensibles sont masquées par l’API.

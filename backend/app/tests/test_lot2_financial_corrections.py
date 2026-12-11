@@ -76,6 +76,31 @@ def test_correction_keeps_single_ledger_entry_and_writes_history(
     assert audit_business_balances(db_session, auth_context["business_id"]).consistent is True
 
 
+def test_correction_history_endpoint_lists_corrections(client):
+    """La lecture ne doit pas confondre le schéma Pydantic et le modèle ORM."""
+    _create_account(client, "cash", 10000)
+    tx = _manual_tx(
+        client,
+        "lot2-correction-history",
+        transaction_type="expense",
+        amount=1000,
+        payment_method="cash",
+        category="transport",
+        description="Taxi",
+    )
+    correction = client.post(
+        f"/api/transactions/{tx['id']}/correct",
+        json={"amount": 1500, "reason": "Montant erroné"},
+    )
+    assert correction.status_code == 200, correction.text
+
+    response = client.get(f"/api/transactions/{tx['id']}/corrections")
+    assert response.status_code == 200, response.text
+    rows = response.json()
+    assert [row["reason"] for row in rows] == ["Montant erroné"]
+    assert rows[0]["transaction_id"] == tx["id"]
+
+
 def test_confirmed_sale_is_cancelled_by_a_linked_reversal_and_is_idempotent(
     client, db_session, auth_context
 ):

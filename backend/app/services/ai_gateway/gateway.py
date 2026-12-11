@@ -9,7 +9,6 @@ prompt, le corps ou un secret n'est journalisé.
 
 from __future__ import annotations
 
-import json
 import logging
 from decimal import Decimal
 from contextlib import contextmanager

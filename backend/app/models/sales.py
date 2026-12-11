@@ -3,7 +3,6 @@ from decimal import Decimal
 from uuid import uuid4
 
 from sqlalchemy import (
-    Boolean,
     CheckConstraint,
     DateTime,
     ForeignKey,

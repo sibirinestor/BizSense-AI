@@ -11,7 +11,6 @@ from sqlalchemy.orm import Session
 from app.models.intelligence import (
     BusinessNotification,
     BusinessNotificationPreference,
-    NotificationDelivery,
 )
 from app.schemas.intelligence import (
     NotificationList,

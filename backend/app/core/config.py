@@ -218,11 +218,24 @@ class Settings(BaseSettings):
     # provider=none : aucun audio généré, les réponses restent textuelles.
     # openai/rodium : endpoint compatible /audio/speech ; un modèle
     # instructable (gpt-4o-mini-tts) reçoit les instructions d'accent.
-    tts_provider: str = "none"  # none | openai | rodium
+    tts_provider: str = "none"  # none | openai | rodium | elevenlabs
     tts_api_key: str = ""
     tts_base_url: str = "https://api.openai.com/v1"
+    tts_output_format: str = "opus"
     tts_model: str = "gpt-4o-mini-tts"
     tts_voice: str = "alloy"
+    # ElevenLabs (optionnel) : voix possédée/prémade accessible via API.
+    # Aucune voix de la Voice Library n'est garantie en Free ; la voix doit
+    # être auditionnée pour la qualité de l'accent français visé.
+    elevenlabs_api_key: str = ""
+    elevenlabs_base_url: str = "https://api.elevenlabs.io"
+    elevenlabs_voice_id: str = ""
+    elevenlabs_model_id: str = "eleven_multilingual_v2"
+    elevenlabs_output_format: str = "opus_48000_128"
+    elevenlabs_stability: float | None = None
+    elevenlabs_similarity_boost: float | None = None
+    elevenlabs_style: float | None = None
+    elevenlabs_speed: float | None = None
     tts_instructions: str = (
         "Parle en français clair avec un accent ouest-africain naturel (Togo), "
         "ton chaleureux et posé, comme un assistant de confiance pour un commerçant."

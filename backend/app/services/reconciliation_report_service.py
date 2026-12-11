@@ -13,7 +13,7 @@ Les calculs restent déterministes et le backend reste la seule source de vérit
 
 from __future__ import annotations
 
-from datetime import date, datetime, time, timedelta, timezone
+from datetime import datetime, timedelta, timezone
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -25,7 +25,6 @@ from app.models.merchant import Business, FinancialAccount
 from app.schemas.reconciliation import AccountReconciliation, ReconciliationReport
 from app.services.completeness_rules import assess_completeness
 from app.services.expected_balance_service import compute_expected_balances
-from app.services.financial_account_service import get_account_balances
 from app.services.financial_calendar import (
     business_now,
     business_timezone,

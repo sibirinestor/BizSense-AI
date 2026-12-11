@@ -151,7 +151,6 @@ export default function AdminBusinesses() {
     <div className="admin-page admin-businesses">
       <header className="admin-page__head">
         <div>
-          <p className="admin-eyebrow">Activité · Plateforme</p>
           <h1 className="admin-page__title">Entreprises</h1>
           <p className="admin-page__sub">
             Commerces enregistrés par les commerçants. Les données affichées proviennent du backend.

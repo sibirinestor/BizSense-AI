@@ -28,7 +28,6 @@ export default function AdminLanguages() {
     <div className="admin-page admin-languages">
       <header className="admin-page__head">
         <div>
-          <p className="admin-eyebrow">Pilotage · Langues</p>
           <h1 className="admin-page__title">Langues déclarées</h1>
           <p className="admin-page__sub">
             Répartition des langues déclarées par les commerçants sur la période sélectionnée.

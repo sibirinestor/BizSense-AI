@@ -18,7 +18,6 @@ from app.services.financial_account_service import (
     AccountServiceError,
     create_account,
     create_balance_declaration,
-    get_account,
     get_account_balances,
     list_declarations,
     update_account,

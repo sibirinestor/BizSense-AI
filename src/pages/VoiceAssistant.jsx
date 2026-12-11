@@ -1,200 +1,30 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { Icon, Logo } from '../components/Icon.jsx'
 import { ModeSwitch } from '../components/ModeSwitch.jsx'
 import { Modal } from '../components/ui.jsx'
-import PendingPreview from '../components/PendingPreview.jsx'
+import { AssistantBubble } from '../components/voice/AssistantBubble.jsx'
+import { HistoryList } from '../components/voice/HistoryList.jsx'
+import { VoiceComposer } from '../components/voice/VoiceComposer.jsx'
+import { VoicePendingCard } from '../components/voice/VoicePendingCard.jsx'
+import { VoiceTurn } from '../components/voice/VoiceTurn.jsx'
 import { assistantApi } from '../lib/api.js'
-import { formatFCFA } from '../lib/format.js'
 import { readLastClassicPath } from '../lib/interfaceMode.js'
 import { useRouter } from '../lib/router.jsx'
-import { createSpeechPlayer } from '../lib/speech.js'
 import { useStore } from '../lib/store.jsx'
+import { useSpeechPlayback } from '../lib/useSpeechPlayback.js'
 import { useVoiceRecorder } from '../lib/useVoiceRecorder.js'
+import { formatClock, formatStamp, firstNameOf } from '../lib/voiceFormat.js'
 import {
   MAX_UPLOAD_BYTES,
   buildVoiceFormData,
   describeVoiceError,
-  readSpeakPreference,
-  shouldResumeListening,
-  writeSpeakPreference,
   newTurnKey,
+  shouldResumeListening,
 } from '../lib/voiceSession.js'
 import { detectVoiceSupport, voiceUnsupportedLabel } from '../lib/voiceSupport.js'
 
-const CHANNEL_LABELS = {
-  whatsapp: 'WhatsApp',
-  whatsapp_simulated: 'WhatsApp · simulation',
-  web_voice: 'Mode vocal',
-}
-
-const CHANNEL_FALLBACK = 'Conversation'
-
 const DUPLICATE_TURN_MESSAGE =
   'Ce message avait déjà été traité : aucune nouvelle opération n’a été créée.'
-
-const STATE_LABELS = {
-  idle: 'Prêt',
-  awaiting_clarification: 'Précision demandée',
-  awaiting_sale_clarification: 'Précision demandée',
-  awaiting_transaction_confirmation: 'À confirmer',
-  awaiting_sale_confirmation: 'À confirmer',
-  awaiting_account_declaration: 'À confirmer',
-  completed: 'Terminé',
-}
-
-const OPERATION_LABELS = {
-  cash_sale: 'Vente en espèces',
-  mobile_money_sale: 'Vente mobile money',
-  credit_sale: 'Vente à crédit',
-  expense: 'Dépense',
-  stock_purchase: 'Achat de stock',
-  supplier_payment: 'Paiement fournisseur',
-  customer_repayment: 'Remboursement client',
-  personal_withdrawal: 'Retrait personnel',
-  internal_transfer: 'Transfert interne',
-  owner_contribution: 'Apport propriétaire',
-  cash_balance_declaration: 'Déclaration caisse',
-  mobile_money_balance_declaration: 'Déclaration mobile money',
-}
-
-function channelLabel(channel) {
-  return CHANNEL_LABELS[channel] || channel || CHANNEL_FALLBACK
-}
-
-function formatStamp(iso) {
-  if (!iso) return ''
-  const date = new Date(iso)
-  if (Number.isNaN(date.getTime())) return ''
-  return date.toLocaleString('fr-FR', {
-    day: '2-digit',
-    month: 'short',
-    hour: '2-digit',
-    minute: '2-digit',
-  })
-}
-
-function formatClock(ms) {
-  const total = Math.max(0, Math.round(ms / 1000))
-  const minutes = Math.floor(total / 60)
-  const seconds = String(total % 60).padStart(2, '0')
-  return `${minutes}:${seconds}`
-}
-
-function firstNameOf(name) {
-  const value = String(name || '').trim()
-  if (!value) return null
-  return value.split(/\s+/)[0]
-}
-
-function operationsOf(pending) {
-  const operations = pending?.payload?.operations
-  return Array.isArray(operations) ? operations : []
-}
-
-/** Un aperçu de vente porte des lignes produit, pas des opérations financières. */
-function linesOf(pending) {
-  const lines = pending?.payload?.lines
-  return Array.isArray(lines) ? lines : []
-}
-
-/** Bulle de réponse de l'assistant, partagée par l'accueil, les tours et le repli. */
-function AssistantBubble({ text, meta = null, className = 'voice-turn__assistant' }) {
-  return (
-    <div className={className}>
-      <span className="voice-bubble__avatar" aria-hidden="true">
-        b.
-      </span>
-      <div className="voice-bubble__body">
-        <span className="voice-bubble__author">BizSense AI</span>
-        <p>{text}</p>
-        {meta}
-      </div>
-    </div>
-  )
-}
-
-/**
- * Lecteur d'un tour vocal.
- *
- * Chrome ne renseigne pas la durée d'un WebM produit par `MediaRecorder` : le
- * lecteur affiche « 0:00 » alors que l'audio contient bien la voix. On force le
- * calcul de la durée en cherchant au-delà de la fin, puis on affiche la durée
- * réellement mesurée à côté du lecteur.
- */
-function VoiceAudio({ src, durationMs }) {
-  const audioRef = useRef(null)
-  const [measuredMs, setMeasuredMs] = useState(
-    Number.isFinite(durationMs) && durationMs > 0 ? durationMs : null,
-  )
-
-  const syncDuration = useCallback(() => {
-    const el = audioRef.current
-    if (!el) return
-    const seconds = el.duration
-    if (Number.isFinite(seconds) && seconds > 0) {
-      setMeasuredMs(seconds * 1000)
-      // Le saut utilisé pour forcer la durée laisse la tête de lecture à la fin.
-      if (el.currentTime > seconds) {
-        try {
-          el.currentTime = 0
-        } catch {
-          /* ignoré */
-        }
-      }
-      return
-    }
-    // Durée inconnue (WebM sans métadonnée) : ce saut force le navigateur à la
-    // calculer, puis `durationchange` rappelle cette fonction.
-    try {
-      el.currentTime = 1e101
-    } catch {
-      /* certains navigateurs refusent la valeur */
-    }
-  }, [])
-
-  return (
-    <div className="voice-turn__audio">
-      <audio
-        ref={audioRef}
-        controls
-        preload="metadata"
-        src={src}
-        onLoadedMetadata={syncDuration}
-        onDurationChange={syncDuration}
-        onTimeUpdate={syncDuration}
-        aria-label="Réécouter votre enregistrement"
-      />
-      {measuredMs ? (
-        <span className="voice-turn__duration">Durée · {formatClock(measuredMs)}</span>
-      ) : (
-        <span className="voice-turn__duration">Durée · inconnue</span>
-      )}
-    </div>
-  )
-}
-
-function HistoryList({ items, onOpen }) {
-  if (!items?.length) {
-    return <p className="voice-history-card__empty">Aucune conversation enregistrée.</p>
-  }
-  return items.map((item) => (
-    <button
-      type="button"
-      key={item.id}
-      className="voice-history__item"
-      onClick={() => onOpen(item.id)}
-    >
-      <span className="voice-history__item-icon" aria-hidden="true">
-        <Icon name="chat" size={16} />
-      </span>
-      <div>
-        <strong>{channelLabel(item.channel)}</strong>
-        <span>{formatStamp(item.created_at || item.updated_at)}</span>
-      </div>
-      <Icon name="arrowRight" size={15} />
-    </button>
-  ))
-}
 
 /**
  * Mode vocal.
@@ -216,7 +46,6 @@ export default function VoiceAssistant() {
   // On colle le fil en bas seulement si l'utilisateur y était déjà : remonter
   // pour relire un échange ne doit pas être annulé par l'arrivée d'un message.
   const stickToBottomRef = useRef(true)
-  const speechRunRef = useRef(0)
   const [historyDialog, setHistoryDialog] = useState(null)
   const [historyDialogError, setHistoryDialogError] = useState(null)
   const [historyDialogOpen, setHistoryDialogOpen] = useState(false)
@@ -235,63 +64,19 @@ export default function VoiceAssistant() {
   const [error, setError] = useState(null)
   const [retry, setRetry] = useState(null)
   const [history, setHistory] = useState({ status: 'idle', items: [] })
-  const [speakEnabled, setSpeakEnabled] = useState(() => readSpeakPreference())
-  const speakEnabledRef = useRef(speakEnabled)
-  useEffect(() => {
-    speakEnabledRef.current = speakEnabled
-    writeSpeakPreference(speakEnabled)
-  }, [speakEnabled])
-
-  const [speaking, setSpeaking] = useState(false)
   const [support] = useState(() => detectVoiceSupport())
-  const player = useMemo(() => createSpeechPlayer(), [])
-  const [voiceCount, setVoiceCount] = useState(() => player.voiceCount())
-  useEffect(() => {
-    const off = player.onVoicesChanged(() => setVoiceCount(player.voiceCount()))
-    // Chrome charge les voix de façon asynchrone : on revérifie une fois.
-    const timer = setTimeout(() => setVoiceCount(player.voiceCount()), 1200)
-    return () => {
-      off?.()
-      clearTimeout(timer)
-    }
-  }, [player])
-  const ttsUnavailable = player.supported && voiceCount === 0
+  const {
+    supported: speechSupported,
+    speakEnabled,
+    speaking,
+    ttsUnavailable,
+    speak,
+    stopSpeaking,
+    toggleSpeak,
+    prime,
+  } = useSpeechPlayback()
   const recorder = useVoiceRecorder({ onAudio: (audio) => sendTurn(audio) })
   const { isRecording, isRequesting, elapsedMs, level } = recorder
-
-  const toggleSpeak = useCallback(() => {
-    const next = !speakEnabledRef.current
-    if (next) player.prime()
-    setSpeakEnabled(next)
-  }, [player])
-
-  const speak = useCallback(
-    (text, { onDone } = {}) => {
-      if (!player.supported || !speakEnabledRef.current) return false
-      const runId = speechRunRef.current + 1
-      speechRunRef.current = runId
-      let started = false
-      started = player.speak(text, {
-        onStart: () => setSpeaking(true),
-        onEnd: () => {
-          setSpeaking(false)
-          // `onEnd` est aussi appelé quand la synthèse échoue ou est
-          // interrompue : on ne relance l'écoute que si cette lecture est
-          // toujours la lecture courante.
-          if (started && speechRunRef.current === runId) onDone?.()
-        },
-      })
-      return started
-    },
-    [player],
-  )
-
-  const stopSpeaking = useCallback(() => {
-    // Invalide le `onDone` d'une lecture interrompue.
-    speechRunRef.current += 1
-    player.cancel()
-    setSpeaking(false)
-  }, [player])
 
   const onChatScroll = useCallback(() => {
     const node = flowRef.current
@@ -300,12 +85,12 @@ export default function VoiceAssistant() {
     stickToBottomRef.current = distance < 80
   }, [])
 
-  // Couper la voix interrompt aussi la lecture en cours et toute reprise d'écoute.
+  // Couper la voix annule toute reprise d'écoute programmée ; le hook
+  // `useSpeechPlayback` interrompt déjà la lecture en cours.
   useEffect(() => {
     if (speakEnabled) return
-    stopSpeaking()
     setAutoListenPending(false)
-  }, [speakEnabled, stopSpeaking])
+  }, [speakEnabled])
 
   const lastSaved = business?.updated_at ? formatStamp(business.updated_at) : ''
 
@@ -537,7 +322,7 @@ export default function VoiceAssistant() {
   const onMicrophone = useCallback(() => {
     // Premier geste utilisateur : il débloque la synthèse vocale sur les
     // navigateurs qui l'exigent.
-    player.prime()
+    prime()
     if (isRecording) {
       recorder.stop()
       return
@@ -551,7 +336,7 @@ export default function VoiceAssistant() {
     setRetry(null)
     setDecision(null)
     recorder.start()
-  }, [busy, isRequesting, player, recorder, isRecording, stopSpeaking])
+  }, [busy, isRequesting, prime, recorder, isRecording, stopSpeaking])
 
   useEffect(() => {
     if (recorder.error) {
@@ -575,21 +360,18 @@ export default function VoiceAssistant() {
   }, [autoListenPending, speaking, busy, isRecording, isRequesting, recorder])
 
   useEffect(() => {
+    // La lecture vocale est nettoyée par `useSpeechPlayback` ; ici on libère
+    // uniquement les URL d'audio locales créées pour les tours.
     return () => {
-      speechRunRef.current += 1
-      player.cancel()
       audioUrlsRef.current.forEach((url) => URL.revokeObjectURL(url))
     }
-  }, [player])
+  }, [])
 
   // Garde le dernier échange visible quand la conversation dépasse la zone.
   useEffect(() => {
     const node = flowRef.current
     if (node) node.scrollTop = node.scrollHeight
   }, [turns, pending, busy, error, decision])
-
-  const pendingOperations = operationsOf(pending)
-  const pendingLines = linesOf(pending)
 
   const phaseLabel = (() => {
     if (isRequesting) return { main: 'Autorisation du microphone', detail: 'acceptez la demande du navigateur' }
@@ -612,8 +394,6 @@ export default function VoiceAssistant() {
     if (isRequesting) return 'Autorisez l’accès au microphone dans la boîte de dialogue du navigateur.'
     return 'Aucun son n’est capturé hors enregistrement.'
   })()
-
-  const recorderStop = recorder.stop
 
   return (
     <div className="voice">
@@ -771,96 +551,22 @@ export default function VoiceAssistant() {
                   </>
                 ) : null}
 
-                {turns.map((turn) => {
-                  const assistantMessages = Array.isArray(turn.messages)
-                    ? turn.messages.filter((message) => message.direction === 'outbound' && message.body_text)
-                    : []
-                  return (
-                    <div className="voice-turn" key={turn.id}>
-                      {turn.transcript ? (
-                        <p className="voice-turn__user" aria-label="Votre message transcrit">
-                          <span className="voice-turn__user-label">Vous · Transcription vocale</span>
-                          {turn.transcript}
-                        </p>
-                      ) : (
-                        <p className="voice-turn__user voice-turn__user--empty" role="status">
-                          Transcription indisponible
-                        </p>
-                      )}
-                      {turn.audioUrl ? (
-                        <VoiceAudio src={turn.audioUrl} durationMs={turn.durationMs} />
-                      ) : null}
-                      {assistantMessages.length ? (
-                        assistantMessages.map((message) => (
-                          <AssistantBubble
-                            key={message.id}
-                            text={message.body_text}
-                            meta={
-                              <div className="voice-turn__meta">
-                                <span>{formatStamp(message.created_at || turn.at)}</span>
-                                {player.supported ? (
-                                  <button
-                                    type="button"
-                                    className="voice-turn__replay"
-                                    onClick={() => speak(message.body_text)}
-                                    aria-label="Écouter à nouveau cette réponse"
-                                  >
-                                    <Icon name="volume" size={13} />
-                                    Écouter
-                                  </button>
-                                ) : null}
-                              </div>
-                            }
-                          />
-                        ))
-                      ) : turn.reply ? (
-                        <AssistantBubble text={turn.reply} />
-                      ) : null}
-                    </div>
-                  )
-                })}
+                {turns.map((turn) => (
+                  <VoiceTurn
+                    key={turn.id}
+                    turn={turn}
+                    canReplay={speechSupported}
+                    onSpeak={speak}
+                  />
+                ))}
 
               {pending ? (
-                <section className="card voice-pending" aria-labelledby="voice-pending-title">
-                  <div className="card-head voice-pending__head">
-                    <h2 className="card-title" id="voice-pending-title">
-                      À confirmer
-                    </h2>
-                    <span className="badge badge--outline">
-                      {pendingLines.length
-                        ? 'Vente'
-                        : `${pendingOperations.length} opération${pendingOperations.length > 1 ? 's' : ''}`}
-                    </span>
-                  </div>
-                  {pending.prompt && !pendingLines.length && !pendingOperations.length ? (
-                    <p className="voice-pending__prompt">{pending.prompt}</p>
-                  ) : null}
-                  <PendingPreview pending={pending} />
-                  <p className="voice-pending__expiry">
-                    Rien n’est enregistré tant que vous n’avez pas confirmé.
-                    {pending.expiresAt ? ` Valable jusqu’à ${formatStamp(pending.expiresAt)}.` : ''}
-                  </p>
-                  <div className="voice-pending__actions">
-                    <button
-                      type="button"
-                      className="btn btn--primary"
-                      onClick={() => decide('confirm')}
-                      disabled={busy}
-                    >
-                      <Icon name="check" size={16} />
-                      {busy ? 'Enregistrement…' : 'Confirmer'}
-                    </button>
-                    <button
-                      type="button"
-                      className="btn btn--ghost"
-                      onClick={() => decide('cancel')}
-                      disabled={busy}
-                    >
-                      <Icon name="close" size={16} />
-                      Annuler
-                    </button>
-                  </div>
-                </section>
+                <VoicePendingCard
+                  pending={pending}
+                  busy={busy}
+                  onConfirm={() => decide('confirm')}
+                  onCancel={() => decide('cancel')}
+                />
               ) : null}
 
               {error ? (
@@ -902,50 +608,16 @@ export default function VoiceAssistant() {
               ) : null}
             </div>
 
-            <footer className="voice-room__composer">
-              <button
-                type="button"
-                className={`voice-orb${isRecording ? ' is-live' : ''}${busy ? ' is-busy' : ''}`}
-                onClick={isRecording ? recorderStop : onMicrophone}
-                disabled={!support.supported || busy || isRequesting}
-                aria-label={isRecording ? 'Arrêter l’enregistrement' : 'Commencer l’enregistrement'}
-                aria-disabled={!support.supported || busy || isRequesting}
-              >
-                <Icon name={isRecording ? 'stop' : 'mic'} size={18} />
-              </button>
-              <div className="voice-room__hint">
-                <strong>
-                  {isRecording
-                    ? 'Arrêter'
-                    : busy
-                      ? 'Traitement…'
-                      : 'Parler'}
-                </strong>
-                <span>{orbHint}</span>
-              </div>
-              <div
-                className={`voice-wave${isRecording ? ' is-live' : ''}${
-                  isRecording && level >= 0.015 ? ' is-speaking' : ''
-                }`}
-                aria-hidden="true"
-              >
-                {Array.from({ length: 12 }).map((_, index) => (
-                  <span
-                    key={index}
-                    style={
-                      isRecording
-                        ? {
-                            height: `${Math.max(
-                              4,
-                              Math.round(4 + level * 22 + (index % 4) * 2),
-                            )}px`,
-                          }
-                        : undefined
-                    }
-                  />
-                ))}
-              </div>
-            </footer>
+            <VoiceComposer
+              isRecording={isRecording}
+              busy={busy}
+              isRequesting={isRequesting}
+              supported={support.supported}
+              level={level}
+              hint={orbHint}
+              onStart={onMicrophone}
+              onStop={recorder.stop}
+            />
           </section>
 
           <aside className="voice-side">

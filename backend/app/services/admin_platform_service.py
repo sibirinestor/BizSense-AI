@@ -18,10 +18,9 @@ from sqlalchemy.orm import Session
 
 from app.models.admin import PlatformSetting
 from app.models.audit import AuditLog
-from app.models.conversation import Conversation, Message, WebhookEvent
 from app.models.enums import TransactionStatus, UserRole
 from app.models.finance import Transaction
-from app.models.merchant import Business, User, WhatsAppIdentity
+from app.models.merchant import Business, User
 from app.models.support import SupportTicket
 from app.services.admin_analytics_service import get_incidents
 from app.services.admin_supervision_service import get_dashboard
@@ -263,10 +262,6 @@ def get_overview(db: Session, days: int = 30) -> dict[str, Any]:
     prev_start = prev_end - timedelta(days=(end - start).days)
     base = get_dashboard(db)
 
-    total_merchants = int(base["totals"]["merchants"])
-    active_merchants = int(base["totals"]["active_accounts"])
-    suspended = int(base["totals"]["suspended_accounts"])
-    businesses = int(base["totals"]["businesses"])
     tx_count = _tx_count(db, start, end)
     tx_volume = _tx_sum(db, start, end)
     prev_tx_count = _tx_count(db, prev_start, prev_end)

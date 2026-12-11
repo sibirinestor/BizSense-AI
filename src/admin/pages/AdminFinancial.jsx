@@ -33,7 +33,6 @@ export default function AdminFinancial() {
     <div className="admin-page admin-financial">
       <header className="admin-page__head">
         <div>
-          <p className="admin-eyebrow">Pilotage · Finances</p>
           <h1 className="admin-page__title">Activité financière</h1>
           <p className="admin-page__sub">
             Agrégations SQL sur les opérations confirmées des commerçants. Aucun revenu BizSense AI n’est inclus.

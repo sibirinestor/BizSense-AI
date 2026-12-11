@@ -9,7 +9,7 @@ from pydantic import Field, field_validator, model_validator
 
 from app.models.enums import PaymentMethod, TransactionType
 from app.schemas.amounts import MAX_MONEY_AMOUNT
-from app.schemas.transaction import StrictSchema, TransactionOperationDraft
+from app.schemas.transaction import StrictSchema
 
 
 class FieldOrigin(str, Enum):

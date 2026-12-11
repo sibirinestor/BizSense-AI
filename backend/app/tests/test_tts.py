@@ -10,6 +10,7 @@ import httpx
 import pytest
 
 from app.services.tts import (
+    ElevenLabsSpeechProvider,
     OpenAISpeechProvider,
     SpeechError,
     _speech_ready_text,
@@ -102,3 +103,81 @@ def test_synthesize_reply_audio_swallows_speech_errors():
 
     result = asyncio.run(synthesize_reply_audio(_provider(handler), "Bonjour"))
     assert result is None
+
+
+def _eleven_provider(handler, *, voice_id="voice-ouest") -> ElevenLabsSpeechProvider:
+    return ElevenLabsSpeechProvider(
+        api_key="test-key",
+        base_url="https://api.elevenlabs.io",
+        voice_id=voice_id,
+        model_id="eleven_multilingual_v2",
+        output_format="opus_48000_128",
+        voice_settings={"stability": 0.45, "similarity_boost": 0.8, "speed": 0.95},
+        transport=httpx.MockTransport(handler),
+    )
+
+
+def test_elevenlabs_posts_to_voice_endpoint_with_opus_output():
+    seen: dict = {}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen["url"] = str(request.url)
+        seen["path"] = request.url.path
+        seen["format"] = request.url.params.get("output_format")
+        seen["key"] = request.headers.get("xi-api-key")
+        seen["body"] = json.loads(request.content)
+        return httpx.Response(200, content=b"fake-opus")
+
+    audio = asyncio.run(_eleven_provider(handler).synthesize("Bonjour, votre vente est enregistrée."))
+    assert audio == b"fake-opus"
+    assert seen["path"] == "/v1/text-to-speech/voice-ouest"
+    assert seen["format"] == "opus_48000_128"
+    assert seen["key"] == "test-key"
+    assert seen["body"]["model_id"] == "eleven_multilingual_v2"
+    assert seen["body"]["voice_settings"] == {
+        "stability": 0.45,
+        "similarity_boost": 0.8,
+        "speed": 0.95,
+    }
+
+
+def test_elevenlabs_quota_error_is_speech_error():
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(429, json={"detail": "quota"})
+
+    with pytest.raises(SpeechError):
+        asyncio.run(_eleven_provider(handler).synthesize("Bonjour"))
+
+
+def test_elevenlabs_factory_requires_key_and_voice():
+    assert (
+        build_speech_provider(
+            SimpleNamespace(
+                tts_provider="elevenlabs",
+                elevenlabs_api_key="k",
+                elevenlabs_voice_id="",
+                tts_voice="alloy",
+            )
+        )
+        is None
+    )
+    provider = build_speech_provider(
+        SimpleNamespace(
+            tts_provider="elevenlabs",
+            elevenlabs_api_key="k",
+            elevenlabs_base_url="https://api.elevenlabs.io",
+            elevenlabs_voice_id="voice-ouest",
+            elevenlabs_model_id="eleven_multilingual_v2",
+            elevenlabs_output_format="opus_48000_64",
+            elevenlabs_stability=0.45,
+            elevenlabs_similarity_boost=None,
+            elevenlabs_style=None,
+            elevenlabs_speed=0.95,
+            tts_timeout_seconds=30.0,
+        )
+    )
+    assert provider is not None
+    assert provider.voice_id == "voice-ouest"
+    assert provider.model_id == "eleven_multilingual_v2"
+    assert provider.output_format == "opus_48000_64"
+    assert provider.voice_settings == {"stability": 0.45, "speed": 0.95}

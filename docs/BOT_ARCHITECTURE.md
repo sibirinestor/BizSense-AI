@@ -1,6 +1,6 @@
 # Architecture du bot conversationnel BizSense AI
 
-Document de cartographie (Phase 0, lecture seule du code au commit `194f7ca` + modifications locales du lot « finalisation »).
+Document de cartographie (Phase 0, lecture seule du code au commit `194f7ca`, mis à jour pour l'état de décembre 2026).
 Objectif : permettre à un nouveau développeur de comprendre qui fait quoi, où vivent les états, et où l’argent s’écrit réellement — sans dépendre de l’auteur initial.
 
 ## 1. Vue d’ensemble
@@ -10,7 +10,7 @@ Utilisateur (WhatsApp / Web)
   ├─ Meta Cloud  → POST /webhooks/whatsapp        (whatsapp_webhook.py)
   ├─ Baileys     → POST /api/internal/whatsapp/turn | /audio-turn  (internal_whatsapp.py)
   │                └─ gateway TS : messages.upsert → sendTurn → réponse collectée → envoi socket
-  ├─ Web texte   → POST /api/assistant/text/turn   (assistant_text.py)
+  ├─ Web classique (page Assistant WhatsApp) → POST /api/assistant/text/turn (assistant_text.py)
   ├─ Web voix    → POST /api/assistant/voice/turn  (assistant_voice.py)
   └─ Simulation  → POST /api/simulate/whatsapp    (simulate.py, tests/dev uniquement)
 
@@ -71,7 +71,7 @@ Routers enregistrés dans `backend/app/main.py` (chaque router porte son préfix
 | `POST /api/internal/whatsapp/turn` | `api/routes/internal_whatsapp.py` (`receive_turn`) | Token interne (`_authorize_internal_request` : IP limiter, ≥32 car., kill-switch) | `CollectorProvider` (collecte) ou hybride Cloud si configuré | `baileys_demo` |
 | `POST /api/internal/whatsapp/audio-turn` | idem (`receive_audio_turn`) | idem | idem + transcription | `baileys_demo` |
 | `POST /api/simulate/whatsapp` | `api/routes/simulate.py:25` | Utilisateur vérifié + `WHATSAPP_PROVIDER=simulated` obligatoire (404 sinon) | Provider configuré (simulé en test) | `whatsapp_simulated` |
-| `POST /api/assistant/text/turn` | `api/routes/assistant_text.py:105` | Utilisateur vérifié ; `Idempotency-Key` optionnelle (générée si absente) | `LocalVoiceProvider` (en mémoire) | web texte |
+| `POST /api/assistant/text/turn` | `api/routes/assistant_text.py:105` | Utilisateur vérifié ; `Idempotency-Key` optionnelle (générée si absente) | `LocalVoiceProvider` (en mémoire) | `web_text` (page WhatsApp classique) |
 | `POST /api/assistant/voice/turn` | `api/routes/assistant_voice.py:158` | Utilisateur vérifié ; `Idempotency-Key` **requise** (`voice_turn_service.claim_turn`) | `LocalVoiceProvider` | web voix |
 
 Routes adjacentes (pas d’ingestion de tour) : `GET /api/conversations`, `GET|POST|PATCH /api/pending-confirmations` (confirm/cancel/edit web via les mêmes services, aucun envoi WhatsApp), `GET /api/whatsapp/status`, `POST|DELETE /api/whatsapp/link*`, supervision admin `GET /api/admin/whatsapp/*` (lecture seule, auditée).
@@ -128,7 +128,7 @@ Soldes : `current_balance` est **stocké et muté incrémentalement** aux sites 
 
 Audio (web ou WhatsApp) → octets en mémoire (jamais écrits sur disque côté web) → provider STT via passerelle (`feature="transcribe_audio"`, routage `rodium|openai|groq` + fallbacks ordonnés, config `core/config.py:192+`) → texte brut conservé sur le message entrant → `_normalize_voice_transcript` (anti-répétitions immédiates uniquement, **aucune correction de montant**) → pipeline texte normal. La gateway Baileys exige `ffmpeg` dans son image pour convertir les notes vocales avant envoi au backend.
 
-**Aucun TTS serveur n’existe.** Les réponses vocales du Web utilisent la synthèse vocale du navigateur (`src/lib/speech.js`, voix française si disponible, sinon texte seul). WhatsApp répond en texte.
+**Réponses vocales (TTS)** : un service serveur optionnel existe (`services/tts.py`, `tts_provider=none` par défaut = aucun audio généré). Fournisseurs supportés : endpoint compatible OpenAI `/audio/speech` (modèle instructable type `gpt-4o-mini-tts`, les instructions d'accent ne sont envoyées qu'aux modèles `gpt-4o`) et **ElevenLabs** (`POST /v1/text-to-speech/{voice_id}`, sortie `opus_48000_128` par défaut, réglages de voix optionnels). Sur Meta, après un message vocal entrant, le webhook envoie une **note vocale complémentaire** synthétisée depuis la dernière réponse texte (bornée, upload `audio/ogg`, `voice=True`) — échec silencieux vers le texte seul, jamais de double réponse contradictoire. Les instructions par défaut demandent un français clair à accent ouest-africain naturel ; la qualité réelle dépend du fournisseur/voix configurés et doit être auditionnée. Pour ElevenLabs, la voix est désignée par `ELEVENLABS_VOICE_ID` (repli `TTS_VOICE` hors valeur OpenAI `alloy`) — aucune voix n'est présumée : sur le palier gratuit, l'API inclut des crédits (10 000 caractères sur Multilingual v2, 20 000 sur les modèles Turbo au moment de la vérification) mais **les voix de la Voice Library ne sont pas utilisables via l'API en Free** et l'usage commercial relève des offres payantes ; il faut donc choisir une voix du compte accessible via API et l'auditionner avant activation marchande. Côté Baileys, la gateway ne transporte pas encore d’audio de réponse (texte seul, limitation documentée). Indice de langue STT : la locale utilisateur (`fr/en/ewe/mina`, repli `fr`) est transmise au fournisseur (sauf mina→auto-détection pour Groq/Whisper qui ne liste pas cette langue) ; aucune mesure WER sur Mina/Éwé réels n’a encore été faite. Les réponses vocales du Web utilisent la synthèse du navigateur (`src/lib/speech.js`) en privilégiant les voix françaises africaines quand l’appareil les expose (`pickFrenchVoice`).
 
 **Documents (PDF/images)** : la gateway télécharge les photos/PDF privés autorisés (bornés à 10 Mo) et les envoie à `POST /api/internal/whatsapp/document-turn`. Le backend extrait le texte localement — couche texte PDF (`pypdf`, 5 premières pages), sinon OCR `tesseract` (fra+eng) sur l’image ou les pages rendues par `pdftoppm` — puis injecte ce texte dans le pipeline conversationnel normal : proposition → aperçu → confirmation explicite, jamais d’écriture automatique depuis un document. Échec explicite typé si aucun texte lisible (photo à refaire), format inconnu ou OCR indisponible. Les achats de stock explicites extraits d’une facture suivent la règle bornée FIN-2 (mouvement seulement si produit unique suivi, quantité explicite et montant cohérent, total étiqueté reconnu).
 
@@ -145,7 +145,7 @@ Audio (web ou WhatsApp) → octets en mémoire (jamais écrits sur disque côté
 | `inboundText` tronque à 4000 car. = limite `TurnRequest` | `services/whatsapp-gateway/src/security.ts:64` | Message vocal long rejeté 422 | Aligner les limites (lot gateway) |
 | `ffmpeg` absent de l’image gateway | `services/whatsapp-gateway/Dockerfile` | Notes vocales Baileys non transcrivées | **Corrigé dans ce lot** |
 | Pipeline `/turn` et `/audio-turn` dupliqué | `api/routes/internal_whatsapp.py` | Divergence future | **Dédupliqué dans ce lot** (`_execute_turn`), 24 tests verts avant/après |
-| Page Web WhatsApp en mode non-live = maquette statique ; chat live branché sur `/simulate` (404 hors `simulated`) | `src/pages/WhatsApp.jsx:430` | Confusion démo/produit | Documenté ici ; correction = brancher sur l’assistant web réel (lot frontend) |
+| Page Web WhatsApp : le chat live est branché sur l’assistant web réel (`assistantApi.textTurn` → `/api/assistant/text/turn`), plus sur `/simulate` | `src/pages/WhatsApp.jsx`, `src/lib/store.jsx` | Confusion démo/produit | **Corrigé** : canal `web_text`, même moteur que WhatsApp ; le mode texte séparé a été retiré de l’UI |
 | Appelant externe de `proactive-sweep` absent du dépôt | `api/routes/internal_whatsapp.py:454` |job cron invisible dans le repo | À documenter côté infra (Cloudflare) |
 | Rendu boutons Android depuis compte personnel Baileys | gateway/WhatsApp | Boutons invisibles malgré envoi accepté | Test WhatsApp Web / numéro Cloud ; pas de correctif code possible côté émetteur personnel |
 

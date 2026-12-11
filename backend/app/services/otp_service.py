@@ -44,7 +44,7 @@ from app.models.verification_request import (
     DEFAULT_TTL_SECONDS,
     PURPOSE_CHANGE_EMAIL,
     PURPOSE_CHANGE_PHONE,
-    PURPOSE_LOGIN,
+    PURPOSE_LOGIN,  # réexporté pour auth.py
     PURPOSE_VERIFY_CHANNEL,
     STATUS_CANCELLED,
     STATUS_EXPIRED,

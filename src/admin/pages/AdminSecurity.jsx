@@ -11,7 +11,6 @@ export default function AdminSecurity() {
     <div className="admin-page">
       <header className="admin-page__head">
         <div>
-          <p className="admin-eyebrow">Sécurité · Administration</p>
           <h1 className="admin-page__title">Sécurité</h1>
           <p className="admin-page__sub">Vue de synthèse fondée sur le journal d’audit réel. Aucun secret n’est affiché. Les sessions sont invalidées par révocation de version de jeton.</p>
         </div>
@@ -29,7 +28,7 @@ export default function AdminSecurity() {
             <p className="admin-hint">{data.note}</p>
           </section>
 
-          <section className="admin-card" style={{ marginTop: 16 }} aria-label="Refus récents">
+          <section className="admin-card" aria-label="Refus récents">
             <header className="admin-card__head"><h2>Refus / échecs récents</h2></header>
             {!(data.recent_denied || []).length ? <p className="admin-hint">Aucun refus récent.</p> : (
               <ul className="admin-permission-list">
@@ -40,7 +39,7 @@ export default function AdminSecurity() {
             )}
           </section>
 
-          <section className="admin-card" style={{ marginTop: 16 }} aria-label="Connexions admin">
+          <section className="admin-card" aria-label="Connexions admin">
             <header className="admin-card__head"><h2>Connexions admin récentes</h2></header>
             {!(data.recent_admin_logins || []).length ? <p className="admin-hint">Aucune entrée.</p> : (
               <ul className="admin-permission-list">
