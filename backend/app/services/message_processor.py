@@ -449,6 +449,8 @@ WELL_MESSAGE_EN = (
     "Glad to hear it 😊 What would you like to record or check? Send a sale or "
     "an expense, ask about your business, or type « menu » for options."
 )
+SITE_LINK_MESSAGE = "Voici le lien de BizSense AI : https://bizsense-ai.pages.dev"
+SOCIAL_RESPONSE_MESSAGE = "Ça va bien, merci ! Comment puis-je vous aider aujourd'hui ?"
 
 _GREETING_WORD = r"(?:bonjour|salut|bonsoir|hello|coucou|hey|yo)"
 _BRAND_NAME = r"(?:bizsense(?:\s+ai)?)"
@@ -486,7 +488,7 @@ _GREETING_ONLY_AGAIN_RE = re.compile(
 
 _SOCIAL_ONLY_RE = re.compile(
     r"^\s*(?:(?:bonjour|salut|bonsoir|hello|coucou|hey|yo)[\s,!.?]*\s*)?"
-    r"(comment (?:tu|vous|ca|ça) va(?:s)?|comment vas[- ]tu|comment allez[- ]vous|"
+    r"(comment (?:tu|vous|ca|ça) va(?:s)?|comment vas[- ]tu|comment vas[- ]vous|comment allez[- ]vous|comment vous allez|"
     r"ca va|ça va|how are you|how's it going|tu vas bien|vous allez bien)[\s!.,?]*$",
     re.IGNORECASE,
 )
@@ -517,6 +519,16 @@ _WELLBEING_ONLY_RE = re.compile(
     r"très bien|tres bien|bien(?:\s+merci)?|bien je vais bien|"
     r"comme ci comme (?:ça|ca)|normal(?:ement)?|correct(?:ement)?|"
     r"i'?m fine|fine thanks|very well)[\s!.,?]*$",
+    re.IGNORECASE,
+)
+
+_SITE_LINK_RE = re.compile(
+    r"^\s*(?:"
+    r"donne[-\s]moi\s+le\s+lien\s+du\s+site(?:\s+web)?"
+    r"|donne[-\s]moi\s+le\s+lien\s+de\s+bizsense(?:\s+ai)?"
+    r"|quel(?:le)?\s+est\s+(?:le\s+lien|l['’]url)\s+du\s+site(?:\s+web)?"
+    r"|(?:peux[-\s]tu|pouvez[-\s]vous)\s+me\s+(?:donner|envoyer)\s+le\s+lien\s+du\s+site(?:\s+web)?"
+    r")[\s!.,?]*$",
     re.IGNORECASE,
 )
 
@@ -657,10 +669,9 @@ def _small_talk_reply(text: str, *, locale: str = "fr") -> str | None:
     if _SOCIAL_ONLY_RE.fullmatch(cleaned):
         if english:
             return "I'm doing well, thanks! How can I help your business today?"
-        return (
-            "Ça va bien, merci ! Et toi, comment se passe ton commerce aujourd'hui ? "
-            "Je peux t'aider à enregistrer une vente, une dépense ou consulter tes chiffres."
-        )
+        return SOCIAL_RESPONSE_MESSAGE
+    if _SITE_LINK_RE.fullmatch(cleaned):
+        return SITE_LINK_MESSAGE
     if _WELLBEING_ONLY_RE.fullmatch(cleaned):
         return WELL_MESSAGE_EN if english else WELL_MESSAGE
     if _SHORT_YES_RE.fullmatch(cleaned):
