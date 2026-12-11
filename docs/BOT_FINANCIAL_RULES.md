@@ -14,13 +14,30 @@ Deltas calculés par `financial_rules.evaluate_operation`, appliqués par le pri
 | Remboursement client | + montant sur le compte reçu | `outstanding_amount -= amount` → `partially_paid`/`settled` ; sur-paiement et créance absente **rejetés** | une nouvelle vente |
 | Dépense | − montant | — | un retrait personnel, un transfert |
 | Achat fournisseur / paiement fournisseur | − montant | — | une dépense de consommation (le stock suit son propre modèle) |
-| Achat de stock (transaction) | − montant | **Ne modifie pas** `Product.quantity` (constat d’audit : seul le mouvement de stock explicite le fait) | un mouvement de stock |
+| Achat de stock (transaction) | − montant | **Borné FIN-2** : `StockMovement` IN + `Product.quantity` uniquement si produit unique suivi, quantité explicite et montant cohérent ; sinon aucun mouvement (l’argent reste enregistré) | un mouvement de stock inventé |
 | Transfert interne caisse ↔ Mobile Money | − source, + destination | — | un revenu ou une dépense (**neutre** sur le total) |
 | Retrait personnel | − compte source | — | une dépense d’exploitation |
 | Apport propriétaire | + compte destination | — | une vente |
 | Remboursement marchand (retour) | − montant, en dépense catégorisée | — | un encaissement |
 
 Vente (chemin B) : `create_sale` recalcule les totaux côté backend (`amount_due = total_amount − amount_paid`), `confirm_sale` écrit la jambe payée et la jambe crédit séparément, puis déduit le stock (`StockMovement` OUT, idempotent par vente/produit).
+
+## 1bis. Définitions D4 des dépenses (postes séparés, jamais mélangés en silence)
+
+Source unique : `aggregate_activity` (`activity_aggregator.py`). Chaque surface expose les postes séparés ; seul le libellé « dépenses » varie selon la surface (définitions ci-dessous, à ne pas confondre) :
+
+| Surface | Champ | Définition exacte |
+|---|---|---|
+| Agrégateur | `expense_total` | `EXPENSE` hors frais Mobile Money et hors `retour_vente` |
+| Agrégateur | `mobile_money_fee_total` | `EXPENSE` de catégorie frais Mobile Money, séparés |
+| Agrégateur | `operating_expense_total` | `expense_total + mobile_money_fee_total` (fonctionnement) |
+| Agrégateur | `stock_purchase_total`, `supplier_payment_total` | Postes séparés, jamais dans le fonctionnement |
+| Insights / Advisor | `expenses` | = `operating_expense_total` (alignés D4) ; `stock` et `supplier_payments` séparés |
+| BI | `total` / `operating` | total = fonctionnement + stock + fournisseurs, **avec ventilation affichée** ; operating = fonctionnement |
+| Weekly | `expenses_total` / `mobile_money_fees_total` | dépenses + stock + fournisseurs / frais séparés |
+| Frontend métriques | `expenses` | `EXPENSE` hors `retour_vente` (frais inclus), `stockPurchases`/`supplierPayments` séparés |
+
+Le remboursement sortant (`EXPENSE remboursement_sortant`) est une dépense ordinaire pour ces KPI ; seul `retour_vente` réduit le CA net (D1). Aucune commission n’est inférée d’un montant (pas de regex implicite) : un frais n’existe que s’il est enregistré comme `EXPENSE` de catégorie frais.
 
 ## 2. Déclaration de solde ≠ transaction
 
