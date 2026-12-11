@@ -11,7 +11,6 @@ export default function AdminBilling() {
     <div className="admin-page">
       <header className="admin-page__head">
         <div>
-          <p className="admin-eyebrow">Gestion · Facturation</p>
           <h1 className="admin-page__title">Facturation</h1>
           <p className="admin-page__sub">Statut honnête : aucun prestataire de paiement n’est intégré au projet. Les montants ci-dessous sont les montants assignés des plans actifs, jamais des encaissements confirmés.</p>
         </div>

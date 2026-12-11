@@ -103,7 +103,6 @@ export default function AdminSupport() {
     <div className="admin-page admin-support">
       <header className="admin-page__head">
         <div>
-          <p className="admin-eyebrow">Gestion · Support</p>
           <h1 className="admin-page__title">Support</h1>
           <p className="admin-page__sub">Tickets internes réels, attribués et journalisés. Aucun ticket n’est généré automatiquement.</p>
         </div>

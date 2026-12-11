@@ -21,7 +21,6 @@ export default function AdminIncidents() {
     <div className="admin-page admin-incidents">
       <header className="admin-page__head">
         <div>
-          <p className="admin-eyebrow">Technique · Alertes</p>
           <h1 className="admin-page__title">Alertes et incidents</h1>
           <p className="admin-page__sub">
             Signaux calculés à partir des journaux techniques existants. Aucun incident n’est inventé.

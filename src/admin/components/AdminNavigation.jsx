@@ -43,7 +43,7 @@ export function AdminNavigation({ onNavigate } = {}) {
       <div className="admin-nav__note">
         <span className="admin-nav__note-title">Accès</span>
         <p>
-          Les actions sensibles sont revues par le serveur. Le frontend masque seulement l’interface.
+          Les actions sensibles sont vérifiées côté serveur.
         </p>
       </div>
     </nav>

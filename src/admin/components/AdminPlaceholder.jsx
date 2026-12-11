@@ -47,7 +47,6 @@ export function AdminPlaceholder({ route }) {
     <div className="admin-page admin-placeholder">
       <header className="admin-page__head">
         <div>
-          <p className="admin-eyebrow">Module à venir</p>
           <h1 className="admin-page__title">{copy.module}</h1>
           <p className="admin-page__sub">{copy.note}</p>
         </div>

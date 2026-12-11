@@ -197,7 +197,6 @@ export default function AdminRoles() {
     <div className="admin-page admin-roles">
       <header className="admin-page__head">
         <div>
-          <p className="admin-eyebrow">Sécurité · Plateforme</p>
           <h1 className="admin-page__title">Rôles et permissions</h1>
           <p className="admin-page__sub">
             Permissions effectives calculées par le serveur. Les modifications sont journalisées.
