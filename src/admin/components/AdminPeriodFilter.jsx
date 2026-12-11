@@ -1,5 +1,3 @@
-import { formatNumber } from '../../lib/format.js'
-
 const PRESETS = [
   { label: 'Aujourd’hui', value: 1 },
   { label: '7 jours', value: 7 },
@@ -39,8 +37,4 @@ export function AdminPeriodFilter({ days, onChange, label = 'Période' }) {
       </label>
     </div>
   )
-}
-
-export function formatCount(value) {
-  return formatNumber(value || 0)
 }

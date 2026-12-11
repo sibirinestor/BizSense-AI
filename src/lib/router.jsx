@@ -14,7 +14,6 @@ export const ROUTES = {
   '/catalogue': 'Produits',
   '/parametres': 'Paramètres',
   '/assistant': 'Assistant vocal',
-  '/assistant-texte': 'Assistant texte',
 }
 
 function parseHash() {

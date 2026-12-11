@@ -40,24 +40,6 @@ export const HERO_SLIDES = [
   },
 ]
 
-export const HERO_BENEFITS = [
-  {
-    icon: 'whatsapp',
-    title: 'Un geste quotidien',
-    text: 'Enregistrez vos opérations là où vous écrivez déjà à vos clients.',
-  },
-  {
-    icon: 'overview',
-    title: 'Une vue d’ensemble',
-    text: 'Retrouvez vos soldes, crédits et rapports dans un espace clair.',
-  },
-  {
-    icon: 'shield',
-    title: 'Rien sans votre accord',
-    text: 'L’assistant reformule, vous confirmez, la trace reste consultable.',
-  },
-]
-
 export const PROBLEMS = [
   {
     title: 'L’argent est réparti entre plusieurs poches.',
@@ -74,25 +56,6 @@ export const PROBLEMS = [
   {
     title: 'L’écart apparaît seulement à la clôture.',
     text: 'Le solde attendu et l’argent compté ne coïncident pas toujours, sans explication claire sur ce qui a manqué ou été oublié.',
-  },
-]
-
-export const FLOW_STEPS = [
-  {
-    title: 'Vous décrivez',
-    text: 'Une phrase suffit, comme vous l’expliqueriez à un employé.',
-  },
-  {
-    title: 'L’assistant reformule',
-    text: 'Le montant, la catégorie et le compte concerné sont repris clairement.',
-  },
-  {
-    title: 'Vous confirmez',
-    text: 'Rien n’est enregistré sans votre accord. Une correction reste possible.',
-  },
-  {
-    title: 'Le Web s’actualise',
-    text: 'Le solde est recalculé et l’opération rejoint le journal du commerce.',
   },
 ]
 

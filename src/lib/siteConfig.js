@@ -114,7 +114,6 @@ const RAW_CONTACT_EMAIL =
     : ''
 
 export const CONTACT_EMAIL = normalizeContactEmail(RAW_CONTACT_EMAIL)
-export const CONTACT_EMAIL_CONFIGURED = Boolean(CONTACT_EMAIL)
 
 /** Retourne `null` tant qu'aucune adresse officielle n'est configurée. */
 export function mailtoLink(subject = '', body = '') {
