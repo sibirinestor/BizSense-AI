@@ -12,17 +12,18 @@ BizSense AI est un monorepo :
 - **Backend** : FastAPI + SQLAlchemy 2 + Pydantic 2, migrations Alembic.
 - **Base de données** : PostgreSQL en staging/production, SQLite en local et
   dans la majorité des tests.
-- **Hébergement** : Cloudflare Pages pour le frontend, Render pour l'API et les
-  workers, PostgreSQL managé (Neon) pour les données.
+- **Hébergement** : frontend statique (Cloudflare Pages en cible ; le site
+  Render `bizsense-web` reste actif en staging), API et workers sur Render,
+  PostgreSQL managé (Neon ou Render Postgres selon l'environnement).
 - **Canaux conversationnels** : web (classique et vocal), WhatsApp Cloud API
   (Meta) et gateway Baileys optionnelle pour un numéro personnel.
 
 ```mermaid
 flowchart LR
-    U[Commerçant] -->|HTTPS| CF[Cloudflare Pages\nReact + Vite]
-    CF -->|same-origin /api/*| FN[Pages Function\nproxy + secret]
+    U[Commerçant] -->|HTTPS| CF[Frontend statique\nReact + Vite]
+    CF -->|/api/*| FN[Pages Function\nproxy + secret]
     FN -->|HTTPS| API[Render\nFastAPI]
-    API -->|SQL| DB[(PostgreSQL\nNeon)]
+    API -->|SQL| DB[(PostgreSQL\nmanagé)]
     API -->|webhook / envoi| META[Meta WhatsApp Cloud]
     API -->|HTTPS| AI[AI Gateway\nRodium / OpenAI]
     API -->|SMTP / Resend| MAIL[E-mail]
@@ -214,12 +215,13 @@ Les formules et décisions ouvertes sont détaillées dans
 ## 7. Déploiement
 
 ```text
-Cloudflare Pages  → frontend statique + proxy /api/*
+Cloudflare Pages (cible) ou Render Static (staging)
+                  → frontend statique + proxy /api/*
 Render            → bizsense-backend-staging (FastAPI, migrations avant trafic)
 Render            → bizsense-notification-worker-staging
 Render            → bizsense-business-intelligence-scheduler-staging
 Render (option)   → gateway Baileys
-Neon              → PostgreSQL managé
+Neon / Render PG  → PostgreSQL managé
 ```
 
 - `render.yaml` décrit les trois services principaux et désactive l'auto-deploy.

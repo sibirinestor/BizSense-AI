@@ -99,10 +99,10 @@ Détails : [`docs/WEB_MODES.md`](docs/WEB_MODES.md).
 
 ```mermaid
 flowchart LR
-    U[Commerçant] -->|HTTPS| CF[Cloudflare Pages\nReact + Vite]
-    CF -->|same-origin /api/*| FN[Pages Function\nproxy + secret]
+    U[Commerçant] -->|HTTPS| CF[Frontend statique\nReact + Vite]
+    CF -->|/api/*| FN[Pages Function\nproxy + secret]
     FN -->|HTTPS| API[Render\nFastAPI]
-    API -->|SQL| DB[(PostgreSQL\nNeon)]
+    API -->|SQL| DB[(PostgreSQL\nmanagé)]
     API -->|webhook / envoi| META[Meta WhatsApp Cloud]
     API -->|HTTPS| AI[AI Gateway\nRodium / OpenAI]
     API -->|SMTP / Resend| MAIL[E-mail]
@@ -236,11 +236,12 @@ faire passer la CI.
 
 ## Déploiement
 
-- **Frontend** : Cloudflare Pages (build statique, proxy same-origin `/api/*`).
+- **Frontend** : Cloudflare Pages en cible (build statique, proxy same-origin
+  `/api/*`) ; le staging `dev` utilise aussi le site Render `bizsense-web`.
 - **Backend** : Render (Docker), migrations exécutées par le service web avant
   bascule du trafic.
 - **Workers** : notifications et scheduler d'intelligence sur Render.
-- **Base** : PostgreSQL managé (Neon).
+- **Base** : PostgreSQL managé (Neon ou Render Postgres selon l'environnement).
 - `dev` est la branche de staging ; `main` reste une promotion explicite.
 
 Procédure complète : [`docs/DEPLOYMENT.md`](docs/DEPLOYMENT.md) et
