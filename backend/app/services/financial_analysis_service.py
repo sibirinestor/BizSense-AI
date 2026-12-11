@@ -14,7 +14,7 @@ from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import date, datetime, timezone
 from time import perf_counter
-from typing import Any
+from typing import Any, Literal
 
 from fastapi import Request
 from sqlalchemy import select

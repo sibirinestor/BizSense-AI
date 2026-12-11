@@ -14,7 +14,6 @@ from app.api.deps import (
     get_db,
     get_financial_analysis_provider,
     get_sale_extraction_provider,
-    get_transcription_provider,
 )
 from app.core.channels import WEB_TEXT_CHANNEL
 from app.models.enums import ConversationState, MessageType
@@ -110,8 +109,6 @@ async def create_text_turn(
     sale_extraction_provider=Depends(get_sale_extraction_provider),
     financial_analysis_provider=Depends(get_financial_analysis_provider),
 ):
-    from app.schemas.extraction import TextTurnRequest as _TTR
-
     # FastAPI has already validated the body; this guard keeps the route explicit.
     if not request.text.strip():
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="empty_text")

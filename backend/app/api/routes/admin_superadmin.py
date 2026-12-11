@@ -12,8 +12,6 @@ et journalisées via `record_audit`, y compris les refus.
 
 from __future__ import annotations
 
-import csv
-import io
 import json
 from datetime import datetime, timedelta, timezone
 from typing import Any
@@ -27,7 +25,6 @@ from sqlalchemy.orm import Session
 from app.api.deps import get_db, require_admin_permission
 from app.core.rbac import Permission
 from app.models.admin_extra import BusinessSubscription, PlatformAnnouncement, SubscriptionPlan
-from app.models.enums import UserRole
 from app.models.merchant import Business, User
 from app.services.admin_query_service import paginate, pagination_meta
 from app.services.audit_service import record_audit
@@ -541,7 +538,7 @@ def business_detail(
     _admin=Depends(require_admin_permission(Permission.ADMIN_BUSINESS_READ)),
     db: Session = Depends(get_db),
 ):
-    from app.models.conversation import Conversation, Message
+    from app.models.conversation import Conversation
     from app.models.finance import Transaction
     from app.models.audit import AuditLog
     from app.services.admin_pii import mask_phone

@@ -26,7 +26,6 @@ from sqlalchemy.orm import Session
 
 from app.core.rbac import Permission
 from app.core.time_utils import as_utc
-from app.models.enums import UserRole
 from app.models.membership import (
     BusinessInvitation,
     BusinessMembership,

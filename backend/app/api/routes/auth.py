@@ -23,7 +23,6 @@ from app.core.config import (
     load_settings,
     phone_code_exposure_allowed,
 )
-from app.core.consent import CONSENT_VERSION
 from app.core.phone import canonicalize_phone_number
 from app.core.rate_limit import RateLimitUnavailable, SharedRateLimiter, consume_many
 from app.core.security import (
@@ -84,7 +83,6 @@ from app.services.otp_service import (
     PURPOSE_LOGIN,
     PURPOSE_VERIFY_CHANNEL,
     OtpError,
-    OtpProviderUnavailable,
     OtpRateLimitError,
 )
 from app.services.verification_delivery import deliver_otp, deliver_whatsapp_otp

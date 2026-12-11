@@ -1,10 +1,14 @@
 from datetime import date, datetime, timezone
+from typing import TYPE_CHECKING
 from uuid import uuid4
 
 from sqlalchemy import CheckConstraint, Date, DateTime, ForeignKey, Integer, String, Text, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.db.session import Base
+
+if TYPE_CHECKING:  # pragma: no cover - uniquement pour les vérificateurs de types
+    from app.models.merchant import FinancialAccount
 
 
 def utcnow() -> datetime:

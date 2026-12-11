@@ -7,7 +7,7 @@ from sqlalchemy.orm import Session
 from app.api.deps import get_current_verified_user, get_db, require_permission
 from app.api.pagination import page_limit, page_offset
 from app.core.rbac import Permission
-from app.models.finance import Transaction, TransactionCorrection
+from app.models.finance import Transaction, TransactionCorrection as TransactionCorrectionModel
 from app.models.merchant import User
 from app.schemas.transaction import (
     TransactionCancellation,
@@ -159,9 +159,9 @@ def list_transaction_corrections(
         raise HTTPException(status_code=404, detail="Transaction not found")
     require_resource_business_access(db, current_user, tx.business_id)
     rows = db.execute(
-        select(TransactionCorrection)
-        .where(TransactionCorrection.transaction_id == transaction_id)
-        .order_by(TransactionCorrection.corrected_at.asc())
+        select(TransactionCorrectionModel)
+        .where(TransactionCorrectionModel.transaction_id == transaction_id)
+        .order_by(TransactionCorrectionModel.corrected_at.asc())
     ).scalars().all()
     return [TransactionCorrectionRead.model_validate(row) for row in rows]
 

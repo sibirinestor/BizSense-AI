@@ -2,7 +2,7 @@ from datetime import datetime
 from decimal import Decimal
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from app.models.enums import SaleStatus
 from app.schemas.amounts import MAX_LIST_ITEMS, MAX_MONEY_AMOUNT, MAX_QUANTITY

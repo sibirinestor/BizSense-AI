@@ -11,13 +11,12 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass
-from datetime import date, datetime, timedelta, timezone
+from datetime import date, datetime, timezone
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.models.enums import TransactionStatus
-from app.models.finance import CustomerReceivable, Transaction
+from app.models.finance import CustomerReceivable
 from app.models.merchant import Business
 from app.services import business_advisor as advisor
 from app.services.business_intelligence_service import build_daily_report

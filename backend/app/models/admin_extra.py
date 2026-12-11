@@ -12,7 +12,7 @@ from datetime import datetime, timezone
 # noqa: F401  (conservé pour compatibilité des imports historiques)
 from uuid import uuid4
 
-from sqlalchemy import Boolean, DateTime, ForeignKey, Index, Integer, Numeric, String, Text, text
+from sqlalchemy import Boolean, DateTime, Index, Integer, String, Text, text
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.db.session import Base

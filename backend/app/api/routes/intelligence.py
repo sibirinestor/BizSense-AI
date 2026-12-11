@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from datetime import date, datetime
+from datetime import date
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from sqlalchemy.orm import Session
@@ -9,13 +9,11 @@ from app.api.deps import get_current_user, get_db, require_permission
 from app.services.authorization_service import resolve_business_id as _resolve_business_id
 from app.core.rbac import Permission
 from app.services import business_membership_service as teamSvc
-from app.models.intelligence import BusinessNotification, BusinessReport
 from app.schemas.intelligence import (
     NotificationList,
     NotificationPreferenceRead,
     NotificationPreferenceUpdate,
     NotificationRead,
-    PeriodReport,
     StoredReportRead,
 )
 from app.services.business_intelligence_service import (
@@ -109,8 +107,8 @@ def get_notification_monitoring(
     current_user=Depends(get_current_user),
     _=Depends(require_permission(Permission.FINANCE_READ)),
 ):
-    business_id = _resolve_business_id(db, current_user, None)
     # Les métriques opérationnelles sont globales, mais l'accès reste authentifié.
+    _resolve_business_id(db, current_user, None)
     return get_notification_metrics(db)
 
 
