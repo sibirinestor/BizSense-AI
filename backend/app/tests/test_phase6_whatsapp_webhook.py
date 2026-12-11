@@ -72,6 +72,8 @@ class FakeCloudProvider:
     def __init__(self):
         self.sent: list[tuple[str, str]] = []
         self.media_calls: list[str] = []
+        self.uploaded: list[tuple[str, str, int]] = []
+        self.audio_sent: list[tuple[str, object, bool]] = []
 
     async def send_text(self, to: str, body: str, metadata=None):
         self.sent.append((to, body))
@@ -83,6 +85,14 @@ class FakeCloudProvider:
     async def download_media(self, media_id: str, *, max_bytes: int):
         self.media_calls.append(media_id)
         return b"fake-audio-bytes", "audio/ogg"
+
+    async def upload_media(self, *, filename: str, content: bytes, mime_type: str, max_bytes=None):
+        self.uploaded.append((filename, mime_type, len(content)))
+        return "media-out-1"
+
+    async def send_audio(self, to: str, *, media_id=None, link=None, voice=False, metadata=None):
+        self.audio_sent.append((to, media_id, voice))
+        return {"external_message_id": "wamid.audio.out"}
 
 
 @pytest.fixture
@@ -389,3 +399,61 @@ def test_webhook_document_pdf_is_extracted_and_proposed(client, cloud, db_sessio
     joined = "\n".join(body for _, body in provider.sent)
     assert "40 000" in joined
     assert client.get("/api/transactions").json() == []
+
+
+def test_webhook_voice_reply_sent_after_audio_when_tts_configured(client, cloud, db_session, monkeypatch):
+    import app.api.routes.whatsapp_webhook as webhook
+
+    settings, provider, _ = cloud
+    wa = "22890008888"
+    _seed_registered_account(db_session, wa)
+    first = _payload(
+        {
+            "id": "wamid.voice.first",
+            "from": wa,
+            "timestamp": "1700000030",
+            "type": "text",
+            "text": {"body": "Bonjour"},
+        }
+    )
+    assert _post(client, first, settings).status_code == 200
+
+    class _FakeSpeech:
+        async def synthesize(self, text: str) -> bytes:
+            return b"fake-opus-reply"
+
+    monkeypatch.setattr(webhook, "build_speech_provider", lambda _settings: _FakeSpeech())
+
+    audio = _payload(
+        {
+            "id": "wamid.voice.audio",
+            "from": wa,
+            "timestamp": "1700000031",
+            "type": "audio",
+            "audio": {"id": "media-voice", "mime_type": "audio/ogg"},
+        }
+    )
+    response = _post(client, audio, settings)
+    assert response.status_code == 200, response.text
+    # La réponse texte reste envoyée (vérité), le vocal la complète.
+    assert any("confirmer" in body.lower() for _, body in provider.sent)
+    assert provider.uploaded and provider.uploaded[0][1] == "audio/ogg"
+    assert provider.audio_sent == [(wa, "media-out-1", True)]
+
+
+def test_webhook_no_voice_reply_when_tts_disabled(client, cloud, db_session):
+    settings, provider, _ = cloud
+    wa = "22890008889"
+    _seed_registered_account(db_session, wa)
+    audio = _payload(
+        {
+            "id": "wamid.voice.disabled",
+            "from": wa,
+            "timestamp": "1700000032",
+            "type": "audio",
+            "audio": {"id": "media-voice-off", "mime_type": "audio/ogg"},
+        }
+    )
+    assert _post(client, audio, settings).status_code == 200
+    assert provider.uploaded == []
+    assert provider.audio_sent == []
