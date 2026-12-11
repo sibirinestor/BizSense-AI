@@ -148,3 +148,26 @@ def test_day_summary_financial_coherence(client, db_session, auth_context):
     summary = _answer_day_summary(db_session, business_id=business_id, today=date.today())
     assert "Les transferts entre tes comptes ne comptent pas ici" in summary
     assert "Résultat du jour" in summary
+
+
+def test_period_totals_d4_expense_split_is_consistent(db_session, auth_context):
+    # D4 : « expenses » = fonctionnement (dépenses courantes + frais Mobile
+    # Money) partout ; stock et fournisseurs restent des postes séparés.
+    from app.models.enums import TransactionType as TT
+
+    business_id = auth_context["business_id"]
+    now = datetime.now(timezone.utc)
+    db_session.add_all(
+        [
+            Transaction(business_id=business_id, type=TT.EXPENSE, status=TransactionStatus.CONFIRMED, amount=3000, category="transport", occurred_at=now, description="transport"),
+            Transaction(business_id=business_id, type=TT.EXPENSE, status=TransactionStatus.CONFIRMED, amount=200, category="frais_mobile_money", occurred_at=now, description="frais transfert"),
+            Transaction(business_id=business_id, type=TT.SUPPLIER_PAYMENT, status=TransactionStatus.CONFIRMED, amount=700, category="fournisseur", occurred_at=now, description="fournisseur"),
+            Transaction(business_id=business_id, type=TT.STOCK_PURCHASE, status=TransactionStatus.CONFIRMED, amount=1000, category="stock", occurred_at=now, description="achat stock"),
+        ]
+    )
+    db_session.commit()
+    totals = _period_totals(db_session, business_id=business_id, start=date.today(), end=date.today())
+    assert totals["expenses"] == 3200
+    assert totals["mobile_money_fees"] == 200
+    assert totals["supplier_payments"] == 700
+    assert totals["stock"] == 1000

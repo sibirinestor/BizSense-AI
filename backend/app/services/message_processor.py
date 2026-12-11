@@ -66,6 +66,15 @@ from app.services.confirmation_service import (
     load_payload,
 )
 from app.services.db_locking import lock_instance
+from app.services.interactive_buttons import (
+    LANGUAGE_MENU_ROWS,
+    MENU_BACK_ROW,
+    MENU_ROWS,
+    _LEGACY_INTERACTIVE_ACTION_IDS,
+    _interactive_action,
+    build_cancellation_buttons,
+    build_confirmation_buttons,
+)
 from app.services.conversation_service import (
     get_message_by_external_id,
     get_or_create_conversation,
@@ -272,33 +281,6 @@ MENU_ADVICE_MESSAGE = (
 
 MENU_INTRO = "Que veux-tu faire ? 👇"
 MENU_LIST_BUTTON = "Voir les options"
-# Identifiants volontairement namespacés : une ancienne ligne de menu ne doit
-# jamais pouvoir confirmer l'aperçu courant. Les chiffres tapés au clavier
-# gardent leur sens historique (1 = confirmer, 2 = modifier, 3 = annuler).
-MENU_ROWS = [
-    {"id": "menu:1", "title": "Enregistrer une vente", "description": "Ex. « J'ai vendu 5 000 cash »"},
-    {"id": "menu:2", "title": "Enregistrer une dépense", "description": "Ex. « Transport 1 500 cash »"},
-    {"id": "menu:3", "title": "Noter un crédit client", "description": "Ex. « Kossi me doit 10 000 »"},
-    {"id": "menu:4", "title": "Noter un remboursement", "description": "Ex. « Kossi m'a remboursé 5 000 »"},
-    {"id": "menu:5", "title": "Voir mes chiffres", "description": "Solde, ventes, dépenses, crédits"},
-    {"id": "menu:6", "title": "Annuler la dernière", "description": "Je confirme avec toi avant"},
-    {"id": "menu:7", "title": "Aide et exemples", "description": "Ce que je sais faire"},
-    {"id": "menu:8", "title": "Conseils et alertes", "description": "Stock, créances, dépenses"},
-    {"id": "menu:9", "title": "Langue / Language", "description": "Français, English, Mina, Éwé"},
-    {"id": "menu:10", "title": "Rappels et notifications", "description": "Bilans et alertes WhatsApp"},
-]
-
-# Sous-menus à boutons/listes : identifiants namespacés comme les lignes de
-# menu, jamais réutilisés pendant un aperçu (garde-fou « menu obsolète »).
-MENU_BACK_ROW = {"id": "menu:back", "title": "Retour au menu", "description": "Voir toutes les options"}
-
-LANGUAGE_MENU_ROWS = [
-    {"id": "lang:fr", "title": "Français", "description": "Langue actuelle"},
-    {"id": "lang:en", "title": "English", "description": "Aide en anglais"},
-    {"id": "lang:mina", "title": "Mina (Gen)", "description": "Bientôt disponible"},
-    {"id": "lang:ewe", "title": "Éwé", "description": "Bientôt disponible"},
-]
-
 LANGUAGE_MENU_MESSAGE = (
     "Quelle langue préfères-tu ?\n\n"
     "Choisis ci-dessous, ou réponds avec le nom de la langue :\n"
@@ -336,24 +318,6 @@ REMINDERS_MENU_MESSAGE_EN = (
     "• « stock » — quantities and restocking\n\n"
     "No reminder ever records a financial operation: reminders are reads and alerts only."
 )
-
-# Les boutons de confirmation sont liés à l'aperçu courant. Un ancien bouton
-# resté dans l'historique WhatsApp ne doit jamais agir sur une opération plus
-# récente : son identifiant contient donc l'identifiant du pending.
-def build_confirmation_buttons(pending_id: str) -> list[dict]:
-    return [
-        {"id": f"confirm:{pending_id}:confirm", "title": "Confirmer"},
-        {"id": f"confirm:{pending_id}:modify", "title": "Modifier"},
-        {"id": f"confirm:{pending_id}:cancel", "title": "Annuler"},
-    ]
-
-
-def build_cancellation_buttons(pending_id: str) -> list[dict]:
-    return [
-        {"id": f"cancel:{pending_id}:confirm", "title": "Confirmer"},
-        {"id": f"cancel:{pending_id}:cancel", "title": "Annuler"},
-    ]
-
 
 OBSOLETE_MENU_MESSAGE = (
     "Ce menu n'est plus actif.\n"
@@ -633,23 +597,6 @@ _REMINDERS_MENU_RE = re.compile(
     r"reminders?|mes notifications)[\s!.,?]*$",
     re.IGNORECASE,
 )
-
-# Boutons liés à un pending : « prefix:pending_id:action ». L'action est
-# ramenée aux chiffres historiques 1/2/3 une fois l'appartenance vérifiée.
-_INTERACTIVE_ACTION_RE = re.compile(
-    r"^\s*(confirm|cancel):([^:\s]+):(confirm|modify|cancel)[\s!.,?]*$",
-    re.IGNORECASE,
-)
-_LEGACY_INTERACTIVE_ACTION_IDS = frozenset({"confirm", "modify", "cancel"})
-_ACTION_TO_TEXT = {"confirm": "1", "modify": "2", "cancel": "3"}
-
-
-def _interactive_action(text: str) -> tuple[str, str] | None:
-    match = _INTERACTIVE_ACTION_RE.fullmatch(text or "")
-    if match is None:
-        return None
-    return match.group(2), _ACTION_TO_TEXT[match.group(3).lower()]
-
 
 def _edit_distance_at_most_one(word: str, target: str) -> bool:
     """Distance d'édition ≤ 1 : insertion, suppression, substitution ou
@@ -1273,6 +1220,87 @@ def _has_amount(text: str) -> bool:
     return bool(find_word_amounts(text))
 
 
+def _append_precision(source_text: str, fragment: str, *, label: str = "Précision") -> str:
+    """Ajoute « Précision: … » sans « .. » ni répétition identique.
+
+    La source se termine souvent par « . » (dictée transcrite) : joindre avec
+    « . Précision » donnait « .. Précision » dans l'aperçu. Si le même
+    fragment est déjà présent, on ne le recopie pas (réponse répétée ou
+    double fusion après une clarification déjà appliquée)."""
+    clean = (fragment or "").strip()
+    source = (source_text or "").strip()
+    if not clean:
+        return source
+    collapsed_source = re.sub(r"\s+", " ", source).lower()
+    if re.sub(r"\s+", " ", clean).lower() in collapsed_source:
+        return source
+    base = re.sub(r"[.\s]+$", "", source)
+    if not base:
+        return f"{label}: {clean}".strip()
+    return f"{base}. {label}: {clean}".strip()
+
+
+_CUSTOMER_SENTENCE_RE = re.compile(
+    r"(?:le\s+nom\s+du\s+client|nom\s+du\s+client|le\s+client|client)\s*(?:,|:\s*|-)?\s*"
+    r"(?:c['’]est|est)?\s*[:\-]?\s*"
+    r"([A-Za-zÀ-ÿ'’\-]+(?:\s+[A-Za-zÀ-ÿ'’\-]+){0,2})",
+    re.IGNORECASE,
+)
+
+
+_GENERIC_CLIENT_WORDS = {
+    "le", "la", "les", "client", "cliente", "lui", "elle", "même", "meme",
+    "celui", "celle", "ce", "cet", "cette",
+    "cash", "momo", "mobile", "money", "flooz", "tmoney",
+    "espèce", "espèces", "espece", "especes", "liquide", "en", "au", "par",
+}
+
+_CUSTOMER_BUNDLED_PAYMENT_RE = re.compile(
+    r"^([A-Za-zÀ-ÿ'’\-]+(?:\s+[A-Za-zÀ-ÿ'’\-]+){0,2})\s*,\s*(?:en|au|par)?\s*"
+    r"(?:espèces?|cash|liquide|mobile money|momo|flooz|tmoney)\s*$",
+    re.IGNORECASE,
+)
+_CUSTOMER_CEST_RE = re.compile(
+    r"^(?:c['’]est|est)\s+([A-Za-zÀ-ÿ'’\-]+(?:\s+[A-Za-zÀ-ÿ'’\-]+){0,2})\s*\.?$",
+    re.IGNORECASE,
+)
+
+
+def _is_generic_client_answer(name: str) -> bool:
+    """Pronom ou désignation générique (« lui », « le même client », « cash ») :
+    jamais un nom de client inventé (sinon « Meme » devient un client)."""
+    words = re.findall(r"[A-Za-zÀ-ÿ'’\-]+", (name or "").lower())
+    return not words or all(word in _GENERIC_CLIENT_WORDS for word in words)
+
+
+def _customer_name_from_answer(clean: str) -> str | None:
+    """Nom seul (« Moussa »), phrase (« Le nom du client, c'est Moussa »),
+    « c'est Moussa » ou nom groupé avec le paiement (« Kossi, en espèces »)."""
+    text = (clean or "").strip().rstrip(".")
+    if not text or re.search(r"\d", text):
+        return None
+    for pattern in (_CUSTOMER_BUNDLED_PAYMENT_RE, _CUSTOMER_CEST_RE):
+        match = pattern.match(text)
+        if match:
+            name = match.group(1).strip(" .,!?:;")
+            if name and not _is_generic_client_answer(name):
+                return name
+            return None
+    if _NAME_ANSWER_RE.fullmatch(text):
+        return None if _is_generic_client_answer(text) else text
+    match = _CUSTOMER_SENTENCE_RE.search(text)
+    if not match:
+        return None
+    name = match.group(1).strip(" .,!?:;")
+    if (
+        not name
+        or _is_generic_client_answer(name)
+        or _PAYMENT_OR_TYPE_WORDS_RE.search(name.lower())
+    ):
+        return None
+    return name
+
+
 def _merge_clarification_answer(source_text: str, answer: str, payload: PendingConfirmationPayload) -> str:
     """Merge a short answer into the original message without losing its context.
 
@@ -1289,24 +1317,28 @@ def _merge_clarification_answer(source_text: str, answer: str, payload: PendingC
         for op in payload.operations
     )
     clean = answer.strip()
-    if (
-        asks_customer
-        and clean
-        and _NAME_ANSWER_RE.fullmatch(clean)
-        and not re.search(r"\d", clean)
-        and not _PAYMENT_OR_TYPE_WORDS_RE.search(clean.lower())
-    ):
-        return f"{source_text}. Précision: pour le client {clean}".strip()
+    if asks_customer and clean:
+        customer_name = _customer_name_from_answer(clean)
+        if customer_name:
+            fragment = f"pour le client {customer_name}"
+            bundled = _CUSTOMER_BUNDLED_PAYMENT_RE.match(clean.strip().rstrip("."))
+            if bundled:
+                # « Kossi, en espèces » : le paiement groupé fait partie de la
+                # réponse, on le conserve au lieu de le perdre.
+                tail = clean.strip().rstrip(".")[bundled.end(1):].strip(" ,")
+                if tail:
+                    fragment += f", {tail}"
+            return _append_precision(source_text, fragment)
 
     lowered = clean.lower()
     is_correction = any(cue in lowered for cue in _CORRECTION_CUES) and _has_amount(clean)
     if is_correction:
         stripped = _strip_amounts(source_text)
         if stripped:
-            return f"{stripped}. Précision (remplace le montant): {clean}".strip()
+            return _append_precision(stripped, clean, label="Précision (remplace le montant)")
         return f"Précision (remplace le montant): {clean}".strip()
 
-    return f"{source_text}. Précision: {clean}".strip()
+    return _append_precision(source_text, clean)
 
 
 _CONSULTATION_START_RE = re.compile(
@@ -1592,11 +1624,11 @@ async def _handle_cancellation_confirmation(
         )
         return [msg], ConversationState.AWAITING_TRANSACTION_CONFIRMATION
 
-    try:
     # Verrou du pending d'annulation avant lecture du payload et écriture du
     # reversal : une confirmation répétée/concurrente est sérialisée dessus
     # (le reversal lui-même reste idempotent côté transaction_service).
     pending = lock_instance(db, pending)
+    try:
         payload = json.loads(pending.payload or "{}")
         transaction_id = payload.get("transaction_id")
     except (TypeError, ValueError):
@@ -1927,7 +1959,7 @@ async def _handle_clarification(
                 merged_text = text
             cancel_pending(db, pending=pending)
     elif source_text:
-        merged_text = f"{source_text}. Précision: {text.strip()}".strip()
+        merged_text = _append_precision(source_text, text.strip())
 
     extraction = extractor.extract(merged_text)
     return await _handle_extraction_result(db, provider, conversation, wa_id, extraction, inbound)
@@ -2495,6 +2527,146 @@ async def _handle_proactive(
     return [msg], ConversationState.IDLE
 
 
+async def _reconcile_pending_state(
+    db: Session,
+    *,
+    provider: MessagingProvider,
+    conversation: Conversation,
+    wa_id: str,
+    text: str,
+    inbound: Message,
+    active_pending: PendingConfirmation | None,
+    sale_pending: bool,
+    response_locale: str,
+) -> tuple[ConversationState, tuple[list[Message], ConversationState] | None]:
+    """REF-1/E1 : réconcilie `Conversation.state` avec le pending actif.
+
+    Contrat : retourne ``(previous_state, réponse_anticipée)`` où la réponse
+    anticipée court-circuite le tour (vente expirée, clarification sans
+    pending prolongeant le message précédent). Sans réponse anticipée,
+    ``previous_state`` peut avoir été réinitialisé à IDLE (état persistant
+    mis à jour). Aucune écriture financière ici.
+    """
+    previous_state = conversation.state
+    sale_states = {
+        ConversationState.AWAITING_SALE_CLARIFICATION,
+        ConversationState.AWAITING_SALE_CONFIRMATION,
+        ConversationState.AWAITING_SALE_CORRECTION,
+    }
+    if active_pending is None and previous_state in sale_states:
+        # Never let an old "1" confirm an expired or cancelled sale.
+        msg = await _reply(db, provider, conversation, wa_id, SALE_PENDING_EXPIRED_MESSAGE)
+        return previous_state, ([msg], ConversationState.IDLE)
+
+    if previous_state in sale_states and not sale_pending:
+        previous_state = ConversationState.IDLE
+        set_conversation_state(db, conversation, ConversationState.IDLE)
+    # Clarification sans pending (aucune opération extraite) : on prolonge le
+    # message précédent au lieu de repartir de zéro. Sans cela, la réponse à
+    # « Quel montant ? » repartait de zéro et l'assistant redemandait le type.
+    # Vaut pour le canal vocal comme pour WhatsApp texte.
+    if (
+        conversation.channel
+        in {VOICE_CHANNEL, "baileys_demo", "whatsapp", "whatsapp_simulated", "web_text"}
+        and active_pending is None
+        and previous_state == ConversationState.AWAITING_CLARIFICATION
+    ):
+        if looks_like_new_transaction(text) or _looks_like_consultation(text):
+            previous_state = ConversationState.IDLE
+            set_conversation_state(db, conversation, ConversationState.IDLE)
+        else:
+            source_text = _last_inbound_text(
+                db, conversation=conversation, current=inbound
+            )
+            if source_text:
+                early = await _handle_clarification(
+                    db,
+                    provider,
+                    conversation,
+                    wa_id,
+                    text,
+                    inbound,
+                    locale=response_locale,
+                    source_text=source_text,
+                )
+                return previous_state, early
+            previous_state = ConversationState.IDLE
+            set_conversation_state(db, conversation, ConversationState.IDLE)
+
+    if active_pending is None and previous_state in {
+        ConversationState.AWAITING_TRANSACTION_CONFIRMATION,
+        ConversationState.AWAITING_TRANSACTION_CORRECTION,
+        ConversationState.AWAITING_CLARIFICATION,
+    }:
+        previous_state = ConversationState.IDLE
+        set_conversation_state(db, conversation, ConversationState.IDLE)
+    return previous_state, None
+
+
+async def _guard_obsolete_interactive(
+    db: Session,
+    *,
+    provider: MessagingProvider,
+    conversation: Conversation,
+    wa_id: str,
+    text: str,
+    inbound: Message,
+    active_pending: PendingConfirmation | None,
+    previous_state: ConversationState,
+) -> tuple[tuple[list[Message], ConversationState] | None, str | None]:
+    """REF-1/E2 : garde les interactions obsolètes hors de l'aperçu courant.
+
+    Une ligne de menu interactive reste cliquable dans l'historique WhatsApp
+    et un ancien bouton ne doit jamais confirmer/modifier/annuler l'opération
+    en attente. Retourne ``(réponse_anticipée, texte_mappé)`` : réponse
+    anticipée si rejet (état préservé, aucune écriture) ; texte mappé
+    (« 1 »/« 2 »/« 3 ») si le bouton est celui du pending actif.
+    """
+    # Une ligne de menu interactive reste cliquable dans l'historique WhatsApp.
+    # Elle ne doit jamais confirmer, modifier ou annuler l'aperçu courant : on
+    # répond que le menu est obsolète et on laisse l'opération en attente intacte.
+    if active_pending is not None and _MENU_SELECTION_RE.fullmatch(text or ""):
+        body = (
+            OBSOLETE_MENU_CANCEL_MESSAGE
+            if active_pending.kind == CANCELLATION_PENDING_KIND
+            else OBSOLETE_MENU_MESSAGE
+        )
+        msg = await _reply(db, provider, conversation, wa_id, body)
+        return ([msg], previous_state), None
+
+    # Boutons de confirmation liés à un pending : seul celui de l'aperçu courant
+    # est accepté. Un ancien bouton (ou un bouton générique historique) reçu sur
+    # le canal interactif ne doit jamais confirmer/modifier/annuler l'aperçu.
+    interactive_action = _interactive_action(text)
+    if interactive_action is not None:
+        pending_id, mapped_text = interactive_action
+        if active_pending is not None and pending_id == active_pending.id:
+            return None, mapped_text
+        body = (
+            CONFIRMATION_NO_PENDING
+            if active_pending is None
+            else OBSOLETE_MENU_CANCEL_MESSAGE
+            if active_pending.kind == CANCELLATION_PENDING_KIND
+            else OBSOLETE_MENU_MESSAGE
+        )
+        msg = await _reply(db, provider, conversation, wa_id, body)
+        return ([msg], previous_state if active_pending is not None else ConversationState.IDLE), None
+    elif (
+        inbound.message_type == MessageType.INTERACTIVE
+        and (text or "").strip().lower() in _LEGACY_INTERACTIVE_ACTION_IDS
+    ):
+        body = (
+            CONFIRMATION_NO_PENDING
+            if active_pending is None
+            else OBSOLETE_MENU_CANCEL_MESSAGE
+            if active_pending.kind == CANCELLATION_PENDING_KIND
+            else OBSOLETE_MENU_MESSAGE
+        )
+        msg = await _reply(db, provider, conversation, wa_id, body)
+        return ([msg], previous_state if active_pending is not None else ConversationState.IDLE), None
+    return None, None
+
+
 async def _handle_turn(
     db: Session,
     *,
@@ -2510,11 +2682,6 @@ async def _handle_turn(
     previous_state = conversation.state
     active_pending = get_active_pending_confirmation(db, conversation.id)
     sale_pending = active_pending is not None and active_pending.kind == SALE_PENDING_KIND
-    sale_states = {
-        ConversationState.AWAITING_SALE_CLARIFICATION,
-        ConversationState.AWAITING_SALE_CONFIRMATION,
-        ConversationState.AWAITING_SALE_CORRECTION,
-    }
     response_locale = normalize_locale(user.preferred_locale if user else None)
     if response_locale is None:
         # Langue par défaut réellement administrée, limitée aux langues dont le
@@ -2557,100 +2724,38 @@ async def _handle_turn(
         if expanded and expanded != text:
             text = expanded
 
-    if active_pending is None and previous_state in sale_states:
-        # Never let an old "1" confirm an expired or cancelled sale.
-        msg = await _reply(db, provider, conversation, wa_id, SALE_PENDING_EXPIRED_MESSAGE)
-        return [msg], ConversationState.IDLE
-
-    if previous_state in sale_states and not sale_pending:
-        previous_state = ConversationState.IDLE
-        set_conversation_state(db, conversation, ConversationState.IDLE)
-    # Clarification sans pending (aucune opération extraite) : on prolonge le
-    # message précédent au lieu de repartir de zéro. Sans cela, la réponse à
-    # « Quel montant ? » repartait de zéro et l'assistant redemandait le type.
-    # Vaut pour le canal vocal comme pour WhatsApp texte.
-    if (
-        conversation.channel
-        in {VOICE_CHANNEL, "baileys_demo", "whatsapp", "whatsapp_simulated", "web_text"}
-        and active_pending is None
-        and previous_state == ConversationState.AWAITING_CLARIFICATION
-    ):
-        if looks_like_new_transaction(text) or _looks_like_consultation(text):
-            previous_state = ConversationState.IDLE
-            set_conversation_state(db, conversation, ConversationState.IDLE)
-        else:
-            source_text = _last_inbound_text(
-                db, conversation=conversation, current=inbound
-            )
-            if source_text:
-                return await _handle_clarification(
-                    db,
-                    provider,
-                    conversation,
-                    wa_id,
-                    text,
-                    inbound,
-                    locale=response_locale,
-                    source_text=source_text,
-                )
-            previous_state = ConversationState.IDLE
-            set_conversation_state(db, conversation, ConversationState.IDLE)
-
-    if active_pending is None and previous_state in {
-        ConversationState.AWAITING_TRANSACTION_CONFIRMATION,
-        ConversationState.AWAITING_TRANSACTION_CORRECTION,
-        ConversationState.AWAITING_CLARIFICATION,
-    }:
-        previous_state = ConversationState.IDLE
-        set_conversation_state(db, conversation, ConversationState.IDLE)
+    previous_state, early_reply = await _reconcile_pending_state(
+        db,
+        provider=provider,
+        conversation=conversation,
+        wa_id=wa_id,
+        text=text,
+        inbound=inbound,
+        active_pending=active_pending,
+        sale_pending=sale_pending,
+        response_locale=response_locale,
+    )
+    if early_reply is not None:
+        return early_reply
 
     # Mark processing state transiently for observability; final state is set below.
     set_conversation_state(db, conversation, ConversationState.PROCESSING_MESSAGE)
     db.flush()
 
-    # Une ligne de menu interactive reste cliquable dans l'historique WhatsApp.
-    # Elle ne doit jamais confirmer, modifier ou annuler l'aperçu courant : on
-    # répond que le menu est obsolète et on laisse l'opération en attente intacte.
-    if active_pending is not None and _MENU_SELECTION_RE.fullmatch(text or ""):
-        body = (
-            OBSOLETE_MENU_CANCEL_MESSAGE
-            if active_pending.kind == CANCELLATION_PENDING_KIND
-            else OBSOLETE_MENU_MESSAGE
-        )
-        msg = await _reply(db, provider, conversation, wa_id, body)
-        return [msg], previous_state
-
-    # Boutons de confirmation liés à un pending : seul celui de l'aperçu courant
-    # est accepté. Un ancien bouton (ou un bouton générique historique) reçu sur
-    # le canal interactif ne doit jamais confirmer/modifier/annuler l'aperçu.
-    interactive_action = _interactive_action(text)
-    if interactive_action is not None:
-        pending_id, mapped_text = interactive_action
-        if active_pending is not None and pending_id == active_pending.id:
-            text = mapped_text
-        else:
-            body = (
-                CONFIRMATION_NO_PENDING
-                if active_pending is None
-                else OBSOLETE_MENU_CANCEL_MESSAGE
-                if active_pending.kind == CANCELLATION_PENDING_KIND
-                else OBSOLETE_MENU_MESSAGE
-            )
-            msg = await _reply(db, provider, conversation, wa_id, body)
-            return [msg], previous_state if active_pending is not None else ConversationState.IDLE
-    elif (
-        inbound.message_type == MessageType.INTERACTIVE
-        and (text or "").strip().lower() in _LEGACY_INTERACTIVE_ACTION_IDS
-    ):
-        body = (
-            CONFIRMATION_NO_PENDING
-            if active_pending is None
-            else OBSOLETE_MENU_CANCEL_MESSAGE
-            if active_pending.kind == CANCELLATION_PENDING_KIND
-            else OBSOLETE_MENU_MESSAGE
-        )
-        msg = await _reply(db, provider, conversation, wa_id, body)
-        return [msg], previous_state if active_pending is not None else ConversationState.IDLE
+    guard_reply, mapped_text = await _guard_obsolete_interactive(
+        db,
+        provider=provider,
+        conversation=conversation,
+        wa_id=wa_id,
+        text=text,
+        inbound=inbound,
+        active_pending=active_pending,
+        previous_state=previous_state,
+    )
+    if guard_reply is not None:
+        return guard_reply
+    if mapped_text is not None:
+        text = mapped_text
 
     if previous_state == ConversationState.AWAITING_SALE_CONFIRMATION and sale_pending:
         result = handle_sale_confirmation(db, pending=active_pending, text=text)

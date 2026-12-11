@@ -1,0 +1,45 @@
+name: Proactive sweep WhatsApp
+
+# Déclenche chaque jour le balayage proactif du backend (bilans et alertes
+# consenties uniquement, via POST /api/internal/whatsapp/proactive-sweep).
+# Les planifications GitHub Actions ne tournent que depuis la branche par
+# défaut (main) : ce workflow devient actif après la promotion dev -> main.
+# Le jeton interne est lu depuis le secret du dépôt BAILEYS_INTERNAL_TOKEN
+# (même valeur que FASTAPI_INTERNAL_TOKEN côté gateway) — jamais en clair ici.
+
+on:
+  schedule:
+    - cron: "0 6 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: proactive-sweep
+  cancel-in-progress: false
+
+jobs:
+  sweep:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Déclencher le balayage proactif
+        env:
+          BAILEYS_INTERNAL_TOKEN: ${{ secrets.BAILEYS_INTERNAL_TOKEN }}
+        run: |
+          set -euo pipefail
+          if [ -z "$BAILEYS_INTERNAL_TOKEN" ]; then
+            echo "Secret BAILEYS_INTERNAL_TOKEN manquant : configurer le secret du dépôt."
+            exit 1
+          fi
+          response=$(curl -fsS \
+            --retry 2 \
+            --retry-delay 15 \
+            --max-time 300 \
+            -X POST \
+            https://bizsense-backend.onrender.com/api/internal/whatsapp/proactive-sweep \
+            -H "x-bizsense-internal-token: $BAILEYS_INTERNAL_TOKEN" \
+            -H 'Content-Type: application/json' \
+            -d '{"force": false}')
+          echo "$response" | python3 -m json.tool

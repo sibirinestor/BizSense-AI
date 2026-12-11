@@ -4,6 +4,7 @@ import json
 import re
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
+from decimal import Decimal
 
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
@@ -18,8 +19,10 @@ from app.models.enums import (
     TransactionStatus,
     TransactionType,
 )
+from app.models.catalog import Product
 from app.models.finance import Customer, CustomerReceivable, PendingConfirmation, Transaction
 from app.models.merchant import FinancialAccount
+from app.models.stock import STOCK_MOVEMENT_IN, StockMovement
 from app.schemas.transaction import PendingConfirmationPayload, TransactionOperationDraft
 from app.services.db_locking import lock_instance
 from app.services.financial_rules import evaluate_operation, validate_operations
@@ -370,6 +373,86 @@ def _account_deltas(op: TransactionOperationDraft) -> list[tuple[str, int]]:
     return deltas
 
 
+def _apply_stock_purchase_increase(
+    db: Session, *, business_id: str, op: TransactionOperationDraft
+) -> None:
+    """FIN-2 borné : un achat de stock explicite entre au stock, sinon rien.
+
+    Conditions cumulatives : le parseur déterministe identifie produit +
+    quantité, le montant de l'opération est cohérent (total de ligne ou
+    quantité × prix unitaire), et exactement un produit actif suivi en stock
+    du commerce correspond. Tout autre cas (produit inconnu ou ambigu,
+    montant incohérent, parseur muet) : l'argent est enregistré par
+    l'appelant, le stock ne bouge pas — jamais de quantité inventée.
+    """
+    try:
+        from app.ai.sale_extraction import parse_product_phrase
+    except Exception:  # noqa: BLE001 - le stock ne doit jamais bloquer l'écriture d'argent
+        return
+    text = (op.description or op.raw_excerpt or "").strip()
+    if not text or not op.amount:
+        return
+    candidates = [text]
+    digit_match = re.search(r"\d", text)
+    if digit_match:
+        candidates.append(text[digit_match.start():])
+    line = None
+    for candidate in candidates:
+        try:
+            parsed = parse_product_phrase(candidate)
+        except Exception:  # noqa: BLE001 - repli ci-dessus (aucun mouvement)
+            parsed = None
+        if parsed is not None:
+            line = parsed
+            break
+    if line is None or line.quantity is None or line.quantity <= 0:
+        return
+    quantity: Decimal = line.quantity
+    coherent = (line.line_total is not None and line.line_total == op.amount) or (
+        line.unit_price is not None and quantity * line.unit_price == op.amount
+    )
+    if not coherent:
+        return
+    normalized = _normalize_name(line.product_text)
+    if not normalized:
+        return
+    matches = (
+        db.execute(
+            select(Product).where(
+                Product.business_id == business_id,
+                Product.normalized_name == normalized,
+                Product.is_active.is_(True),
+            )
+        )
+        .scalars()
+        .all()
+    )
+    if len(matches) != 1:
+        return
+    product = matches[0]
+    if not product.track_stock:
+        return
+    product = lock_instance(db, product)
+    product.quantity = Decimal(product.quantity or 0) + quantity
+    unit_cost = line.unit_price
+    if unit_cost is None and quantity > 0:
+        per_unit = Decimal(op.amount) / quantity
+        unit_cost = int(per_unit) if per_unit == int(per_unit) else None
+    db.add(
+        StockMovement(
+            business_id=business_id,
+            product_id=product.id,
+            movement_type=STOCK_MOVEMENT_IN,
+            quantity=quantity,
+            unit_cost=unit_cost,
+            reason="Achat de stock confirmé",
+            reference_type="stock_purchase",
+            reference_id=None,
+        )
+    )
+    db.flush()
+
+
 def apply_operation_to_accounts(
     db: Session, *, business_id: str, op: TransactionOperationDraft
 ) -> AppliedOperation:
@@ -431,6 +514,8 @@ def apply_operation_to_accounts(
         applied.receivable.status = (
             "settled" if applied.receivable.outstanding_amount == 0 else "partially_paid"
         )
+    elif op.transaction_type == TransactionType.STOCK_PURCHASE:
+        _apply_stock_purchase_increase(db, business_id=business_id, op=op)
     return applied
 
 

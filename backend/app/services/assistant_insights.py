@@ -128,7 +128,12 @@ def _period_totals(
         "mobile_sales": totals.mobile_money_sales_total,
         "credit_sales": totals.credit_sales_total,
         "repayments": totals.repayments_total,
-        "expenses": totals.expense_total + totals.supplier_payment_total,
+        # D4 : « expenses » = dépenses de fonctionnement (courantes + frais
+        # Mobile Money), aligné sur business_advisor ; stock et fournisseurs
+        # restent des postes séparés, jamais mélangés en silence.
+        "expenses": totals.operating_expense_total,
+        "mobile_money_fees": totals.mobile_money_fee_total,
+        "supplier_payments": totals.supplier_payment_total,
         "stock": totals.stock_purchase_total,
         "withdrawals": totals.personal_withdrawal_total,
         # Encaissements réels = ventes encaissées + remboursements reçus.
@@ -153,7 +158,7 @@ def _answer_day_summary(db: Session, *, business_id: str, today: date) -> str:
         f"• Retours : {format_fcfa(totals['returns'])}",
         f"• CA net : {format_fcfa(totals['sales_net'])}",
         f"• Argent reçu (ventes payées + remboursements) : {format_fcfa(totals['collected'])}",
-        f"• Dépenses et achats : {format_fcfa(totals['expenses'] + totals['stock'])}",
+        f"• Dépenses et achats : {format_fcfa(totals['expenses'] + totals['stock'] + totals['supplier_payments'])}",
         f"• Résultat du jour : {format_fcfa(net)}",
     ]
     if totals["credit_sales"]:
@@ -186,7 +191,7 @@ def _answer_month_summary(db: Session, *, business_id: str, today: date) -> str:
         f"📊 *Bilan du mois ({start.isoformat()} → {today.isoformat()})*",
         f"• Ventes : {format_fcfa(totals['sales'])}",
         f"• Argent reçu (ventes payées + remboursements) : {format_fcfa(totals['collected'])}",
-        f"• Dépenses et achats : {format_fcfa(totals['expenses'] + totals['stock'])}",
+        f"• Dépenses et achats : {format_fcfa(totals['expenses'] + totals['stock'] + totals['supplier_payments'])}",
         f"• Résultat du mois : {format_fcfa(totals['inflow'] - totals['outflow'])}",
     ]
     if totals["credit_sales"]:
@@ -879,7 +884,7 @@ def answer_business_question(
         top = _top_expense_categories(db, business_id=business_id, start=start, end=end)
         if english:
             lines = [
-                f"Expenses recorded {label}: {format_fcfa(totals['expenses'] + totals['stock'])}.",
+                f"Expenses recorded {label}: {format_fcfa(totals['expenses'] + totals['stock'] + totals['supplier_payments'])}.",
                 f"• Operating expenses: {format_fcfa(totals['expenses'])}",
                 f"• Stock purchases: {format_fcfa(totals['stock'])}",
                 f"• Personal withdrawals: {format_fcfa(totals['withdrawals'])}",
@@ -892,7 +897,7 @@ def answer_business_question(
                 )
             return "\n".join(lines)
         lines = [
-            f"Dépenses enregistrées {label} : {format_fcfa(totals['expenses'] + totals['stock'])}.",
+            f"Dépenses enregistrées {label} : {format_fcfa(totals['expenses'] + totals['stock'] + totals['supplier_payments'])}.",
             f"• Dépenses courantes : {format_fcfa(totals['expenses'])}",
             f"• Achats de stock : {format_fcfa(totals['stock'])}",
             f"• Retraits personnels : {format_fcfa(totals['withdrawals'])}",

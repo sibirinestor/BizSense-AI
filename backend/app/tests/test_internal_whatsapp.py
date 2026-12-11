@@ -279,7 +279,7 @@ def test_internal_whatsapp_rejects_oversized_body(raw_client, monkeypatch):
         json={
             "from_number": "22890000001",
             "external_message_id": "BAE5-big-001",
-            "text": "x" * 4001,
+            "text": "x" * 4097,
         },
         headers={"X-BizSense-Internal-Token": "test-internal-token-long-enough-32"},
     )
@@ -761,3 +761,86 @@ def test_language_and_reminders_menus_are_interactive(
     remind_follow = turn("remind:on", "BAE6-remind-on-01")
     joined_on = "\n".join(m.get("body", "") for m in remind_follow)
     assert "Rappels activés" in joined_on
+
+
+def test_turn_text_length_boundary(raw_client, monkeypatch):
+    # WA-1 : limite harmonisée gateway/backend à 4096 caractères. Au-delà,
+    # rejet explicite 422 — jamais de troncature silencieuse d'un message.
+    _configure_gateway(monkeypatch)
+    headers = {"X-BizSense-Internal-Token": "test-internal-token-long-enough-32"}
+    ok = raw_client.post(
+        "/api/internal/whatsapp/turn",
+        json={
+            "from_number": "22890000001",
+            "external_message_id": "BAE5-limit-4096",
+            "text": "a" * 4096,
+        },
+        headers=headers,
+    )
+    assert ok.status_code == 200, ok.text
+    too_long = raw_client.post(
+        "/api/internal/whatsapp/turn",
+        json={
+            "from_number": "22890000001",
+            "external_message_id": "BAE5-limit-4097",
+            "text": "a" * 4097,
+        },
+        headers=headers,
+    )
+    assert too_long.status_code == 422
+
+
+def test_document_turn_extracts_then_proposes_preview(raw_client, auth_context, db_session, monkeypatch):
+    """PDF facture simulée : le texte extrait suit le pipeline normal
+    (proposition + aperçu, aucune écriture avant confirmation)."""
+    settings = _configure_gateway(monkeypatch)
+    user = db_session.get(User, auth_context["user"]["id"])
+    business = db_session.get(Business, auth_context["business_id"])
+    monkeypatch.setattr(
+        settings,
+        "baileys_demo_mappings_json",
+        json.dumps({"22890000001": {"user_id": user.id, "business_id": business.id}}),
+    )
+    monkeypatch.setattr(
+        "app.services.document_extraction.extract_document_text",
+        lambda data, mime_type="", filename="": "acheté 10 sacs de riz à 4000, total 40000 payé cash",
+    )
+    response = raw_client.post(
+        "/api/internal/whatsapp/document-turn",
+        data={
+            "from_number": "22890000001",
+            "external_message_id": "BAE5-doc-facture-001",
+        },
+        files={"document": ("facture.pdf", b"%PDF-fake", "application/pdf")},
+        headers={"X-BizSense-Internal-Token": "test-internal-token-long-enough-32"},
+    )
+    assert response.status_code == 200, response.text
+    messages = response.json()["messages"]
+    joined = "\n".join(m.get("body", "") for m in messages)
+    assert "40 000" in joined
+    assert "Confirmer" in joined or any(m.get("kind") == "interactive" for m in messages)
+
+
+def test_document_turn_extraction_failure_replies_explicitly(raw_client, monkeypatch):
+    from app.services.document_extraction import DocumentExtractionError
+
+    _configure_gateway(monkeypatch)
+
+    def _fail(data, mime_type="", filename=""):
+        raise DocumentExtractionError("aucun_texte", "Je n'ai trouvé aucun texte lisible dans ce PDF.")
+
+    monkeypatch.setattr(
+        "app.services.document_extraction.extract_document_text", _fail
+    )
+    response = raw_client.post(
+        "/api/internal/whatsapp/document-turn",
+        data={
+            "from_number": "22890000001",
+            "external_message_id": "BAE5-doc-illisible-001",
+        },
+        files={"document": ("photo.jpg", b"\xff\xd8\xff-fake", "image/jpeg")},
+        headers={"X-BizSense-Internal-Token": "test-internal-token-long-enough-32"},
+    )
+    assert response.status_code == 200, response.text
+    messages = response.json()["messages"]
+    assert any("aucun texte lisible" in m.get("body", "") for m in messages)

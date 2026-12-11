@@ -1013,12 +1013,17 @@ export function StoreProvider({ children }) {
 
   const sendAssistantMessage = useCallback(
     async (text) => {
-      const currentUser = authRef.current.user
-      const fromNumber =
-        currentUser?.phone_number || `web-${String(currentUser?.id || 'local').slice(0, 8)}`
-      const result = await assistantApi.send({ from_number: fromNumber, text })
+      // Véritable assistant web (même moteur que WhatsApp) : le commerce est
+      // résolu côté serveur depuis la session. L'ancien endpoint /simulate
+      // répondait 404 hors mode simulé et présentait une simulation comme un
+      // assistant réel.
+      const result = await assistantApi.textTurn({ text })
       await refreshCurrent()
-      return result
+      const reply = typeof result?.reply === 'string' ? result.reply : ''
+      return {
+        outbound_messages: reply ? [{ body_text: reply }] : [],
+        state: result?.state,
+      }
     },
     [refreshCurrent],
   )

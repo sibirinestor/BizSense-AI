@@ -8,6 +8,7 @@ import {
   allowedPrivateEventResponseMessage,
   allowedPrivatePollVoteMessage,
   allowedPrivateTextMessage,
+  oversizePrivateTextMessage,
   resolvePrivateSender,
 } from './security.js';
 import { sendBaileysReply, sendButtonTestVariants } from './interactive.js';
@@ -268,6 +269,21 @@ export async function handleIncoming(socket: WASocket, config: GatewayConfig, me
     try {
       await sendBaileysReply(socket, senderCtx.replyJid, {
         body: "Je ne sais pas encore lire ce type de message. Envoie un texte ou un message vocal.",
+        kind: 'text',
+      });
+    } catch {
+      // Best-effort: don't crash the handler.
+    }
+    return;
+  }
+
+  // Texte privé trop long : ne jamais tronquer ni ignorer en silence — le
+  // commerçant doit savoir qu'il faut reformuler (aucune écriture effectuée).
+  const oversize = oversizePrivateTextMessage(message, config.allowedNumbers, config.allowAllNumbers);
+  if (oversize) {
+    try {
+      await sendBaileysReply(socket, oversize.replyJid, {
+        body: "Message trop long (4096 caractères maximum). Renvoie-le en plusieurs messages courts, sans couper un montant ou une opération en deux.",
         kind: 'text',
       });
     } catch {

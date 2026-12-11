@@ -9,6 +9,13 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
 COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
 
+# OCR local des images/PDF scannés envoyés sur WhatsApp (document_extraction) :
+# tesseract (fra+eng) et pdftoppm (poppler) restent dans l'image, aucun envoi
+# des documents à un tiers.
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends tesseract-ocr tesseract-ocr-fra poppler-utils \
+    && rm -rf /var/lib/apt/lists/*
+
 COPY . .
 
 # Le service n'a besoin d'aucun privilège root : un utilisateur dédié limite
