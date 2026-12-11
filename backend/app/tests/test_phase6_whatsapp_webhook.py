@@ -291,14 +291,101 @@ def test_unsupported_message_type_gets_clear_reply(client, cloud):
     settings, provider, _ = cloud
     raw = _payload(
         {
-            "id": "wamid.image.1",
+            "id": "wamid.video.1",
             "from": "22890004444",
             "timestamp": "1700000005",
-            "type": "image",
-            "image": {"id": "img-1"},
+            "type": "video",
+            "video": {"id": "vid-1"},
         }
     )
     response = _post(client, raw, settings)
     assert response.status_code == 200
     assert provider.sent
-    assert "texte et vocaux" in provider.sent[0][1]
+    assert "photos et les PDF" in provider.sent[0][1]
+
+
+def _make_text_pdf(text: str) -> bytes:
+    objs: list[tuple[int, bytes]] = []
+
+    def obj(n: int, body: bytes) -> None:
+        objs.append((n, body))
+
+    content = f"BT /F1 24 Tf 50 750 Td ({text}) Tj ET".encode()
+    obj(1, b"<< /Type /Catalog /Pages 2 0 R >>")
+    obj(2, b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>")
+    obj(
+        3,
+        b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 4 0 R "
+        b"/Resources << /Font << /F1 5 0 R >> >> >>",
+    )
+    obj(4, b"<< /Length %d >>\nstream\n%s\nendstream" % (len(content), content))
+    obj(5, b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>")
+    out = b"%PDF-1.4\n"
+    offsets: dict[int, int] = {}
+    for n, body in objs:
+        offsets[n] = len(out)
+        out += f"{n} 0 obj\n".encode() + body + b"\nendobj\n"
+    xref = len(out)
+    out += b"xref\n0 6\n0000000000 65535 f \n"
+    for n in range(1, 6):
+        out += f"{offsets[n]:010d} 00000 n \n".encode()
+    out += b"trailer\n<< /Size 6 /Root 1 0 R >>\nstartxref\n" + str(xref).encode() + b"\n%%EOF"
+    return out
+
+
+def test_normalize_document_message_captures_media_and_caption():
+    from app.integrations.whatsapp_events import WhatsAppMessageKind, normalize_message
+
+    normalized = normalize_message(
+        {
+            "id": "wamid.doc.1",
+            "from": "22890007777",
+            "timestamp": "1700000020",
+            "type": "document",
+            "document": {
+                "id": "media-doc-1",
+                "mime_type": "application/pdf",
+                "filename": "facture.pdf",
+                "caption": "facture fournisseur",
+            },
+        },
+        phone_number_id="123456",
+    )
+    assert normalized is not None
+    assert normalized.message_type is WhatsAppMessageKind.DOCUMENT
+    assert normalized.media_id == "media-doc-1"
+    assert normalized.media_mime_type == "application/pdf"
+    assert normalized.media_caption == "facture fournisseur"
+
+
+def test_webhook_document_pdf_is_extracted_and_proposed(client, cloud, db_session, monkeypatch):
+    settings, provider, _ = cloud
+    wa = "22890007778"
+    _seed_registered_account(db_session, wa)
+    pdf_bytes = _make_text_pdf("achete 10 sacs de riz a 4000, total 40000 paye cash")
+
+    async def fake_download(media_id: str, *, max_bytes: int):
+        provider.media_calls.append(media_id)
+        return pdf_bytes, "application/pdf"
+
+    monkeypatch.setattr(provider, "download_media", fake_download)
+    raw = _payload(
+        {
+            "id": "wamid.doc.facture",
+            "from": wa,
+            "timestamp": "1700000021",
+            "type": "document",
+            "document": {
+                "id": "media-doc-facture",
+                "mime_type": "application/pdf",
+                "filename": "facture.pdf",
+                "caption": "facture",
+            },
+        }
+    )
+    response = _post(client, raw, settings)
+    assert response.status_code == 200, response.text
+    assert provider.media_calls == ["media-doc-facture"]
+    joined = "\n".join(body for _, body in provider.sent)
+    assert "40 000" in joined
+    assert client.get("/api/transactions").json() == []

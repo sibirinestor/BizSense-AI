@@ -39,6 +39,10 @@ from app.integrations.whatsapp_events import (
 from app.models.conversation import WebhookEvent
 from app.models.enums import MessageType
 from app.schemas.conversation import SimulatedInboundMessage
+from app.services.document_extraction import (
+    DocumentExtractionError,
+    extract_document_text,
+)
 from app.services.message_processor import process_inbound_message
 from app.services.whatsapp_link_service import parse_link_command, redeem_link_code
 from app.services.whatsapp_status_handler import apply_status_event
@@ -66,8 +70,8 @@ WHATSAPP_WEBHOOK_PATHS = frozenset(
 
 _CLOUD_PROVIDERS = {"cloud", "meta"}
 _UNSUPPORTED_MESSAGE = (
-    "Je peux traiter les messages texte et vocaux. "
-    "Écris-moi ton opération ou envoie un message vocal."
+    "Je peux traiter les messages texte, vocaux, les photos et les PDF. "
+    "Écris-moi ton opération, envoie un vocal, une photo ou un PDF."
 )
 _AUDIO_UNAVAILABLE = (
     "Je n'ai pas pu récupérer ce message vocal. Réessaie, ou écris-moi ton opération."
@@ -303,8 +307,34 @@ async def _handle_message(
                 )
             await provider.send_text(wa_id, answer)
             return
+    elif normalized.message_type in {WhatsAppMessageKind.IMAGE, WhatsAppMessageKind.DOCUMENT}:
+        # Parité Baileys/Meta : même extraction de texte, même pipeline —
+        # le document propose, l'utilisateur confirme, rien n'est écrit seul.
+        if not media_id:
+            await provider.send_text(wa_id, _UNSUPPORTED_MESSAGE)
+            return
+        try:
+            data, downloaded_mime = await provider.download_media(
+                media_id, max_bytes=max_audio_bytes
+            )
+        except WhatsAppCloudError:
+            logger.warning("WhatsApp document download failed for media_id=%s", media_id)
+            await provider.send_text(
+                wa_id,
+                "Je n'ai pas pu lire ce document. Réessaie avec une photo nette ou un PDF.",
+            )
+            return
+        try:
+            extracted = extract_document_text(
+                data, mime_type=mime_type or downloaded_mime or ""
+            )
+        except DocumentExtractionError as exc:
+            await provider.send_text(wa_id, exc.message)
+            return
+        caption = (normalized.media_caption or "").strip()
+        text = f"{caption}\n{extracted}" if caption else extracted
     else:
-        # Image (préparation future) et types inconnus : réponse claire, sans
+        # Types inconnus (vidéo, stickers…) : réponse claire, sans
         # téléchargement ni interprétation métier.
         await provider.send_text(wa_id, _UNSUPPORTED_MESSAGE)
         return
