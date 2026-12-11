@@ -34,7 +34,6 @@ export default function AdminIntegrations() {
     <div className="admin-page admin-integrations">
       <header className="admin-page__head">
         <div>
-          <p className="admin-eyebrow">Services · Plateforme</p>
           <h1 className="admin-page__title">Intégrations</h1>
           <p className="admin-page__sub">
             État déclaré par le backend. Aucun appel externe n’est déclenché par cette consultation.

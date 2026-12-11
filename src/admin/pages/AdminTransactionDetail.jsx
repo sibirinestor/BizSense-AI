@@ -27,7 +27,6 @@ export default function AdminTransactionDetail({ transactionId }) {
     <div className="admin-page admin-transaction-detail">
       <header className="admin-page__head">
         <div>
-          <p className="admin-eyebrow">Activité · Transaction</p>
           <h1 className="admin-page__title">Détail de la transaction</h1>
           <p className="admin-page__sub">Données exposées par l’API d’administration. Aucune modification financière n’est possible depuis cette page.</p>
         </div>

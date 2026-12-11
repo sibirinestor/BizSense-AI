@@ -128,7 +128,6 @@ export default function AdminTransactions() {
     <div className="admin-page admin-transactions">
       <header className="admin-page__head">
         <div>
-          <p className="admin-eyebrow">Activité · Plateforme</p>
           <h1 className="admin-page__title">Transactions</h1>
           <p className="admin-page__sub">
             Opérations suivies par l’API d’administration, avec montants et descriptions filtrés par le serveur.

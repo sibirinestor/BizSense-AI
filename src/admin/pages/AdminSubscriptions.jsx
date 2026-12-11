@@ -59,7 +59,6 @@ export default function AdminSubscriptions() {
     <div className="admin-page">
       <header className="admin-page__head">
         <div>
-          <p className="admin-eyebrow">Gestion · Abonnements</p>
           <h1 className="admin-page__title">Abonnements et plans</h1>
           <p className="admin-page__sub">Plans configurables (sans code). Les abonnements sont assignés manuellement/essai/offert ; aucun paiement n’est simulé comme réussi. Toute action sensible est auditée.</p>
         </div>
@@ -87,7 +86,7 @@ export default function AdminSubscriptions() {
         )}
         {!plans.data?.items?.length && plans.status === 'ready' ? <p className="admin-hint">Aucun plan configuré.</p> : null}
         {canWrite ? (
-          <form className="admin-filters" onSubmit={createPlan} aria-label="Créer un plan" style={{ marginTop: 16 }}>
+          <form className="admin-filters admin-gap-top" onSubmit={createPlan} aria-label="Créer un plan">
             <label className="admin-field"><span className="admin-field__label">Code</span><input className="admin-input" value={planForm.code} onChange={(e) => setPlanForm({ ...planForm, code: e.target.value })} required /></label>
             <label className="admin-field"><span className="admin-field__label">Nom</span><input className="admin-input" value={planForm.name} onChange={(e) => setPlanForm({ ...planForm, name: e.target.value })} required /></label>
             <label className="admin-field"><span className="admin-field__label">Prix XOF</span><input className="admin-input" type="number" min="0" value={planForm.price_xof} onChange={(e) => setPlanForm({ ...planForm, price_xof: e.target.value })} /></label>
@@ -95,10 +94,10 @@ export default function AdminSubscriptions() {
             <label className="admin-field"><span className="admin-field__label">Essai (jours)</span><input className="admin-input" type="number" min="0" value={planForm.trial_days} onChange={(e) => setPlanForm({ ...planForm, trial_days: e.target.value })} /></label>
             <div className="admin-filters__actions"><button type="submit" className="admin-btn admin-btn--primary" disabled={busy}>Créer le plan</button></div>
           </form>
-        ) : <p className="admin-hint">Permission `admin:subscription:write` requise pour modifier les plans (non délégable).</p>}
+        ) : <p className="admin-hint">Droits d’écriture Super Admin requis pour modifier les plans (non délégables).</p>}
       </section>
 
-      <section className="admin-card" aria-label="Abonnements" style={{ marginTop: 16 }}>
+      <section className="admin-card" aria-label="Abonnements">
         <header className="admin-card__head"><h2>Abonnements par entreprise</h2><span className="admin-meta">{subs.data?.pagination?.total || 0} enregistrement(s)</span></header>
         {subs.status === 'loading' ? <div className="admin-skeleton admin-skeleton--panel" aria-busy="true" /> : subs.status === 'error' ? <AdminPanelState title="Abonnements" message={subs.error?.message || 'Chargement impossible.'} tone="danger" actionLabel="Réessayer" onAction={subs.reload} /> : (
           <AdminTable
@@ -128,12 +127,12 @@ export default function AdminSubscriptions() {
         )}
         {!subs.data?.items?.length && subs.status === 'ready' ? <p className="admin-hint">Aucun abonnement enregistré.</p> : null}
         {canWrite ? (
-          <form className="admin-filters" onSubmit={assign} aria-label="Assigner un abonnement" style={{ marginTop: 16 }}>
+          <form className="admin-filters admin-gap-top" onSubmit={assign} aria-label="Assigner un abonnement">
             <label className="admin-field"><span className="admin-field__label">ID entreprise</span><input className="admin-input" value={subForm.business_id} onChange={(e) => setSubForm({ ...subForm, business_id: e.target.value })} required /></label>
             <label className="admin-field"><span className="admin-field__label">Code plan</span><input className="admin-input" value={subForm.plan_code} onChange={(e) => setSubForm({ ...subForm, plan_code: e.target.value })} required /></label>
             <label className="admin-field"><span className="admin-field__label">Statut</span><select className="admin-input admin-select" value={subForm.status} onChange={(e) => setSubForm({ ...subForm, status: e.target.value })}>{STATUSES.map((s) => <option key={s} value={s}>{s}</option>)}</select></label>
             <label className="admin-field"><span className="admin-field__label">Source</span><select className="admin-input admin-select" value={subForm.source} onChange={(e) => setSubForm({ ...subForm, source: e.target.value })}>{SOURCES.map((s) => <option key={s} value={s}>{s}</option>)}</select></label>
-            <label className="admin-field" style={{ minWidth: 260 }}><span className="admin-field__label">Motif (obligatoire)</span><input className="admin-input" value={subForm.reason} onChange={(e) => setSubForm({ ...subForm, reason: e.target.value })} required /></label>
+            <label className="admin-field admin-field--wide"><span className="admin-field__label">Motif (obligatoire)</span><input className="admin-input" value={subForm.reason} onChange={(e) => setSubForm({ ...subForm, reason: e.target.value })} required /></label>
             <div className="admin-filters__actions"><button type="submit" className="admin-btn admin-btn--primary" disabled={busy}>Assigner</button></div>
           </form>
         ) : null}

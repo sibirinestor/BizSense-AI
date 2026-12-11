@@ -63,7 +63,6 @@ export default function AdminReports() {
     <div className="admin-page admin-reports">
       <header className="admin-page__head">
         <div>
-          <p className="admin-eyebrow">Pilotage · Rapports</p>
           <h1 className="admin-page__title">Rapports</h1>
           <p className="admin-page__sub">
             Agrégats autorisés, exportables au format CSV. Aucune donnée personnelle n’est incluse.
