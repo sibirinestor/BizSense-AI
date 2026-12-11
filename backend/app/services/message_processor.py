@@ -373,6 +373,9 @@ CANCEL_NO_PENDING_MESSAGE = (
     "Tu peux m'envoyer une vente, une dépense, un crédit ou une question sur ton commerce."
 )
 
+SITE_LINK_MESSAGE = "Voici le lien de BizSense AI : https://bizsense-ai.pages.dev"
+SOCIAL_RESPONSE_MESSAGE = "Ça va bien, merci ! Comment puis-je vous aider aujourd'hui ?"
+
 _GREETING_WORD = r"(?:bonjour|salut|bonsoir|hello|coucou|hey|yo)"
 _BRAND_NAME = r"(?:bizsense(?:\s+ai)?)"
 
@@ -408,8 +411,19 @@ _GREETING_ONLY_AGAIN_RE = re.compile(
 )
 
 _SOCIAL_ONLY_RE = re.compile(
-    r"^\s*(comment (?:tu|vous|ca|ça) va(?:s)?|ca va|ça va|how are you|how's it going|"
+    r"^\s*(comment (?:tu|vous|ca|ça) va(?:s)?|comment vas[-\s]tu|comment vas[-\s]vous|"
+    r"comment vous allez|ca va|ça va|how are you|how's it going|"
     r"tu vas bien|vous allez bien)[\s!.,?]*$",
+    re.IGNORECASE,
+)
+
+_SITE_LINK_RE = re.compile(
+    r"^\s*(?:"
+    r"donne[-\s]moi\s+le\s+lien\s+du\s+site(?:\s+web)?"
+    r"|donne[-\s]moi\s+le\s+lien\s+de\s+bizsense(?:\s+ai)?"
+    r"|quel(?:le)?\s+est\s+(?:le\s+lien|l['’]url)\s+du\s+site(?:\s+web)?"
+    r"|(?:peux[-\s]tu|pouvez[-\s]vous)\s+me\s+(?:donner|envoyer)\s+le\s+lien\s+du\s+site(?:\s+web)?"
+    r")[\s!.,?]*$",
     re.IGNORECASE,
 )
 
@@ -488,10 +502,9 @@ def _small_talk_reply(text: str, *, locale: str = "fr") -> str | None:
     if _SOCIAL_ONLY_RE.fullmatch(cleaned):
         if english:
             return "I'm doing well, thanks! How can I help your business today?"
-        return (
-            "Ça va bien, merci ! Et toi, comment se passe ton commerce aujourd'hui ? "
-            "Je peux t'aider à enregistrer une vente, une dépense ou consulter tes chiffres."
-        )
+        return SOCIAL_RESPONSE_MESSAGE
+    if _SITE_LINK_RE.fullmatch(cleaned):
+        return SITE_LINK_MESSAGE
     return None
 
 
