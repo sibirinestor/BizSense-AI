@@ -36,6 +36,7 @@ class WhatsAppMessageKind(str, Enum):
     TEXT = "text"
     AUDIO = "audio"
     IMAGE = "image"
+    DOCUMENT = "document"
     INTERACTIVE = "interactive"
     UNSUPPORTED = "unsupported"
 
@@ -69,6 +70,7 @@ class NormalizedWhatsAppMessage:
     interactive_reply_id: str | None = None
     interactive_reply_title: str | None = None
     sender_name: str | None = None
+    media_caption: str | None = None
     raw: Mapping[str, Any] = field(default_factory=dict)
 
     @property
@@ -187,6 +189,8 @@ def normalize_message(
         message_type = WhatsAppMessageKind.AUDIO
     elif meta_type == "image":
         message_type = WhatsAppMessageKind.IMAGE
+    elif meta_type == "document":
+        message_type = WhatsAppMessageKind.DOCUMENT
     elif meta_type == "interactive":
         message_type = WhatsAppMessageKind.INTERACTIVE
     else:
@@ -200,10 +204,13 @@ def normalize_message(
 
     if message_type is WhatsAppMessageKind.TEXT:
         text = _clean(_as_dict(message.get("text")).get("body"))[:4096] or None
-    elif message_type in {WhatsAppMessageKind.AUDIO, WhatsAppMessageKind.IMAGE}:
+    media_caption: str | None = None
+    if message_type in {WhatsAppMessageKind.AUDIO, WhatsAppMessageKind.IMAGE, WhatsAppMessageKind.DOCUMENT}:
         media = _as_dict(message.get(meta_type))
         media_id = _clean(media.get("id"))[:128] or None
         media_mime_type = _clean(media.get("mime_type"))[:128] or None
+        if message_type in {WhatsAppMessageKind.IMAGE, WhatsAppMessageKind.DOCUMENT}:
+            media_caption = _clean(media.get("caption"))[:2000] or None
     elif message_type is WhatsAppMessageKind.INTERACTIVE:
         reply_id, reply_title = extract_interactive_reply(message)
         text = reply_id or reply_title
@@ -226,6 +233,7 @@ def normalize_message(
         interactive_reply_id=reply_id,
         interactive_reply_title=reply_title,
         sender_name=(_clean(sender_name)[:120] or None),
+        media_caption=media_caption,
         raw=dict(message),
     )
 

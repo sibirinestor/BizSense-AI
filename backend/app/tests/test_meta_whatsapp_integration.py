@@ -412,7 +412,11 @@ def test_audio_message_is_downloaded_and_transcribed(client, cloud, db_session):
     assert any("confirmer" in body.lower() for _, body in provider.sent)
 
 
-def test_image_is_answered_as_unsupported_without_download(client, cloud, db_session):
+def test_image_is_downloaded_and_extraction_failure_is_explicit(client, cloud, db_session):
+    # Parité Baileys/Meta : une image commerciale est téléchargée puis lue
+    # (OCR) ; les octets factices du faux provider échouent proprement avec
+    # un message clair — jamais une réponse « non pris en charge » ni de
+    # texte inventé.
     settings, provider = cloud
     _seed_account(db_session)
     image = {
@@ -424,8 +428,10 @@ def test_image_is_answered_as_unsupported_without_download(client, cloud, db_ses
     }
     response = _post(client, _payload(image), settings)
     assert response.status_code == 200
-    assert provider.media_calls == []
-    assert provider.sent and "texte et vocaux" in provider.sent[0][1]
+    assert provider.media_calls == ["img-1"]
+    assert provider.sent
+    body = provider.sent[0][1]
+    assert "lire" in body.lower() or "ocr" in body.lower()
 
 
 def test_reaction_is_ignored_without_reply(client, cloud, db_session):

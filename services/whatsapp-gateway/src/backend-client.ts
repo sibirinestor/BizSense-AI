@@ -62,6 +62,7 @@ export async function sendTurn(
 }
 
 const AUDIO_TURN_TIMEOUT_MS = 120_000;
+const DOCUMENT_TURN_TIMEOUT_MS = 120_000;
 
 export async function sendAudioTurn(
   config: GatewayConfig,
@@ -91,6 +92,40 @@ export async function sendAudioTurn(
     headers: { 'x-bizsense-internal-token': config.internalToken },
     body: form,
     signal: AbortSignal.timeout(AUDIO_TURN_TIMEOUT_MS),
+  });
+  return parseTurnResponse(response);
+}
+
+export async function sendDocumentTurn(
+  config: GatewayConfig,
+  input: {
+    from_number: string;
+    external_message_id: string;
+    data: Uint8Array;
+    mimeType: string;
+    filename?: string;
+    caption?: string;
+  },
+): Promise<TurnResult> {
+  const documentUrl = config.backendUrl.endsWith('/turn')
+    ? `${config.backendUrl.slice(0, -'/turn'.length)}/document-turn`
+    : config.backendUrl;
+  const form = new FormData();
+  form.append('from_number', input.from_number);
+  form.append('external_message_id', input.external_message_id);
+  if (input.caption?.trim()) form.append('caption', input.caption.trim().slice(0, 2000));
+  const mimeType = input.mimeType.split(';', 1)[0].trim().toLowerCase() || 'application/octet-stream';
+  const ext = mimeType === 'application/pdf' ? 'pdf'
+    : mimeType === 'image/png' ? 'png'
+    : mimeType === 'image/webp' ? 'webp'
+    : mimeType.startsWith('image/') ? 'jpg'
+    : 'bin';
+  form.append('document', new Blob([input.data], { type: mimeType }), input.filename ?? `document.${ext}`);
+  const response = await fetch(documentUrl, {
+    method: 'POST',
+    headers: { 'x-bizsense-internal-token': config.internalToken },
+    body: form,
+    signal: AbortSignal.timeout(DOCUMENT_TURN_TIMEOUT_MS),
   });
   return parseTurnResponse(response);
 }

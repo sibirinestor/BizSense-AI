@@ -39,7 +39,12 @@ from app.integrations.whatsapp_events import (
 from app.models.conversation import WebhookEvent
 from app.models.enums import MessageType
 from app.schemas.conversation import SimulatedInboundMessage
+from app.services.document_extraction import (
+    DocumentExtractionError,
+    extract_document_text,
+)
 from app.services.message_processor import process_inbound_message
+from app.services.tts import build_speech_provider, synthesize_reply_audio
 from app.services.whatsapp_link_service import parse_link_command, redeem_link_code
 from app.services.whatsapp_status_handler import apply_status_event
 from app.transcription.base import AudioTranscriptionProvider
@@ -66,8 +71,8 @@ WHATSAPP_WEBHOOK_PATHS = frozenset(
 
 _CLOUD_PROVIDERS = {"cloud", "meta"}
 _UNSUPPORTED_MESSAGE = (
-    "Je peux traiter les messages texte et vocaux. "
-    "Écris-moi ton opération ou envoie un message vocal."
+    "Je peux traiter les messages texte, vocaux, les photos et les PDF. "
+    "Écris-moi ton opération, envoie un vocal, une photo ou un PDF."
 )
 _AUDIO_UNAVAILABLE = (
     "Je n'ai pas pu récupérer ce message vocal. Réessaie, ou écris-moi ton opération."
@@ -235,6 +240,40 @@ def _apply_delivery_status(db: Session, item: Any) -> None:
     apply_status_event(db, status)
 
 
+async def _maybe_send_voice_reply(provider, wa_id: str, result) -> None:
+    """Réponse vocale complémentaire après un vocal entrant (canal Cloud).
+
+    Best-effort absolu : TTS non configuré, fournisseur sans upload/audio ou
+    tout échec laissent la réponse texte déjà envoyée comme seule vérité —
+    jamais d'erreur visible ni de doublon contradictoire.
+    """
+    try:
+        speech = build_speech_provider(get_settings())
+        if speech is None:
+            return
+        upload_media = getattr(provider, "upload_media", None)
+        send_audio = getattr(provider, "send_audio", None)
+        if upload_media is None or send_audio is None:
+            return
+        outbound = [
+            body
+            for message in getattr(result, "outbound_messages", []) or []
+            if (body := getattr(message, "body_text", None))
+        ]
+        if not outbound:
+            return
+        max_chars = int(getattr(get_settings(), "tts_max_chars", 1200) or 1200)
+        audio = await synthesize_reply_audio(speech, outbound[-1], max_chars=max_chars)
+        if not audio:
+            return
+        media_id = await upload_media(
+            filename="reponse.ogg", content=audio, mime_type="audio/ogg"
+        )
+        await send_audio(wa_id, media_id=media_id, voice=True)
+    except Exception:  # noqa: BLE001 - le vocal est un complément, jamais un chemin critique
+        logger.warning("WhatsApp voice reply failed; text reply already sent")
+
+
 async def _handle_message(
     *,
     provider,
@@ -303,8 +342,34 @@ async def _handle_message(
                 )
             await provider.send_text(wa_id, answer)
             return
+    elif normalized.message_type in {WhatsAppMessageKind.IMAGE, WhatsAppMessageKind.DOCUMENT}:
+        # Parité Baileys/Meta : même extraction de texte, même pipeline —
+        # le document propose, l'utilisateur confirme, rien n'est écrit seul.
+        if not media_id:
+            await provider.send_text(wa_id, _UNSUPPORTED_MESSAGE)
+            return
+        try:
+            data, downloaded_mime = await provider.download_media(
+                media_id, max_bytes=max_audio_bytes
+            )
+        except WhatsAppCloudError:
+            logger.warning("WhatsApp document download failed for media_id=%s", media_id)
+            await provider.send_text(
+                wa_id,
+                "Je n'ai pas pu lire ce document. Réessaie avec une photo nette ou un PDF.",
+            )
+            return
+        try:
+            extracted = extract_document_text(
+                data, mime_type=mime_type or downloaded_mime or ""
+            )
+        except DocumentExtractionError as exc:
+            await provider.send_text(wa_id, exc.message)
+            return
+        caption = (normalized.media_caption or "").strip()
+        text = f"{caption}\n{extracted}" if caption else extracted
     else:
-        # Image (préparation future) et types inconnus : réponse claire, sans
+        # Types inconnus (vidéo, stickers…) : réponse claire, sans
         # téléchargement ni interprétation métier.
         await provider.send_text(wa_id, _UNSUPPORTED_MESSAGE)
         return
@@ -329,7 +394,7 @@ async def _handle_message(
         provider_timestamp=normalized.timestamp,
     )
     with SessionLocal() as db:
-        await process_inbound_message(
+        result = await process_inbound_message(
             db,
             provider=provider,
             payload=inbound,
@@ -340,6 +405,8 @@ async def _handle_message(
             financial_analysis_provider=financial_analysis_provider,
             audio_bytes_override=audio_bytes,
         )
+    if normalized.message_type is WhatsAppMessageKind.AUDIO:
+        await _maybe_send_voice_reply(provider, wa_id, result)
 
 
 async def _process_in_background(provider, jobs: list[dict[str, Any]], **context) -> None:

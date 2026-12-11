@@ -2427,6 +2427,14 @@ async def _get_audio_bytes(payload: SimulatedInboundMessage, provider: AudioTran
     raise ValueError("unsupported_audio_source")
 
 
+def _transcription_language_hint(locale: str | None) -> str:
+    """Indice de langue STT : fr/en historiquement, ewe/mina passent tels quels
+    quand la locale utilisateur les déclare (le fournisseur filtre mina pour
+    Groq/Whisper, qui ne liste pas cette langue). Locale inconnue → français."""
+    normalized = normalize_locale(locale) if locale else None
+    return normalized if normalized in {"fr", "en", "ewe", "mina"} else "fr"
+
+
 async def _transcribe_audio_message(
     payload: SimulatedInboundMessage,
     transcription_provider: AudioTranscriptionProvider | None,
@@ -3337,10 +3345,8 @@ async def process_inbound_message(
                     payload,
                     transcription_provider,
                     audio_bytes_override=audio_bytes_override,
-                    language=(
-                        normalize_locale(_user.preferred_locale)
-                        if _user and normalize_locale(_user.preferred_locale) in {"fr", "en"}
-                        else "fr"
+                    language=_transcription_language_hint(
+                        _user.preferred_locale if _user else None
                     ),
                     db=db,
                     merchant_id=conversation.business_id,
