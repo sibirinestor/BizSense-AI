@@ -130,6 +130,8 @@ Audio (web ou WhatsApp) → octets en mémoire (jamais écrits sur disque côté
 
 **Aucun TTS serveur n’existe.** Les réponses vocales du Web utilisent la synthèse vocale du navigateur (`src/lib/speech.js`, voix française si disponible, sinon texte seul). WhatsApp répond en texte.
 
+**Documents (PDF/images)** : la gateway télécharge les photos/PDF privés autorisés (bornés à 10 Mo) et les envoie à `POST /api/internal/whatsapp/document-turn`. Le backend extrait le texte localement — couche texte PDF (`pypdf`, 5 premières pages), sinon OCR `tesseract` (fra+eng) sur l’image ou les pages rendues par `pdftoppm` — puis injecte ce texte dans le pipeline conversationnel normal : proposition → aperçu → confirmation explicite, jamais d’écriture automatique depuis un document. Échec explicite typé si aucun texte lisible (photo à refaire), format inconnu ou OCR indisponible. Les achats de stock explicites extraits d’une facture suivent la règle bornée FIN-2 (mouvement seulement si produit unique suivi, quantité explicite et montant cohérent, total étiqueté reconnu).
+
 ## 8. Diagnostic (problèmes connus au moment de l’audit)
 
 | Problème | Fichier | Risque | Traitement |
