@@ -66,7 +66,7 @@ depuis la dernière réponse texte. C'est un complément *best-effort* :
 - la réponse texte déjà envoyée reste la seule vérité ;
 - aucun doublon contradictoire n'est produit.
 
-La gateway Baileys ne est pas concernée par ce TTS serveur.
+La gateway Baileys n'est pas concernée par ce TTS serveur.
 
 ### Fournisseurs
 

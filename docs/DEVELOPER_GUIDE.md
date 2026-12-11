@@ -240,7 +240,7 @@ les parcours puis nettoie. Ne jamais lancer contre un environnement réel.
 
 - [ ] Les tests ciblés passent ; la CI ou la suite locale est verte.
 - [ ] `npm run build` passe si le frontend change.
-- [ ] Les new routes/schémas sont documentés dans `ENDPOINTS.md`.
+- [ ] Les nouvelles routes et les schémas sont documentés dans `ENDPOINTS.md`.
 - [ ] Les changements de schéma ont une migration et `DATAMODEL.md` est à jour.
 - [ ] Les nouvelles variables sont dans `backend/.env.example` et
   `ENVIRONMENT_VARIABLES.md`.
