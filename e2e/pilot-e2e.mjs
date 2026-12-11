@@ -50,6 +50,12 @@ async function assertVisible(page, text, label = text) {
 }
 
 async function loginMerchant(page) {
+  // Le produit démarre par défaut en mode vocal ; ce helper cible le tableau
+  // de bord classique, donc il choisit explicitement ce mode avant connexion.
+  await page.goto(BASE + '/#/', { waitUntil: 'domcontentloaded' })
+  await page.evaluate(() => {
+    localStorage.setItem('bizsense.interface-mode.v1', 'classic')
+  })
   await page.goto(BASE + '/#connexion', { waitUntil: 'domcontentloaded' })
   await page.getByText('E-mail', { exact: true }).last().click()
   await page.locator('#auth-email').fill(USER.email)
@@ -474,6 +480,14 @@ await test('V2 — enregistrement réel, transcription et aperçu à confirmer',
     'bouton Annuler absent de la carte',
   )
 
+  // La synthèse peut attendre brièvement les voix du navigateur (jusqu'à
+  // 400 ms) avant d'appeler SpeechSynthesis.speak() : on attend cette
+  // transmission sans changer les assertions ci-dessous.
+  await modes.waitForFunction(
+    () => (window.__spoken || []).join(' ').trim().length > 5,
+    undefined,
+    { timeout: 3000 },
+  )
   const spoken = await modes.evaluate(() => window.__spoken || [])
   assert(spoken.length >= 1, 'la réponse n’a pas été confiée à la synthèse vocale')
   assert(spoken.join(' ').length > 5, 'texte lu vide')
@@ -617,8 +631,10 @@ await test('V11 — erreurs backend lisibles, sans renvoi automatique', async ()
   await openVoiceMode(p)
 
   let hits = 0
+  const keys = []
   await p.route('**/api/assistant/voice/turn', async (route) => {
     hits += 1
+    keys.push(route.request().headers()['idempotency-key'])
     const detail = hits === 1 ? 'turn_in_progress' : 'transcription_unavailable'
     await route.fulfill({
       status: hits === 1 ? 409 : 503,
@@ -637,10 +653,20 @@ await test('V11 — erreurs backend lisibles, sans renvoi automatique', async ()
 
   await recordTurn(p)
   await p.getByText(/momentanément indisponible/).first().waitFor({ timeout: 12000 })
-  assert(hits === 2, `le tour a été envoyé ${hits} fois au lieu de 2`)
+  assert(hits === 2, `le tour a été envoyé ${hits} fois au lieu de 2 avant le clic de renvoi`)
+  // Contrat retenu pour transcription_unavailable : aucun renvoi automatique,
+  // mais un renvoi manuel explicite est proposé avec une clé fraîche
+  // (keyReusable=false), car le backend a rejeté le tour avant toute écriture.
+  const retry = p.getByRole('button', { name: 'Renvoyer ce message' })
+  assert(await retry.count(), 'renvoi manuel absent pour une transcription indisponible')
+  await retry.click()
+  for (let attempt = 0; attempt < 48 && hits < 3; attempt += 1) {
+    await p.waitForTimeout(250)
+  }
+  assert(hits === 3, `le renvoi explicite a été envoyé ${hits} fois au lieu de 3`)
   assert(
-    !(await p.getByRole('button', { name: 'Renvoyer ce message' }).count()),
-    'un renvoi est proposé pour une transcription indisponible',
+    Boolean(keys[1] && keys[2] && keys[2] !== keys[1]),
+    'le renvoi après transcription indisponible doit utiliser une clé fraîche',
   )
   await p.screenshot({ path: ART + 'voice-error-1440.png', fullPage: false })
   await ctx.close()

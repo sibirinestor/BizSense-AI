@@ -4,7 +4,15 @@ import { describe, it } from 'node:test'
 import { createSpeechPlayer, detectSpeechSupport } from '../speech.js'
 
 function fakeScope({ voices = [{ lang: 'fr-FR', name: 'Amélie' }], failSpeak = false } = {}) {
-  const calls = { cancels: 0, spoken: [] }
+  const voiceListeners = new Set()
+  const calls = {
+    cancels: 0,
+    spoken: [],
+    voicesChangedListeners: voiceListeners,
+    emitVoicesChanged() {
+      for (const listener of [...voiceListeners]) listener()
+    },
+  }
 
   class Utterance {
     constructor(text) {
@@ -21,6 +29,12 @@ function fakeScope({ voices = [{ lang: 'fr-FR', name: 'Amélie' }], failSpeak = 
     getVoices: () => voices,
     cancel: () => {
       calls.cancels += 1
+    },
+    addEventListener(name, listener) {
+      if (name === 'voiceschanged') voiceListeners.add(listener)
+    },
+    removeEventListener(name, listener) {
+      if (name === 'voiceschanged') voiceListeners.delete(listener)
     },
     speak(utterance) {
       if (failSpeak) throw new Error('synthèse indisponible')
@@ -87,6 +101,46 @@ describe('synthèse vocale du navigateur', () => {
     const started = player.speak('Bonjour', { onEnd: () => { ended = true } })
     assert.equal(started, false)
     assert.equal(ended, true)
+  })
+
+  it('annule un lancement différé en attente des voix', async () => {
+    const { scope, calls } = fakeScope({ voices: [] })
+    const player = createSpeechPlayer(scope)
+    let ended = 0
+
+    assert.equal(player.speak('Bonjour', { onEnd: () => { ended += 1 } }), true)
+    assert.equal(calls.spoken.length, 0)
+    assert.equal(calls.voicesChangedListeners.size, 1)
+
+    player.cancel()
+    assert.equal(ended, 1)
+    assert.equal(calls.voicesChangedListeners.size, 0)
+
+    await new Promise((resolve) => setTimeout(resolve, 450))
+    assert.equal(calls.spoken.length, 0)
+    assert.equal(ended, 1)
+
+    calls.emitVoicesChanged()
+    assert.equal(calls.spoken.length, 0)
+  })
+
+  it('remplace un lancement différé par une lecture plus récente', async () => {
+    const { scope, calls } = fakeScope({ voices: [] })
+    const player = createSpeechPlayer(scope)
+    let firstEnded = 0
+
+    assert.equal(player.speak('Ancienne réponse', { onEnd: () => { firstEnded += 1 } }), true)
+    assert.equal(player.speak('Nouvelle réponse'), true)
+    assert.equal(firstEnded, 1)
+    assert.equal(calls.spoken.length, 0)
+    assert.equal(calls.voicesChangedListeners.size, 1)
+
+    await new Promise((resolve) => setTimeout(resolve, 450))
+    assert.deepEqual(
+      calls.spoken.map((utterance) => utterance.text),
+      ['Nouvelle réponse'],
+    )
+    assert.equal(firstEnded, 1)
   })
 
   it('ne parle pas d’un texte vide', () => {
