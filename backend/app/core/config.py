@@ -214,6 +214,22 @@ class Settings(BaseSettings):
     groq_api_url: str = "https://api.groq.com/openai/v1"
     groq_stt_model: str = "whisper-large-v3"
 
+    # Synthèse vocale des réponses (TTS serveur, désactivé par défaut).
+    # provider=none : aucun audio généré, les réponses restent textuelles.
+    # openai/rodium : endpoint compatible /audio/speech ; un modèle
+    # instructable (gpt-4o-mini-tts) reçoit les instructions d'accent.
+    tts_provider: str = "none"  # none | openai | rodium
+    tts_api_key: str = ""
+    tts_base_url: str = "https://api.openai.com/v1"
+    tts_model: str = "gpt-4o-mini-tts"
+    tts_voice: str = "alloy"
+    tts_instructions: str = (
+        "Parle en français clair avec un accent ouest-africain naturel (Togo), "
+        "ton chaleureux et posé, comme un assistant de confiance pour un commerçant."
+    )
+    tts_max_chars: int = 1200
+    tts_timeout_seconds: float = 60.0
+
     # Canal vocal web (POST /api/assistant/voice/turn).
     # Une clé d'idempotence est conservée le temps de couvrir les reprises
     # clientes (réseau instable) sans accumuler les clés indéfiniment.

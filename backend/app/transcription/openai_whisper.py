@@ -87,7 +87,9 @@ class OpenAITranscriptionProvider(AudioTranscriptionProvider):
         else:
             external_model = self.model
         data = {"model": external_model}
-        if language:
+        # Whisper (Groq) ne liste pas le mina : détection automatique plutôt
+        # qu'un code de langue rejeté. Rodium/Gemini et OpenAI reçoivent l'indice.
+        if language and not (self.name == "groq" and language == "mina"):
             data["language"] = language
         if self.name in {"groq", "openai"}:
             # Indice de vocabulaire + déterminisme : le prompt Whisper est

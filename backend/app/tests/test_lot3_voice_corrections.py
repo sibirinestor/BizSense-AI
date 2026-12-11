@@ -269,3 +269,14 @@ def test_stock_purchase_explicit_total_label_resolves_amounts():
     assert len(r.operations) == 1
     assert r.operations[0].transaction_type == TransactionType.STOCK_PURCHASE
     assert r.operations[0].amount == 40000
+
+
+def test_transcription_language_hint_keeps_african_locales():
+    from app.services.message_processor import _transcription_language_hint
+
+    assert _transcription_language_hint("fr") == "fr"
+    assert _transcription_language_hint("en") == "en"
+    assert _transcription_language_hint("ewe") == "ewe"
+    assert _transcription_language_hint("mina") == "mina"
+    assert _transcription_language_hint("xx") == "fr"
+    assert _transcription_language_hint(None) == "fr"
