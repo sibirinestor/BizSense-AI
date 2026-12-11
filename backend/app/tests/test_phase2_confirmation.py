@@ -224,3 +224,95 @@ def test_apply_correction_locks_pending_row(db_session, monkeypatch):
     db_session.commit()
     assert result.ok is True
     assert calls == [pending.id]
+
+
+# --- FIN-2 : achat de stock explicite = mouvement borné, sinon argent seul ---
+
+
+def _make_product(db, business, name="Riz", quantity=5, track_stock=True):
+    from decimal import Decimal
+
+    from app.models.catalog import Product
+
+    product = Product(
+        business_id=business.id,
+        name=name,
+        normalized_name=" ".join(name.strip().split()).lower(),
+        quantity=Decimal(quantity),
+        track_stock=track_stock,
+    )
+    db.add(product)
+    db.flush()
+    return product
+
+
+def _stock_purchase_payload(**kwargs):
+    base = dict(
+        transaction_type=TransactionType.STOCK_PURCHASE,
+        amount=40000,
+        category="stock",
+        description="acheté 10 sacs de riz à 4000",
+    )
+    base.update(kwargs)
+    return make_payload(**base)
+
+
+def test_stock_purchase_explicit_product_increases_stock(db_session):
+    from decimal import Decimal
+
+    from app.models.stock import StockMovement
+
+    business, conv = make_business(db_session)
+    product = _make_product(db_session, business)
+    pending = create_pending_confirmation(
+        db_session, business_id=business.id, conversation_id=conv.id,
+        payload=_stock_purchase_payload(), now=NOW,
+    )
+    db_session.commit()
+    result = confirm_pending(db_session, pending=pending, now=NOW + timedelta(minutes=1))
+    db_session.commit()
+    assert result.ok is True
+    db_session.refresh(product)
+    assert product.quantity == Decimal(15)
+    movements = db_session.query(StockMovement).filter_by(product_id=product.id).all()
+    assert len(movements) == 1
+    assert movements[0].movement_type == "in"
+    assert movements[0].quantity == Decimal(10)
+    assert movements[0].unit_cost == 4000
+
+
+def test_stock_purchase_without_matching_product_records_money_only(db_session):
+    from app.models.catalog import Product
+    from app.models.stock import StockMovement
+
+    business, conv = make_business(db_session)
+    pending = create_pending_confirmation(
+        db_session, business_id=business.id, conversation_id=conv.id,
+        payload=_stock_purchase_payload(), now=NOW,
+    )
+    db_session.commit()
+    result = confirm_pending(db_session, pending=pending, now=NOW + timedelta(minutes=1))
+    db_session.commit()
+    assert result.ok is True
+    assert db_session.query(Product).count() == 0
+    assert db_session.query(StockMovement).count() == 0
+
+
+def test_stock_purchase_incoherent_amount_moves_no_stock(db_session):
+    from decimal import Decimal
+
+    from app.models.stock import StockMovement
+
+    business, conv = make_business(db_session)
+    product = _make_product(db_session, business)
+    pending = create_pending_confirmation(
+        db_session, business_id=business.id, conversation_id=conv.id,
+        payload=_stock_purchase_payload(amount=9999), now=NOW,
+    )
+    db_session.commit()
+    result = confirm_pending(db_session, pending=pending, now=NOW + timedelta(minutes=1))
+    db_session.commit()
+    assert result.ok is True
+    db_session.refresh(product)
+    assert product.quantity == Decimal(5)
+    assert db_session.query(StockMovement).count() == 0
