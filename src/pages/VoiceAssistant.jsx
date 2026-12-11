@@ -308,10 +308,14 @@ export default function VoiceAssistant() {
         const info = describeVoiceError(sendError)
         setError(info)
         speak(info.message)
-        // L'audio n'est jamais perdu : un nouvel envoi est proposé même après
-        // un échec de transcription, avec une clé d'idempotence fraîche si
-        // l'ancienne ne doit pas être réutilisée.
-        setRetry({ blob, durationMs, key: info.keyReusable ? key : newTurnKey() })
+        // Un renvoi explicite n'est proposé que lorsque `retryable` l'autorise.
+        // `keyReusable` détermine si la clé d'idempotence peut être conservée ;
+        // il ne décide pas seul d'afficher le bouton. Jamais de renvoi automatique.
+        setRetry(
+          info.retryable
+            ? { blob, durationMs, key: info.keyReusable ? key : newTurnKey() }
+            : null,
+        )
         busyRef.current = false
         setBusy(false)
       }
