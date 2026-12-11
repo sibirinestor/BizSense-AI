@@ -73,6 +73,7 @@ def _normalize(text: str) -> str:
     text = re.sub(r"\s+", " ", text)
     conservative_fixes = (
         (r"\bjai\b", "j'ai"),
+        (r"\bm a\b", "m'a"),
         (r"\bje veut\b", "je veux"),
         (r"\bvandu\b", "vendu"),
         (r"\bremboursment\b", "remboursement"),
@@ -218,12 +219,25 @@ def _contains_any(text: str, keywords: list[str]) -> bool:
     return any(k in text for k in keywords)
 
 
+def _contains_word(text: str, keywords: list[str]) -> bool:
+    """Cherche des mots entiers, jamais des sous-chaînes.
+
+    « om » (Orange Money) est présent dans « commerçant », « tomates » ou
+    « complété » : un matching par sous-chaîne attribuait silencieusement du
+    cash à Mobile Money. Les frontières ci-dessous exigent un token complet.
+    """
+    return any(
+        re.search(rf"(?<![a-z0-9]){re.escape(keyword)}(?![a-z0-9])", text)
+        for keyword in keywords
+    )
+
+
 def _detect_payment_method(text: str) -> PaymentMethod:
     mobile = ["momo", "mobile money", "flooz", "tmoney", "t-money", "mix by yas", "wave", "om", "orange money"]
     cash = ["cash", "espece", "especes", "liquide", "en caisse"]
-    if _contains_any(text, mobile):
+    if _contains_word(text, mobile):
         return PaymentMethod.MOBILE_MONEY
-    if _contains_any(text, cash):
+    if _contains_word(text, cash):
         return PaymentMethod.CASH
     return PaymentMethod.UNKNOWN
 
@@ -583,6 +597,10 @@ def _looks_like_merchant_refund(text: str) -> bool:
     """La boutique rembourse un client (sortie d'argent), à ne pas confondre
     avec un remboursement reçu d'un client (entrée). Détecté avant le
     remboursement client générique dans `_detect_transaction_type`."""
+    # Impératif explicite : « Rends-lui ses 5 000 » = sortie boutique,
+    # pas remboursement reçu ni nouvelle vente.
+    if re.search(r"\b(?:rends|rend)(?:-|\s+)lui\b", text):
+        return True
     # Sujet commerçant explicite : « j'ai remboursé Awa », « je lui ai rendu l'argent ».
     if re.search(
         r"\bj'?ai\s+(?:rembours|rendu\s+l'?argent|refait\s+le\s+remboursement)",
@@ -590,6 +608,16 @@ def _looks_like_merchant_refund(text: str) -> bool:
     ):
         return True
     if re.search(r"\bje\s+(?:rembourse|rembours|refais\s+le\s+remboursement)\b", text):
+        return True
+    # Après découpage d'un message multi-opérations, le « J'ai » initial est
+    # retiré : « vendu 25 000 et remboursé 5 000 à un client » produit le
+    # fragment « remboursé 5 000 à un client ». Sans cette règle, il était
+    # classé comme un remboursement *reçu* (entrée) au lieu d'une sortie.
+    # On exclut explicitement les formes où le client est le sujet
+    # (« Koffi m'a remboursé », « remboursé par Koffi »).
+    if re.match(r"\s*rembours[eé]\b", text) and not re.search(
+        r"\b(?:m'a|m'ont|me|par)\b", text
+    ):
         return True
     # Retour de marchandise + remboursement/rendu : le sens est la sortie boutique.
     has_return = _contains_any(text, ["retour", "rapport", "ramene", "repris", "reprendre"])
@@ -607,12 +635,97 @@ def _looks_like_repayment(text: str) -> bool:
         text, ["devait", "dette", "me doit", "sa dette"]
     ):
         return True
+    # « J'ai reçu 5 000 sur Flooz pour une ancienne dette » : le canal
+    # d'encaissement ne transforme pas la dette existante en nouvelle vente.
+    receipt = _contains_any(text, ["recu", "recois", "recoit", "encaisse"])
+    old_debt = _contains_any(
+        text,
+        ["ancienne dette", "dette ancienne", "sa dette", "sa creance", "me doit", "devait"],
+    )
+    if receipt and old_debt:
+        return True
     # « Le client m'a payé les 10 000 qu'il me devait » : verbe de paiement
     # + référence à la dette = remboursement, même sans le mot « rembourser ».
     return _contains_any(
         text,
         ["paye", "paie", "regle", "remis", "rendu", "verse", "complete", "rempli"],
     ) and _contains_any(text, ["devait", "dette", "me doit", "sa dette", "sa creance"])
+
+
+_CLIENT_PARTIAL_PAYMENT_RE = re.compile(
+    r"\b(?:client|cliente|gars|homme|femme|dame|madame|monsieur|[a-z][a-z\-']+)"
+    r"\s+(?:n'?a\s+(?:paye|regle|verse)\s+que|a\s+(?:paye|regle|verse)\s+une\s+partie)\b",
+    re.IGNORECASE,
+)
+_CLIENT_PAID_CORRECTION_RE = re.compile(
+    r"\b(?:client|cliente|gars|homme|femme|dame|madame|monsieur|[a-z][a-z\-']+)"
+    r"\s+a\s+paye\b.*\d.*\b(?:pas|non)\b",
+    re.IGNORECASE,
+)
+_CLIENT_PAID_RE = re.compile(
+    r"\b(?:client|cliente|gars|homme|femme|dame|madame|monsieur|[a-z][a-z\-']+)"
+    r"\s+(?:m'?a\s+(?:paye|regle|verse|donne)|a\s+(?:paye|regle|verse|donne))\b",
+    re.IGNORECASE,
+)
+_RECEIVED_FROM_CLIENT_RE = re.compile(
+    r"\bj'?ai\s+recu\b.*\d.*\s+"
+    r"(?:du\s+client|de\s+la\s+cliente|d'un\s+client|d'une\s+cliente|du\s+gars)\b",
+    re.IGNORECASE,
+)
+_REMAINING_PAYMENT_RE = re.compile(
+    r"\bil\s+reste\s+.*\d.*\s+a\s+payer\b",
+    re.IGNORECASE,
+)
+_DEBT_REFERENCE_TOKENS = (
+    "dette",
+    "devait",
+    "me doit",
+    "sa creance",
+    "rembourse",
+    "remboursement",
+)
+
+
+def looks_like_client_partial_payment(
+    text: str, *, allow_debt_reference: bool = True
+) -> bool:
+    """« Le client n'a payé que 15 000 » décrit un paiement partiel.
+
+    Ce n'est ni une dépense de la boutique ni, sans contexte, une correction
+    du montant de la vente. Avec une référence explicite à une dette, le
+    chemin remboursement existant reste prioritaire.
+    """
+    normalized = _normalize_for_match(text or "")
+    partial = _CLIENT_PARTIAL_PAYMENT_RE.search(normalized)
+    corrected = _CLIENT_PAID_CORRECTION_RE.search(normalized)
+    if not (partial or corrected):
+        return False
+    if not allow_debt_reference and _contains_any(
+        normalized, list(_DEBT_REFERENCE_TOKENS)
+    ):
+        return False
+    return True
+
+
+def looks_like_ambiguous_incoming_payment(text: str) -> bool:
+    """Paiement entrant sans origine : ne jamais inventer dépense ou vente.
+
+    La clarification ne choisit pas entre vente, remboursement, paiement
+    partiel, apport, etc. ; elle demande uniquement la nature et le contexte.
+    Les formulations déjà routées explicitement vers remboursement ou
+    remboursement sortant restent prioritaires.
+    """
+    normalized = _normalize_for_match(text or "")
+    if not _extract_amounts(normalized):
+        return False
+    if _looks_like_repayment(normalized) or _looks_like_merchant_refund(normalized):
+        return False
+    if looks_like_client_partial_payment(text, allow_debt_reference=False):
+        return False
+    return bool(
+        _CLIENT_PAID_RE.search(normalized)
+        or _RECEIVED_FROM_CLIENT_RE.search(normalized)
+    )
 
 
 def _looks_like_supplier_payment(text: str) -> bool:
@@ -1136,6 +1249,48 @@ class DeterministicTransactionExtractor:
                     "Précise aussi le montant, le paiement et le client ou fournisseur."
                 ),
                 errors=["ambiguous_credit_direction"],
+                original_text=original,
+            )
+        # « Le client n'a payé que 15 000 » n'est pas une dépense de la
+        # boutique. Sans référence à une dette, la direction (remboursement
+        # de crédit ou paiement partiel d'une vente) doit être précisée.
+        if looks_like_client_partial_payment(original, allow_debt_reference=False):
+            return ExtractionResult(
+                success=False,
+                needs_clarification=True,
+                clarification_question=(
+                    "Le client n'a payé qu'une partie. S'agit-il d'un remboursement "
+                    "de crédit ou du paiement partiel d'une vente ? Précise le nom "
+                    "du client et le montant total de la vente."
+                ),
+                errors=["ambiguous_client_payment"],
+                original_text=original,
+            )
+        if looks_like_ambiguous_incoming_payment(original):
+            return ExtractionResult(
+                success=False,
+                needs_clarification=True,
+                clarification_question=(
+                    "Un montant a été reçu ou payé, mais l'origine n'est pas "
+                    "explicite. S'agit-il d'une vente, d'un remboursement de "
+                    "crédit, d'un paiement partiel d'une vente, d'un autre "
+                    "encaissement, ou d'un paiement sortant ? Précise le client "
+                    "et le contexte."
+                ),
+                errors=["ambiguous_payment_direction"],
+                original_text=original,
+            )
+        if _REMAINING_PAYMENT_RE.search(_normalize_for_match(original)):
+            return ExtractionResult(
+                success=False,
+                needs_clarification=True,
+                clarification_question=(
+                    "Un reste dû est mentionné, mais pas son sens. Le reste "
+                    "est-il dû par le client, dû par la boutique, déjà payé, "
+                    "ou seulement un paiement futur ? Précise le client, le "
+                    "montant total et ce qui a déjà été payé."
+                ),
+                errors=["ambiguous_remaining_payment"],
                 original_text=original,
             )
 

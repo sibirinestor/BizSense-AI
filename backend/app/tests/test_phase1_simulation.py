@@ -676,3 +676,33 @@ def test_invalid_answer_then_confirm_writes_once(client):
     # Même réponse répétée après enregistrement : aucune écriture supplémentaire.
     _send(client, number, "1")
     assert len(client.get("/api/transactions").json()) == 1
+
+
+def test_cancellation_confirmation_locks_pending(client, monkeypatch):
+    # Lot A : la résolution d'une annulation confirmée doit verrouiller le
+    # pending avant d'écrire le reversal et de le marquer CONFIRMED.
+    import app.services.message_processor as mp
+
+    number = "+22890000041"
+    _send(client, number, "Bonjour")
+    _send(client, number, "J'ai vendu 5000 cash")
+    _send(client, number, "1")
+    assert len(client.get("/api/transactions").json()) == 1
+
+    _send(client, number, "annule la dernière opération")
+
+    calls: list[str] = []
+    original = getattr(mp, "lock_instance", None)
+
+    def spy(db, instance):
+        calls.append(instance.id)
+        if original is not None:
+            return original(db, instance)
+        return instance
+
+    monkeypatch.setattr(mp, "lock_instance", spy, raising=False)
+    _send(client, number, "1")
+
+    assert calls, "pending d'annulation non verrouillé avant résolution"
+    # Originale + reversal exactement.
+    assert len(client.get("/api/transactions").json()) == 2

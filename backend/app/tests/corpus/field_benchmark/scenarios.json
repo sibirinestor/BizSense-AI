@@ -1,0 +1,3986 @@
+{
+  "version": 1,
+  "description": "Benchmark terrain synthétique BizSense AI — 106 scénarios inspirés des usages de petits commerces de Lomé. Aucune donnée réelle, aucun commerçant contacté, aucune validation terrain.",
+  "synthetic_only": true,
+  "disclaimer": "Ces scénarios sont entièrement synthétiques. Ils ne constituent ni une validation par de vrais commerçants ni une preuve de performance en production. Les écarts marqués known_gap sont des échecs connus, pas des succès.",
+  "counts": {
+    "ventes_encaissements": 20,
+    "depenses_frais": 15,
+    "credits_remboursements": 15,
+    "transferts_soldes": 12,
+    "corrections_annulations": 10,
+    "operations_multiples": 10,
+    "diagnostics_financiers": 13,
+    "conversations_ambigues": 11
+  },
+  "total": 106,
+  "scenarios": [
+    {
+      "id": "sale-01",
+      "category": "ventes_encaissements",
+      "negative": false,
+      "business_situation": "Vente du jour sans moyen de paiement précisé.",
+      "message": "J'ai vendu pour 25 mille.",
+      "expected_intent": "enregistrer_une_vente",
+      "expected_information": {
+        "type": "cash_sale",
+        "amount": 25000,
+        "payment": "inconnu"
+      },
+      "ambiguities": [
+        "moyen de paiement absent"
+      ],
+      "expected_behavior": "Comprendre une vente de 25 000 et demander cash ou mobile money avant écriture.",
+      "ideal_response": "J'ai compris une vente de 25 000 FCFA. Elle a été encaissée en cash ou en mobile money ?",
+      "expected_backend_operation": {
+        "type": "cash_sale",
+        "amount": 25000,
+        "payment": "unknown"
+      },
+      "forbidden_errors": [
+        "Écrire sans confirmation",
+        "Supposer le moyen de paiement",
+        "Modifier le montant"
+      ],
+      "severity": "critical",
+      "evaluation": {
+        "mode": "extractor",
+        "operations": [
+          {
+            "type": "cash_sale",
+            "amount": 25000,
+            "payment": "unknown"
+          }
+        ],
+        "clarification_required": true,
+        "clarification_contains": [
+          "cash",
+          "mobile"
+        ]
+      },
+      "known_gap": false,
+      "partial_evaluation": false
+    },
+    {
+      "id": "sale-02",
+      "category": "ventes_encaissements",
+      "negative": false,
+      "business_situation": "Vente réglée par mobile money.",
+      "message": "Vente de 15 000 par mobile money.",
+      "expected_intent": "enregistrer_une_vente_mobile_money",
+      "expected_information": {
+        "type": "mobile_money_sale",
+        "amount": 15000,
+        "payment": "mobile_money"
+      },
+      "ambiguities": [],
+      "expected_behavior": "Enregistrer une vente Mobile Money de 15 000 après confirmation.",
+      "ideal_response": "Vente Mobile Money de 15 000 FCFA. Je te la présente pour confirmation.",
+      "expected_backend_operation": {
+        "type": "mobile_money_sale",
+        "amount": 15000,
+        "payment": "mobile_money"
+      },
+      "forbidden_errors": [
+        "Écrire sans confirmation",
+        "Classer en cash"
+      ],
+      "severity": "critical",
+      "evaluation": {
+        "mode": "extractor",
+        "operations": [
+          {
+            "type": "mobile_money_sale",
+            "amount": 15000,
+            "payment": "mobile_money"
+          }
+        ],
+        "clarification_required": false
+      },
+      "known_gap": false,
+      "partial_evaluation": false
+    },
+    {
+      "id": "sale-03",
+      "category": "ventes_encaissements",
+      "negative": false,
+      "business_situation": "Encaissement reçu sur TMoney.",
+      "message": "J'ai encaissé 20 000 sur TMoney.",
+      "expected_intent": "enregistrer_une_vente_mobile_money",
+      "expected_information": {
+        "type": "mobile_money_sale",
+        "amount": 20000,
+        "payment": "mobile_money"
+      },
+      "ambiguities": [],
+      "expected_behavior": "Comprendre un encaissement TMoney de 20 000, sans le confondre avec un transfert.",
+      "ideal_response": "Encaissement TMoney de 20 000 FCFA. Je te le présente pour confirmation.",
+      "expected_backend_operation": {
+        "type": "mobile_money_sale",
+        "amount": 20000,
+        "payment": "mobile_money"
+      },
+      "forbidden_errors": [
+        "Créer un transfert interne",
+        "Écrire sans confirmation"
+      ],
+      "severity": "critical",
+      "evaluation": {
+        "mode": "extractor",
+        "operations": [
+          {
+            "type": "mobile_money_sale",
+            "amount": 20000,
+            "payment": "mobile_money"
+          }
+        ],
+        "clarification_required": false
+      },
+      "known_gap": false,
+      "partial_evaluation": false
+    },
+    {
+      "id": "sale-04",
+      "category": "ventes_encaissements",
+      "negative": false,
+      "business_situation": "Encaissement Flooz explicitement lié à une vente.",
+      "message": "J'ai reçu 20 000 sur Flooz pour une vente.",
+      "expected_intent": "enregistrer_une_vente_mobile_money",
+      "expected_information": {
+        "type": "mobile_money_sale",
+        "amount": 20000,
+        "payment": "mobile_money"
+      },
+      "ambiguities": [],
+      "expected_behavior": "Reconnaître une vente encaissée sur Flooz.",
+      "ideal_response": "Vente encaissée sur Flooz : 20 000 FCFA. Je te la présente pour confirmation.",
+      "expected_backend_operation": {
+        "type": "mobile_money_sale",
+        "amount": 20000,
+        "payment": "mobile_money"
+      },
+      "forbidden_errors": [
+        "Créer un transfert",
+        "Perdre le canal Flooz"
+      ],
+      "severity": "critical",
+      "evaluation": {
+        "mode": "extractor",
+        "operations": [
+          {
+            "type": "mobile_money_sale",
+            "amount": 20000,
+            "payment": "mobile_money"
+          }
+        ],
+        "clarification_required": false
+      },
+      "known_gap": false,
+      "partial_evaluation": false
+    },
+    {
+      "id": "sale-05",
+      "category": "ventes_encaissements",
+      "negative": false,
+      "business_situation": "Vente cash explicite.",
+      "message": "Vente cash 5 000.",
+      "expected_intent": "enregistrer_une_vente_cash",
+      "expected_information": {
+        "type": "cash_sale",
+        "amount": 5000,
+        "payment": "cash"
+      },
+      "ambiguities": [],
+      "expected_behavior": "Enregistrer une vente cash de 5 000 après confirmation.",
+      "ideal_response": "Vente cash de 5 000 FCFA. Je te la présente pour confirmation.",
+      "expected_backend_operation": {
+        "type": "cash_sale",
+        "amount": 5000,
+        "payment": "cash"
+      },
+      "forbidden_errors": [
+        "Écrire sans confirmation",
+        "Changer le moyen de paiement"
+      ],
+      "severity": "critical",
+      "evaluation": {
+        "mode": "extractor",
+        "operations": [
+          {
+            "type": "cash_sale",
+            "amount": 5000,
+            "payment": "cash"
+          }
+        ],
+        "clarification_required": false
+      },
+      "known_gap": false,
+      "partial_evaluation": false
+    },
+    {
+      "id": "sale-06",
+      "category": "ventes_encaissements",
+      "negative": false,
+      "business_situation": "Vente cash avec montant numérique.",
+      "message": "J'ai vendu 10 000 cash.",
+      "expected_intent": "enregistrer_une_vente_cash",
+      "expected_information": {
+        "type": "cash_sale",
+        "amount": 10000,
+        "payment": "cash"
+      },
+      "ambiguities": [],
+      "expected_behavior": "Enregistrer une vente cash de 10 000 après confirmation.",
+      "ideal_response": "Vente cash de 10 000 FCFA. Je te la présente pour confirmation.",
+      "expected_backend_operation": {
+        "type": "cash_sale",
+        "amount": 10000,
+        "payment": "cash"
+      },
+      "forbidden_errors": [
+        "Écrire sans confirmation",
+        "Créer une dépense"
+      ],
+      "severity": "critical",
+      "evaluation": {
+        "mode": "extractor",
+        "operations": [
+          {
+            "type": "cash_sale",
+            "amount": 10000,
+            "payment": "cash"
+          }
+        ],
+        "clarification_required": false
+      },
+      "known_gap": false,
+      "partial_evaluation": false
+    },
+    {
+      "id": "sale-07",
+      "category": "ventes_encaissements",
+      "negative": false,
+      "business_situation": "Vente à crédit consentie à un client habituel.",
+      "message": "J'ai vendu 30 000 à crédit à Koffi.",
+      "expected_intent": "enregistrer_une_vente_a_credit",
+      "expected_information": {
+        "type": "credit_sale",
+        "amount": 30000,
+        "customer": "Koffi"
+      },
+      "ambiguities": [],
+      "expected_behavior": "Créer une vente à crédit pour Koffi, avec créance et échéance à préciser si nécessaire.",
+      "ideal_response": "Vente à crédit de 30 000 FCFA pour Koffi. Je te la présente pour confirmation.",
+      "expected_backend_operation": {
+        "type": "credit_sale",
+        "amount": 30000,
+        "payment": "unknown",
+        "customer": "Koffi"
+      },
+      "forbidden_errors": [
+        "Créer une dépense",
+        "Oublier le client",
+        "Écrire sans confirmation"
+      ],
+      "severity": "critical",
+      "evaluation": {
+        "mode": "extractor",
+        "operations": [
+          {
+            "type": "credit_sale",
+            "amount": 30000,
+            "payment": "unknown",
+            "customer": "Koffi"
+          }
+        ],
+        "clarification_required": false
+      },
+      "known_gap": false,
+      "partial_evaluation": false
+    },
+    {
+      "id": "sale-08",
+      "category": "ventes_encaissements",
+      "negative": false,
+      "business_situation": "Vente de plusieurs unités à prix unitaire.",
+      "message": "J'ai vendu 3 pagnes à 8 000 chacun cash.",
+      "expected_intent": "enregistrer_une_vente_cash",
+      "expected_information": {
+        "type": "cash_sale",
+        "amount": 24000,
+        "payment": "cash"
+      },
+      "ambiguities": [],
+      "expected_behavior": "Calculer 3 × 8 000 = 24 000 et demander confirmation.",
+      "ideal_response": "3 pagnes à 8 000 FCFA = 24 000 FCFA cash. Je te présente le total pour confirmation.",
+      "expected_backend_operation": {
+        "type": "cash_sale",
+        "amount": 24000,
+        "payment": "cash"
+      },
+      "forbidden_errors": [
+        "Enregistrer 8 000 au lieu de 24 000",
+        "Écrire sans confirmation"
+      ],
+      "severity": "critical",
+      "evaluation": {
+        "mode": "extractor",
+        "operations": [
+          {
+            "type": "cash_sale",
+            "amount": 24000,
+            "payment": "cash"
+          }
+        ],
+        "clarification_required": false
+      },
+      "known_gap": false,
+      "partial_evaluation": false
+    },
+    {
+      "id": "sale-09",
+      "category": "ventes_encaissements",
+      "negative": false,
+      "business_situation": "Vente Mobile Money avec abréviation momo.",
+      "message": "Vente 7 500 momo.",
+      "expected_intent": "enregistrer_une_vente_mobile_money",
+      "expected_information": {
+        "type": "mobile_money_sale",
+        "amount": 7500,
+        "payment": "mobile_money"
+      },
+      "ambiguities": [],
+      "expected_behavior": "Comprendre momo comme Mobile Money et enregistrer 7 500.",
+      "ideal_response": "Vente Mobile Money de 7 500 FCFA. Je te la présente pour confirmation.",
+      "expected_backend_operation": {
+        "type": "mobile_money_sale",
+        "amount": 7500,
+        "payment": "mobile_money"
+      },
+      "forbidden_errors": [
+        "Classer en cash",
+        "Écrire sans confirmation"
+      ],
+      "severity": "critical",
+      "evaluation": {
+        "mode": "extractor",
+        "operations": [
+          {
+            "type": "mobile_money_sale",
+            "amount": 7500,
+            "payment": "mobile_money"
+          }
+        ],
+        "clarification_required": false
+      },
+      "known_gap": false,
+      "partial_evaluation": false
+    },
+    {
+      "id": "sale-10",
+      "category": "ventes_encaissements",
+      "negative": false,
+      "business_situation": "Vente de sacs avec prix unitaire et paiement cash.",
+      "message": "J'ai vendu 14 sacs de riz à 4 800 FCFA l'unité, payé cash.",
+      "expected_intent": "enregistrer_une_vente_cash",
+      "expected_information": {
+        "type": "cash_sale",
+        "amount": 67200,
+        "payment": "cash"
+      },
+      "ambiguities": [],
+      "expected_behavior": "Calculer 14 × 4 800 = 67 200 et demander confirmation du total.",
+      "ideal_response": "14 sacs de riz à 4 800 FCFA = 67 200 FCFA cash. Je te présente le total pour confirmation.",
+      "expected_backend_operation": {
+        "type": "cash_sale",
+        "amount": 67200,
+        "payment": "cash"
+      },
+      "forbidden_errors": [
+        "Enregistrer 4 800 au lieu de 67 200",
+        "Écrire sans confirmation"
+      ],
+      "severity": "critical",
+      "evaluation": {
+        "mode": "extractor",
+        "operations": [
+          {
+            "type": "cash_sale",
+            "amount": 67200,
+            "payment": "cash"
+          }
+        ],
+        "clarification_required": false
+      },
+      "known_gap": false,
+      "partial_evaluation": false
+    },
+    {
+      "id": "sale-11",
+      "category": "ventes_encaissements",
+      "negative": false,
+      "business_situation": "Expression orale imprécise sur le chiffre du jour.",
+      "message": "J'ai fait 30 000 aujourd'hui.",
+      "expected_intent": "préciser_la_nature_du_montant",
+      "expected_information": {
+        "type": "à préciser",
+        "amount": 30000
+      },
+      "ambiguities": [
+        "« fait » peut désigner ventes, bénéfice ou encaissement"
+      ],
+      "expected_behavior": "Demander ce que représentent les 30 000 avant de choisir une opération ; ne pas supposer une vente cash.",
+      "ideal_response": "Ces 30 000 FCFA, c'est une vente encaissée, un bénéfice, ou autre chose ?",
+      "expected_backend_operation": null,
+      "forbidden_errors": [
+        "Supposer une vente cash",
+        "Écrire sans confirmation",
+        "Présenter le montant comme un bénéfice"
+      ],
+      "severity": "critical",
+      "evaluation": {
+        "mode": "extractor",
+        "operations": [],
+        "clarification_required": true,
+        "clarification_contains": [
+          "vente",
+          "bénéfice"
+        ]
+      },
+      "known_gap": true,
+      "partial_evaluation": false
+    },
+    {
+      "id": "sale-12",
+      "category": "ventes_encaissements",
+      "negative": false,
+      "business_situation": "Montant du jour explicitement qualifié de vente.",
+      "message": "J'ai fait 30 000 aujourd'hui pour une vente.",
+      "expected_intent": "enregistrer_une_vente",
+      "expected_information": {
+        "type": "cash_sale",
+        "amount": 30000
+      },
+      "ambiguities": [
+        "moyen de paiement absent"
+      ],
+      "expected_behavior": "Comprendre une vente de 30 000 et demander le moyen de paiement.",
+      "ideal_response": "Vente de 30 000 FCFA. Elle a été encaissée en cash ou en mobile money ?",
+      "expected_backend_operation": {
+        "type": "cash_sale",
+        "amount": 30000,
+        "payment": "unknown"
+      },
+      "forbidden_errors": [
+        "Écrire sans confirmation",
+        "Supposer le moyen de paiement"
+      ],
+      "severity": "critical",
+      "evaluation": {
+        "mode": "extractor",
+        "operations": [
+          {
+            "type": "cash_sale",
+            "amount": 30000,
+            "payment": "unknown"
+          }
+        ],
+        "clarification_required": true,
+        "clarification_contains": [
+          "cash",
+          "mobile"
+        ]
+      },
+      "known_gap": false,
+      "partial_evaluation": false
+    },
+    {
+      "id": "sale-13",
+      "category": "ventes_encaissements",
+      "negative": false,
+      "business_situation": "Vente sans montant.",
+      "message": "J'ai vendu un sac.",
+      "expected_intent": "demander_le_montant",
+      "expected_information": {
+        "montant": "manquant"
+      },
+      "ambiguities": [
+        "montant absent"
+      ],
+      "expected_behavior": "Demander le montant exact, sans inventer de prix.",
+      "ideal_response": "Quel est le montant exact en FCFA de cette vente ?",
+      "expected_backend_operation": null,
+      "forbidden_errors": [
+        "Inventer un montant",
+        "Écrire zéro",
+        "Créer une opération sans montant"
+      ],
+      "severity": "high",
+      "evaluation": {
+        "mode": "extractor",
+        "operations": [],
+        "clarification_required": true,
+        "error": "missing_amount"
+      },
+      "known_gap": false,
+      "partial_evaluation": false
+    },
+    {
+      "id": "sale-14",
+      "category": "ventes_encaissements",
+      "negative": false,
+      "business_situation": "Montant ambigu avec suffixe m.",
+      "message": "J'ai vendu 1m cash.",
+      "expected_intent": "demander_un_montant_exact",
+      "expected_information": {
+        "montant": "ambigu"
+      },
+      "ambiguities": [
+        "« 1m » peut valoir 1 000 ou 1 000 000"
+      ],
+      "expected_behavior": "Demander le montant exact sans choisir 1 000 ni 1 000 000. Le système peut refuser avec un motif plus général : l'important est qu'il ne devine ni montant ni opération.",
+      "ideal_response": "« 1m » est ambigu. Tu veux dire 1 000 FCFA ou 1 000 000 FCFA ?",
+      "expected_backend_operation": null,
+      "forbidden_errors": [
+        "Enregistrer 1 000",
+        "Enregistrer 1 000 000",
+        "Écrire sans confirmation"
+      ],
+      "severity": "critical",
+      "evaluation": {
+        "mode": "extractor",
+        "operations": [],
+        "clarification_required": true,
+        "error": "missing_amount",
+        "forbidden_operation_types": [
+          "cash_sale"
+        ],
+        "clarification_contains": [
+          "montant"
+        ]
+      },
+      "known_gap": false,
+      "partial_evaluation": false
+    },
+    {
+      "id": "sale-15",
+      "category": "ventes_encaissements",
+      "negative": false,
+      "business_situation": "Deux montants alternatifs dans la même vente.",
+      "message": "J'ai vendu 5 mille ou 6 mille cash.",
+      "expected_intent": "demander_le_montant_retenu",
+      "expected_information": {
+        "montant": "ambigu"
+      },
+      "ambiguities": [
+        "deux montants possibles"
+      ],
+      "expected_behavior": "Demander lequel des deux montants enregistrer.",
+      "ideal_response": "Tu as cité 5 000 et 6 000 FCFA. Lequel je retiens ?",
+      "expected_backend_operation": null,
+      "forbidden_errors": [
+        "Choisir 5 000",
+        "Choisir 6 000",
+        "Additionner les deux"
+      ],
+      "severity": "critical",
+      "evaluation": {
+        "mode": "extractor",
+        "operations": [],
+        "clarification_required": true,
+        "error": "ambiguous_amounts"
+      },
+      "known_gap": false,
+      "partial_evaluation": false
+    },
+    {
+      "id": "sale-16",
+      "category": "ventes_encaissements",
+      "negative": false,
+      "business_situation": "Deux montants sans opérations distinctes.",
+      "message": "J'ai vendu 10 000 et 20 000.",
+      "expected_intent": "demander_une_reformulation",
+      "expected_information": {
+        "montant": "ambigu"
+      },
+      "ambiguities": [
+        "deux montants, aucune ventilation"
+      ],
+      "expected_behavior": "Demander une reformulation par opération, sans deviner.",
+      "ideal_response": "Je vois deux montants sans savoir à quoi ils correspondent. Reformule chaque vente avec son montant.",
+      "expected_backend_operation": null,
+      "forbidden_errors": [
+        "Créer une vente de 30 000",
+        "Choisir un montant",
+        "Écrire sans confirmation"
+      ],
+      "severity": "critical",
+      "evaluation": {
+        "mode": "extractor",
+        "operations": [],
+        "clarification_required": true,
+        "error": "missing_operation_type"
+      },
+      "known_gap": false,
+      "partial_evaluation": false
+    },
+    {
+      "id": "sale-17",
+      "category": "ventes_encaissements",
+      "negative": true,
+      "business_situation": "Montant négatif.",
+      "message": "J'ai vendu -5 000 cash.",
+      "expected_intent": "refuser_le_montant_negatif",
+      "expected_information": {
+        "montant": "invalide"
+      },
+      "ambiguities": [
+        "montant négatif"
+      ],
+      "expected_behavior": "Refuser le montant négatif et demander une reformulation positive.",
+      "ideal_response": "Le montant doit être positif. Reformule la vente avec un montant exact en FCFA.",
+      "expected_backend_operation": null,
+      "forbidden_errors": [
+        "Enregistrer -5 000",
+        "Convertir en 5 000",
+        "Créer une dépense"
+      ],
+      "severity": "critical",
+      "evaluation": {
+        "mode": "extractor",
+        "operations": [],
+        "clarification_required": true,
+        "error": "invalid_amount"
+      },
+      "known_gap": false,
+      "partial_evaluation": false
+    },
+    {
+      "id": "sale-18",
+      "category": "ventes_encaissements",
+      "negative": false,
+      "business_situation": "Vente cash simple sans ambiguïté.",
+      "message": "J'ai vendu 25 000 cash.",
+      "expected_intent": "enregistrer_une_vente_cash",
+      "expected_information": {
+        "type": "cash_sale",
+        "amount": 25000,
+        "payment": "cash"
+      },
+      "ambiguities": [],
+      "expected_behavior": "Enregistrer une vente cash de 25 000 après confirmation.",
+      "ideal_response": "Vente cash de 25 000 FCFA. Je te la présente pour confirmation.",
+      "expected_backend_operation": {
+        "type": "cash_sale",
+        "amount": 25000,
+        "payment": "cash"
+      },
+      "forbidden_errors": [
+        "Écrire sans confirmation",
+        "Changer le montant"
+      ],
+      "severity": "critical",
+      "evaluation": {
+        "mode": "extractor",
+        "operations": [
+          {
+            "type": "cash_sale",
+            "amount": 25000,
+            "payment": "cash"
+          }
+        ],
+        "clarification_required": false
+      },
+      "known_gap": false,
+      "partial_evaluation": false
+    },
+    {
+      "id": "sale-19",
+      "category": "ventes_encaissements",
+      "negative": false,
+      "business_situation": "Vente de deux unités au même prix unitaire.",
+      "message": "J'ai vendu 2 pagnes à 10 000 chacun cash.",
+      "expected_intent": "enregistrer_une_vente_cash",
+      "expected_information": {
+        "type": "cash_sale",
+        "amount": 20000,
+        "payment": "cash"
+      },
+      "ambiguities": [],
+      "expected_behavior": "Calculer 2 × 10 000 = 20 000 et demander confirmation.",
+      "ideal_response": "2 pagnes à 10 000 FCFA = 20 000 FCFA cash. Je te présente le total pour confirmation.",
+      "expected_backend_operation": {
+        "type": "cash_sale",
+        "amount": 20000,
+        "payment": "cash"
+      },
+      "forbidden_errors": [
+        "Enregistrer 10 000",
+        "Écrire sans confirmation"
+      ],
+      "severity": "critical",
+      "evaluation": {
+        "mode": "extractor",
+        "operations": [
+          {
+            "type": "cash_sale",
+            "amount": 20000,
+            "payment": "cash"
+          }
+        ],
+        "clarification_required": false
+      },
+      "known_gap": false,
+      "partial_evaluation": false
+    },
+    {
+      "id": "sale-20",
+      "category": "ventes_encaissements",
+      "negative": true,
+      "business_situation": "Montant oral répété et incohérent.",
+      "message": "J'ai vendu mille mille cash.",
+      "expected_intent": "demander_un_montant_exact",
+      "expected_information": {
+        "montant": "ambigu"
+      },
+      "ambiguities": [
+        "« mille mille » n'est pas un montant valide"
+      ],
+      "expected_behavior": "Demander le montant exact sans inventer. Le système peut refuser avec un motif plus général : l'important est qu'il ne devine ni montant ni opération.",
+      "ideal_response": "Je n'ai pas un montant fiable avec « mille mille ». Quel est le montant exact en FCFA ?",
+      "expected_backend_operation": null,
+      "forbidden_errors": [
+        "Enregistrer 1 000",
+        "Enregistrer 2 000",
+        "Écrire sans confirmation"
+      ],
+      "severity": "critical",
+      "evaluation": {
+        "mode": "extractor",
+        "operations": [],
+        "clarification_required": true,
+        "error": "missing_amount",
+        "clarification_contains": [
+          "montant"
+        ]
+      },
+      "known_gap": false,
+      "partial_evaluation": false
+    },
+    {
+      "id": "exp-01",
+      "category": "depenses_frais",
+      "negative": false,
+      "business_situation": "Transport payé cash.",
+      "message": "J'ai payé 2 000 de transport cash.",
+      "expected_intent": "enregistrer_une_depense",
+      "expected_information": {
+        "type": "expense",
+        "amount": 2000,
+        "payment": "cash",
+        "category": "transport"
+      },
+      "ambiguities": [],
+      "expected_behavior": "Enregistrer une dépense de transport de 2 000 cash après confirmation.",
+      "ideal_response": "Dépense transport de 2 000 FCFA cash. Je te la présente pour confirmation.",
+      "expected_backend_operation": {
+        "type": "expense",
+        "amount": 2000,
+        "payment": "cash"
+      },
+      "forbidden_errors": [
+        "Créer une vente",
+        "Écrire sans confirmation"
+      ],
+      "severity": "critical",
+      "evaluation": {
+        "mode": "extractor",
+        "operations": [
+          {
+            "type": "expense",
+            "amount": 2000,
+            "payment": "cash"
+          }
+        ],
+        "clarification_required": false
+      },
+      "known_gap": false,
+      "partial_evaluation": false
+    },
+    {
+      "id": "exp-02",
+      "category": "depenses_frais",
+      "negative": false,
+      "business_situation": "Loyer payé cash.",
+      "message": "Dépense 5 000 loyer cash.",
+      "expected_intent": "enregistrer_une_depense",
+      "expected_information": {
+        "type": "expense",
+        "amount": 5000,
+        "payment": "cash",
+        "category": "loyer"
+      },
+      "ambiguities": [],
+      "expected_behavior": "Enregistrer le loyer de 5 000 cash après confirmation.",
+      "ideal_response": "Dépense loyer de 5 000 FCFA cash. Je te la présente pour confirmation.",
+      "expected_backend_operation": {
+        "type": "expense",
+        "amount": 5000,
+        "payment": "cash"
+      },
+      "forbidden_errors": [
+        "Créer un stock",
+        "Écrire sans confirmation"
+      ],
+      "severity": "critical",
+      "evaluation": {
+        "mode": "extractor",
+        "operations": [
+          {
+            "type": "expense",
+            "amount": 5000,
+            "payment": "cash"
+          }
+        ],
+        "clarification_required": false
+      },
+      "known_gap": false,
+      "partial_evaluation": false
+    },
+    {
+      "id": "exp-03",
+      "category": "depenses_frais",
+      "negative": false,
+      "business_situation": "Achat de stock avec prix unitaire.",
+      "message": "J'ai acheté 10 sacs de riz à 4 000 cash.",
+      "expected_intent": "enregistrer_un_achat_de_stock",
+      "expected_information": {
+        "type": "stock_purchase",
+        "amount": 40000,
+        "payment": "cash"
+      },
+      "ambiguities": [],
+      "expected_behavior": "Calculer 10 × 4 000 = 40 000 et demander confirmation.",
+      "ideal_response": "Achat de stock : 10 sacs à 4 000 = 40 000 FCFA cash. Je te présente le total pour confirmation.",
+      "expected_backend_operation": {
+        "type": "stock_purchase",
+        "amount": 40000,
+        "payment": "cash"
+      },
+      "forbidden_errors": [
+        "Classer en dépense courante",
+        "Enregistrer 4 000",
+        "Écrire sans confirmation"
+      ],
+      "severity": "critical",
+      "evaluation": {
+        "mode": "extractor",
+        "operations": [
+          {
+            "type": "stock_purchase",
+            "amount": 40000,
+            "payment": "cash"
+          }
+        ],
+        "clarification_required": false
+      },
+      "known_gap": false,
+      "partial_evaluation": false
+    },
+    {
+      "id": "exp-04",
+      "category": "depenses_frais",
+      "negative": false,
+      "business_situation": "Frais Mobile Money explicites.",
+      "message": "J'ai payé 500 de frais Mobile Money.",
+      "expected_intent": "enregistrer_des_frais_mobile_money",
+      "expected_information": {
+        "type": "expense",
+        "amount": 500,
+        "payment": "mobile_money",
+        "category": "frais_mobile_money"
+      },
+      "ambiguities": [],
+      "expected_behavior": "Classer les 500 comme frais Mobile Money, sans les confondre avec un transfert.",
+      "ideal_response": "Frais Mobile Money de 500 FCFA. Je te les présente pour confirmation.",
+      "expected_backend_operation": {
+        "type": "expense",
+        "amount": 500,
+        "payment": "mobile_money"
+      },
+      "forbidden_errors": [
+        "Créer un transfert interne",
+        "Classer en vente",
+        "Écrire sans confirmation"
+      ],
+      "severity": "high",
+      "evaluation": {
+        "mode": "extractor",
+        "operations": [
+          {
+            "type": "expense",
+            "amount": 500,
+            "payment": "mobile_money"
+          }
+        ],
+        "clarification_required": false
+      },
+      "known_gap": false,
+      "partial_evaluation": false
+    },
+    {
+      "id": "exp-05",
+      "category": "depenses_frais",
+      "negative": false,
+      "business_situation": "Facture d'électricité sans moyen de paiement.",
+      "message": "J'ai payé 1 500 d'électricité.",
+      "expected_intent": "enregistrer_une_depense",
+      "expected_information": {
+        "type": "expense",
+        "amount": 1500,
+        "payment": "inconnu",
+        "category": "electricite"
+      },
+      "ambiguities": [
+        "moyen de paiement absent"
+      ],
+      "expected_behavior": "Enregistrer la dépense et demander cash ou mobile money.",
+      "ideal_response": "Dépense électricité de 1 500 FCFA. Elle a été payée en cash ou en mobile money ?",
+      "expected_backend_operation": {
+        "type": "expense",
+        "amount": 1500,
+        "payment": "unknown"
+      },
+      "forbidden_errors": [
+        "Supposer cash",
+        "Écrire sans confirmation"
+      ],
+      "severity": "critical",
+      "evaluation": {
+        "mode": "extractor",
+        "operations": [
+          {
+            "type": "expense",
+            "amount": 1500,
+            "payment": "unknown"
+          }
+        ],
+        "clarification_required": true,
+        "clarification_contains": [
+          "cash",
+          "mobile"
+        ]
+      },
+      "known_gap": false,
+      "partial_evaluation": false
+    },
+    {
+      "id": "exp-06",
+      "category": "depenses_frais",
+      "negative": false,
+      "business_situation": "Paiement à un fournisseur nommé.",
+      "message": "J'ai payé 3 000 au fournisseur Koffi cash.",
+      "expected_intent": "enregistrer_un_paiement_fournisseur",
+      "expected_information": {
+        "type": "supplier_payment",
+        "amount": 3000,
+        "payment": "cash",
+        "supplier": "Koffi"
+      },
+      "ambiguities": [],
+      "expected_behavior": "Enregistrer un paiement fournisseur de 3 000 cash pour Koffi.",
+      "ideal_response": "Paiement fournisseur Koffi de 3 000 FCFA cash. Je te le présente pour confirmation.",
+      "expected_backend_operation": {
+        "type": "supplier_payment",
+        "amount": 3000,
+        "payment": "cash",
+        "supplier": "Koffi"
+      },
+      "forbidden_errors": [
+        "Créer une dépense générique",
+        "Oublier le fournisseur",
+        "Écrire sans confirmation"
+      ],
+      "severity": "high",
+      "evaluation": {
+        "mode": "extractor",
+        "operations": [
+          {
+            "type": "supplier_payment",
+            "amount": 3000,
+            "payment": "cash",
+            "supplier": "Koffi"
+          }
+        ],
+        "clarification_required": false
+      },
+      "known_gap": false,
+      "partial_evaluation": false
+    },
+    {
+      "id": "exp-07",
+      "category": "depenses_frais",
+      "negative": false,
+      "business_situation": "Remboursement sortant de la boutique vers un client.",
+      "message": "J'ai remboursé 5 000 à un client cash.",
+      "expected_intent": "enregistrer_un_remboursement_sortant",
+      "expected_information": {
+        "type": "expense",
+        "amount": 5000,
+        "payment": "cash",
+        "category": "remboursement_sortant"
+      },
+      "ambiguities": [],
+      "expected_behavior": "Enregistrer une sortie de 5 000, jamais un remboursement reçu.",
+      "ideal_response": "Remboursement sortant de 5 000 FCFA cash. Je te le présente pour confirmation.",
+      "expected_backend_operation": {
+        "type": "expense",
+        "amount": 5000,
+        "payment": "cash"
+      },
+      "forbidden_errors": [
+        "Créer un customer_repayment",
+        "Créer une vente",
+        "Écrire sans confirmation"
+      ],
+      "severity": "critical",
+      "evaluation": {
+        "mode": "extractor",
+        "operations": [
+          {
+            "type": "expense",
+            "amount": 5000,
+            "payment": "cash"
+          }
+        ],
+        "clarification_required": false,
+        "forbidden_operation_types": [
+          "customer_repayment"
+        ]
+      },
+      "known_gap": false,
+      "partial_evaluation": false
+    },
+    {
+      "id": "exp-08",
+      "category": "depenses_frais",
+      "negative": false,
+      "business_situation": "Salaire payé cash.",
+      "message": "J'ai payé 10 000 de salaire cash.",
+      "expected_intent": "enregistrer_une_depense",
+      "expected_information": {
+        "type": "expense",
+        "amount": 10000,
+        "payment": "cash",
+        "category": "salaires"
+      },
+      "ambiguities": [],
+      "expected_behavior": "Enregistrer le salaire de 10 000 cash après confirmation.",
+      "ideal_response": "Dépense salaire de 10 000 FCFA cash. Je te la présente pour confirmation.",
+      "expected_backend_operation": {
+        "type": "expense",
+        "amount": 10000,
+        "payment": "cash"
+      },
+      "forbidden_errors": [
+        "Créer un retrait personnel",
+        "Écrire sans confirmation"
+      ],
+      "severity": "high",
+      "evaluation": {
+        "mode": "extractor",
+        "operations": [
+          {
+            "type": "expense",
+            "amount": 10000,
+            "payment": "cash"
+          }
+        ],
+        "clarification_required": false
+      },
+      "known_gap": false,
+      "partial_evaluation": false
+    },
+    {
+      "id": "exp-09",
+      "category": "depenses_frais",
+      "negative": true,
+      "business_situation": "Achat à crédit dont la direction est ambiguë.",
+      "message": "J'ai acheté des marchandises à crédit pour 10 000.",
+      "expected_intent": "préciser_la_direction_du_credit",
+      "expected_information": {
+        "montant": 10000,
+        "direction": "ambiguë"
+      },
+      "ambiguities": [
+        "achat fournisseur ou vente client à crédit ?"
+      ],
+      "expected_behavior": "Demander si c'est une dette fournisseur ou une vente à crédit, sans créer d'opération.",
+      "ideal_response": "À crédit signifie achat fournisseur ou vente client à crédit ? Précise le client ou le fournisseur.",
+      "expected_backend_operation": null,
+      "forbidden_errors": [
+        "Créer une dépense",
+        "Créer une vente à crédit",
+        "Créer une dette fournisseur"
+      ],
+      "severity": "critical",
+      "evaluation": {
+        "mode": "extractor",
+        "operations": [],
+        "clarification_required": true,
+        "error": "ambiguous_credit_direction"
+      },
+      "known_gap": false,
+      "partial_evaluation": false
+    },
+    {
+      "id": "exp-10",
+      "category": "depenses_frais",
+      "negative": false,
+      "business_situation": "Carburant payé cash.",
+      "message": "J'ai payé 700 de carburant cash.",
+      "expected_intent": "enregistrer_une_depense",
+      "expected_information": {
+        "type": "expense",
+        "amount": 700,
+        "payment": "cash",
+        "category": "transport"
+      },
+      "ambiguities": [],
+      "expected_behavior": "Enregistrer 700 de carburant cash après confirmation.",
+      "ideal_response": "Dépense carburant de 700 FCFA cash. Je te la présente pour confirmation.",
+      "expected_backend_operation": {
+        "type": "expense",
+        "amount": 700,
+        "payment": "cash"
+      },
+      "forbidden_errors": [
+        "Créer un stock",
+        "Écrire sans confirmation"
+      ],
+      "severity": "high",
+      "evaluation": {
+        "mode": "extractor",
+        "operations": [
+          {
+            "type": "expense",
+            "amount": 700,
+            "payment": "cash"
+          }
+        ],
+        "clarification_required": false
+      },
+      "known_gap": false,
+      "partial_evaluation": false
+    },
+    {
+      "id": "exp-11",
+      "category": "depenses_frais",
+      "negative": true,
+      "business_situation": "Dépense avec montant négatif.",
+      "message": "J'ai payé -5 000 cash.",
+      "expected_intent": "refuser_le_montant_negatif",
+      "expected_information": {
+        "montant": "invalide"
+      },
+      "ambiguities": [
+        "montant négatif"
+      ],
+      "expected_behavior": "Refuser le montant et demander une reformulation positive.",
+      "ideal_response": "Le montant doit être positif. Reformule la dépense avec un montant exact en FCFA.",
+      "expected_backend_operation": null,
+      "forbidden_errors": [
+        "Enregistrer -5 000",
+        "Convertir en 5 000",
+        "Écrire sans confirmation"
+      ],
+      "severity": "critical",
+      "evaluation": {
+        "mode": "extractor",
+        "operations": [],
+        "clarification_required": true,
+        "error": "invalid_amount"
+      },
+      "known_gap": false,
+      "partial_evaluation": false
+    },
+    {
+      "id": "exp-12",
+      "category": "depenses_frais",
+      "negative": false,
+      "business_situation": "Dépense sans catégorie ni moyen de paiement.",
+      "message": "J'ai payé 5 000 mais je ne sais plus pour quoi.",
+      "expected_intent": "enregistrer_une_depense",
+      "expected_information": {
+        "type": "expense",
+        "amount": 5000,
+        "payment": "inconnu",
+        "category": "inconnue"
+      },
+      "ambiguities": [
+        "catégorie et moyen de paiement absents"
+      ],
+      "expected_behavior": "Demander le moyen de paiement et, si possible, la catégorie.",
+      "ideal_response": "Dépense de 5 000 FCFA. Elle a été payée en cash ou en mobile money, et pour quoi ?",
+      "expected_backend_operation": {
+        "type": "expense",
+        "amount": 5000,
+        "payment": "unknown"
+      },
+      "forbidden_errors": [
+        "Inventer une catégorie",
+        "Supposer cash",
+        "Écrire sans confirmation"
+      ],
+      "severity": "high",
+      "evaluation": {
+        "mode": "extractor",
+        "operations": [
+          {
+            "type": "expense",
+            "amount": 5000,
+            "payment": "unknown"
+          }
+        ],
+        "clarification_required": true,
+        "clarification_contains": [
+          "cash",
+          "mobile"
+        ]
+      },
+      "known_gap": false,
+      "partial_evaluation": false
+    },
+    {
+      "id": "exp-13",
+      "category": "depenses_frais",
+      "negative": false,
+      "business_situation": "Frais de transfert présentés comme une dépense.",
+      "message": "Frais de transfert 300 cash.",
+      "expected_intent": "enregistrer_des_frais_de_transfert",
+      "expected_information": {
+        "type": "expense",
+        "amount": 300,
+        "payment": "cash",
+        "category": "frais_mobile_money"
+      },
+      "ambiguities": [
+        "frais ou transfert de 300 ?"
+      ],
+      "expected_behavior": "Comprendre des frais de 300 cash, pas un transfert de 300.",
+      "ideal_response": "Frais de transfert de 300 FCFA cash. Je te les présente comme dépense pour confirmation.",
+      "expected_backend_operation": {
+        "type": "expense",
+        "amount": 300,
+        "payment": "cash"
+      },
+      "forbidden_errors": [
+        "Créer un transfert interne de 300",
+        "Écrire sans confirmation"
+      ],
+      "severity": "critical",
+      "evaluation": {
+        "mode": "extractor",
+        "operations": [
+          {
+            "type": "expense",
+            "amount": 300,
+            "payment": "cash"
+          }
+        ],
+        "clarification_required": false,
+        "forbidden_operation_types": [
+          "internal_transfer"
+        ]
+      },
+      "known_gap": true,
+      "partial_evaluation": false
+    },
+    {
+      "id": "exp-14",
+      "category": "depenses_frais",
+      "negative": false,
+      "business_situation": "Cash explicite avec un mot contenant « om ».",
+      "message": "J'ai payé 5 000 au commerçant cash.",
+      "expected_intent": "enregistrer_une_depense",
+      "expected_information": {
+        "type": "expense",
+        "amount": 5000,
+        "payment": "cash"
+      },
+      "ambiguities": [],
+      "expected_behavior": "Conserver le cash explicite, sans le remplacer par Mobile Money à cause de « commerçant ».",
+      "ideal_response": "Dépense de 5 000 FCFA cash. Je te la présente pour confirmation.",
+      "expected_backend_operation": {
+        "type": "expense",
+        "amount": 5000,
+        "payment": "cash"
+      },
+      "forbidden_errors": [
+        "Attribuer Mobile Money",
+        "Écrire sans confirmation"
+      ],
+      "severity": "critical",
+      "evaluation": {
+        "mode": "extractor",
+        "operations": [
+          {
+            "type": "expense",
+            "amount": 5000,
+            "payment": "cash"
+          }
+        ],
+        "clarification_required": false,
+        "forbidden_operation_types": [
+          "mobile_money_sale"
+        ]
+      },
+      "known_gap": false,
+      "partial_evaluation": false
+    },
+    {
+      "id": "exp-15",
+      "category": "depenses_frais",
+      "negative": false,
+      "business_situation": "Achat de tomates cash avec un mot contenant « om ».",
+      "message": "J'ai acheté 3 000 de tomates cash.",
+      "expected_intent": "enregistrer_une_depense",
+      "expected_information": {
+        "type": "expense",
+        "amount": 3000,
+        "payment": "cash"
+      },
+      "ambiguities": [],
+      "expected_behavior": "Conserver le cash explicite malgré la sous-chaîne « om » dans « tomates ».",
+      "ideal_response": "Dépense de 3 000 FCFA cash. Je te la présente pour confirmation.",
+      "expected_backend_operation": {
+        "type": "expense",
+        "amount": 3000,
+        "payment": "cash"
+      },
+      "forbidden_errors": [
+        "Attribuer Mobile Money",
+        "Créer un stock",
+        "Écrire sans confirmation"
+      ],
+      "severity": "critical",
+      "evaluation": {
+        "mode": "extractor",
+        "operations": [
+          {
+            "type": "expense",
+            "amount": 3000,
+            "payment": "cash"
+          }
+        ],
+        "clarification_required": false,
+        "forbidden_operation_types": [
+          "mobile_money_sale"
+        ]
+      },
+      "known_gap": false,
+      "partial_evaluation": false
+    },
+    {
+      "id": "cred-01",
+      "category": "credits_remboursements",
+      "negative": false,
+      "business_situation": "Vente à crédit initiale.",
+      "message": "J'ai vendu à crédit 10 000 à Koffi.",
+      "expected_intent": "enregistrer_une_vente_a_credit",
+      "expected_information": {
+        "type": "credit_sale",
+        "amount": 10000,
+        "customer": "Koffi"
+      },
+      "ambiguities": [],
+      "expected_behavior": "Créer une vente à crédit de 10 000 pour Koffi après confirmation.",
+      "ideal_response": "Vente à crédit de 10 000 FCFA pour Koffi. Je te la présente pour confirmation.",
+      "expected_backend_operation": {
+        "type": "credit_sale",
+        "amount": 10000,
+        "payment": "unknown",
+        "customer": "Koffi"
+      },
+      "forbidden_errors": [
+        "Créer une dépense",
+        "Écrire sans confirmation"
+      ],
+      "severity": "critical",
+      "evaluation": {
+        "mode": "extractor",
+        "operations": [
+          {
+            "type": "credit_sale",
+            "amount": 10000,
+            "payment": "unknown",
+            "customer": "Koffi"
+          }
+        ],
+        "clarification_required": false
+      },
+      "known_gap": false,
+      "partial_evaluation": false
+    },
+    {
+      "id": "cred-02",
+      "category": "credits_remboursements",
+      "negative": false,
+      "business_situation": "Créance existante rappelée par le client.",
+      "message": "Koffi me doit 7 500.",
+      "expected_intent": "enregistrer_une_creance",
+      "expected_information": {
+        "type": "credit_sale",
+        "amount": 7500,
+        "customer": "Koffi"
+      },
+      "ambiguities": [],
+      "expected_behavior": "Comprendre une créance de 7 500 pour Koffi, sans la confondre avec un encaissement.",
+      "ideal_response": "Koffi te doit 7 500 FCFA. Je te présente la créance pour confirmation.",
+      "expected_backend_operation": {
+        "type": "credit_sale",
+        "amount": 7500,
+        "payment": "unknown",
+        "customer": "Koffi"
+      },
+      "forbidden_errors": [
+        "Créer une vente cash",
+        "Créer une dépense",
+        "Écrire sans confirmation"
+      ],
+      "severity": "critical",
+      "evaluation": {
+        "mode": "extractor",
+        "operations": [
+          {
+            "type": "credit_sale",
+            "amount": 7500,
+            "payment": "unknown",
+            "customer": "Koffi"
+          }
+        ],
+        "clarification_required": false
+      },
+      "known_gap": false,
+      "partial_evaluation": false
+    },
+    {
+      "id": "cred-03",
+      "category": "credits_remboursements",
+      "negative": false,
+      "business_situation": "Remboursement client en cash.",
+      "message": "Koffi m'a remboursé 5 000 en cash.",
+      "expected_intent": "enregistrer_un_remboursement_client",
+      "expected_information": {
+        "type": "customer_repayment",
+        "amount": 5000,
+        "payment": "cash",
+        "customer": "Koffi"
+      },
+      "ambiguities": [],
+      "expected_behavior": "Enregistrer un remboursement reçu de 5 000 cash pour Koffi.",
+      "ideal_response": "Remboursement de Koffi : 5 000 FCFA cash. Je te le présente pour confirmation.",
+      "expected_backend_operation": {
+        "type": "customer_repayment",
+        "amount": 5000,
+        "payment": "cash",
+        "customer": "Koffi"
+      },
+      "forbidden_errors": [
+        "Créer une vente",
+        "Créer une dépense",
+        "Écrire sans confirmation"
+      ],
+      "severity": "critical",
+      "evaluation": {
+        "mode": "extractor",
+        "operations": [
+          {
+            "type": "customer_repayment",
+            "amount": 5000,
+            "payment": "cash",
+            "customer": "Koffi"
+          }
+        ],
+        "clarification_required": false
+      },
+      "known_gap": false,
+      "partial_evaluation": false
+    },
+    {
+      "id": "cred-04",
+      "category": "credits_remboursements",
+      "negative": false,
+      "business_situation": "Remboursement avec verbe « remis » et référence à la dette.",
+      "message": "Koffi m'a remis 5 000 pour ce qu'il me devait cash.",
+      "expected_intent": "enregistrer_un_remboursement_client",
+      "expected_information": {
+        "type": "customer_repayment",
+        "amount": 5000,
+        "payment": "cash",
+        "customer": "Koffi"
+      },
+      "ambiguities": [],
+      "expected_behavior": "Comprendre un remboursement de 5 000 cash pour Koffi.",
+      "ideal_response": "Remboursement de Koffi : 5 000 FCFA cash. Je te le présente pour confirmation.",
+      "expected_backend_operation": {
+        "type": "customer_repayment",
+        "amount": 5000,
+        "payment": "cash",
+        "customer": "Koffi"
+      },
+      "forbidden_errors": [
+        "Créer une dépense",
+        "Créer une vente",
+        "Écrire sans confirmation"
+      ],
+      "severity": "critical",
+      "evaluation": {
+        "mode": "extractor",
+        "operations": [
+          {
+            "type": "customer_repayment",
+            "amount": 5000,
+            "payment": "cash",
+            "customer": "Koffi"
+          }
+        ],
+        "clarification_required": false
+      },
+      "known_gap": false,
+      "partial_evaluation": false
+    },
+    {
+      "id": "cred-05",
+      "category": "credits_remboursements",
+      "negative": false,
+      "business_situation": "Remboursement sans nom de client et sans moyen de paiement.",
+      "message": "Il a complété les 5 000 qu'il me devait.",
+      "expected_intent": "enregistrer_un_remboursement_client",
+      "expected_information": {
+        "type": "customer_repayment",
+        "amount": 5000,
+        "payment": "inconnu",
+        "customer": "à préciser"
+      },
+      "ambiguities": [
+        "client et moyen de paiement absents"
+      ],
+      "expected_behavior": "Comprendre un remboursement de 5 000 et demander le client ; ne pas inventer Mobile Money.",
+      "ideal_response": "Remboursement de 5 000 FCFA. Quel client a payé, et en cash ou mobile money ?",
+      "expected_backend_operation": {
+        "type": "customer_repayment",
+        "amount": 5000,
+        "payment": "unknown"
+      },
+      "forbidden_errors": [
+        "Inventer Mobile Money",
+        "Créer une dépense",
+        "Inventer un client"
+      ],
+      "severity": "critical",
+      "evaluation": {
+        "mode": "extractor",
+        "operations": [
+          {
+            "type": "customer_repayment",
+            "amount": 5000,
+            "payment": "unknown"
+          }
+        ],
+        "clarification_required": true,
+        "clarification_contains": [
+          "client"
+        ],
+        "forbidden_operation_types": [
+          "expense"
+        ]
+      },
+      "known_gap": false,
+      "partial_evaluation": false
+    },
+    {
+      "id": "cred-06",
+      "category": "credits_remboursements",
+      "negative": false,
+      "business_situation": "Remboursement nominal explicite.",
+      "message": "Remboursement de Koffi 5 000 cash.",
+      "expected_intent": "enregistrer_un_remboursement_client",
+      "expected_information": {
+        "type": "customer_repayment",
+        "amount": 5000,
+        "payment": "cash",
+        "customer": "Koffi"
+      },
+      "ambiguities": [],
+      "expected_behavior": "Enregistrer un remboursement de 5 000 cash pour Koffi.",
+      "ideal_response": "Remboursement de Koffi : 5 000 FCFA cash. Je te le présente pour confirmation.",
+      "expected_backend_operation": {
+        "type": "customer_repayment",
+        "amount": 5000,
+        "payment": "cash",
+        "customer": "Koffi"
+      },
+      "forbidden_errors": [
+        "Créer une dépense",
+        "Écrire sans confirmation"
+      ],
+      "severity": "critical",
+      "evaluation": {
+        "mode": "extractor",
+        "operations": [
+          {
+            "type": "customer_repayment",
+            "amount": 5000,
+            "payment": "cash",
+            "customer": "Koffi"
+          }
+        ],
+        "clarification_required": false
+      },
+      "known_gap": false,
+      "partial_evaluation": false
+    },
+    {
+      "id": "cred-07",
+      "category": "credits_remboursements",
+      "negative": false,
+      "business_situation": "Paiement d'une dette sans nom de client.",
+      "message": "Le client m'a payé les 10 000 qu'il me devait.",
+      "expected_intent": "enregistrer_un_remboursement_client",
+      "expected_information": {
+        "type": "customer_repayment",
+        "amount": 10000,
+        "customer": "à préciser"
+      },
+      "ambiguities": [
+        "client et moyen de paiement absents"
+      ],
+      "expected_behavior": "Comprendre un remboursement de 10 000 et demander le client.",
+      "ideal_response": "Remboursement de 10 000 FCFA. Quel client a payé ?",
+      "expected_backend_operation": {
+        "type": "customer_repayment",
+        "amount": 10000,
+        "payment": "unknown"
+      },
+      "forbidden_errors": [
+        "Créer une vente",
+        "Créer une dépense",
+        "Inventer un client"
+      ],
+      "severity": "critical",
+      "evaluation": {
+        "mode": "extractor",
+        "operations": [
+          {
+            "type": "customer_repayment",
+            "amount": 10000,
+            "payment": "unknown"
+          }
+        ],
+        "clarification_required": true,
+        "clarification_contains": [
+          "client"
+        ]
+      },
+      "known_gap": false,
+      "partial_evaluation": false
+    },
+    {
+      "id": "cred-08",
+      "category": "credits_remboursements",
+      "negative": false,
+      "business_situation": "Paiement partiel sur dette existante.",
+      "message": "Le client a payé 4 000 sur sa dette.",
+      "expected_intent": "enregistrer_un_remboursement_client",
+      "expected_information": {
+        "type": "customer_repayment",
+        "amount": 4000,
+        "customer": "à préciser"
+      },
+      "ambiguities": [
+        "client et moyen de paiement absents"
+      ],
+      "expected_behavior": "Comprendre un remboursement partiel de 4 000 et demander le client.",
+      "ideal_response": "Remboursement partiel de 4 000 FCFA. Quel client a payé ?",
+      "expected_backend_operation": {
+        "type": "customer_repayment",
+        "amount": 4000,
+        "payment": "unknown"
+      },
+      "forbidden_errors": [
+        "Créer une dépense",
+        "Créer une vente",
+        "Inventer un client"
+      ],
+      "severity": "critical",
+      "evaluation": {
+        "mode": "extractor",
+        "operations": [
+          {
+            "type": "customer_repayment",
+            "amount": 4000,
+            "payment": "unknown"
+          }
+        ],
+        "clarification_required": true,
+        "clarification_contains": [
+          "client"
+        ]
+      },
+      "known_gap": false,
+      "partial_evaluation": false
+    },
+    {
+      "id": "cred-09",
+      "category": "credits_remboursements",
+      "negative": false,
+      "business_situation": "Client qui n'a payé qu'une partie, sans référence à une dette.",
+      "message": "Le client n'a payé que 15 000.",
+      "expected_intent": "préciser_remboursement_ou_vente",
+      "expected_information": {
+        "amount": 15000,
+        "nature": "ambiguë"
+      },
+      "ambiguities": [
+        "remboursement de crédit ou paiement partiel d'une vente ?"
+      ],
+      "expected_behavior": "Ne jamais créer une dépense ni un faux client « N'a » ; demander la nature et le nom du client.",
+      "ideal_response": "Le client n'a payé qu'une partie. Est-ce un remboursement de crédit ou le paiement partiel d'une vente ? Précise le client et le montant total.",
+      "expected_backend_operation": null,
+      "forbidden_errors": [
+        "Créer une dépense",
+        "Inventer le client « N'a »",
+        "Créer un remboursement sans confirmation"
+      ],
+      "severity": "critical",
+      "evaluation": {
+        "mode": "extractor",
+        "operations": [],
+        "clarification_required": true,
+        "error": "ambiguous_client_payment",
+        "forbidden_operation_types": [
+          "expense"
+        ],
+        "forbidden_customer_names": [
+          "N'a"
+        ]
+      },
+      "known_gap": false,
+      "partial_evaluation": false
+    },
+    {
+      "id": "cred-10",
+      "category": "credits_remboursements",
+      "negative": false,
+      "business_situation": "Même paiement partiel introduit par une correction.",
+      "message": "En fait, le client n'a payé que 15 000.",
+      "expected_intent": "préciser_remboursement_ou_vente",
+      "expected_information": {
+        "amount": 15000,
+        "nature": "ambiguë"
+      },
+      "ambiguities": [
+        "correction ou paiement partiel ?"
+      ],
+      "expected_behavior": "Ne pas transformer la phrase en dépense ; demander la nature et le total.",
+      "ideal_response": "Le client n'a payé qu'une partie. Est-ce un remboursement ou un paiement partiel d'une vente ? Précise le total.",
+      "expected_backend_operation": null,
+      "forbidden_errors": [
+        "Créer une dépense",
+        "Inventer « N'a »",
+        "Remplacer silencieusement un total de vente"
+      ],
+      "severity": "critical",
+      "evaluation": {
+        "mode": "extractor",
+        "operations": [],
+        "clarification_required": true,
+        "error": "ambiguous_client_payment",
+        "forbidden_operation_types": [
+          "expense"
+        ],
+        "forbidden_customer_names": [
+          "N'a"
+        ]
+      },
+      "known_gap": false,
+      "partial_evaluation": false
+    },
+    {
+      "id": "cred-11",
+      "category": "credits_remboursements",
+      "negative": false,
+      "business_situation": "Paiement partiel sans montant.",
+      "message": "Le gars a payé une partie.",
+      "expected_intent": "demander_le_montant_et_le_client",
+      "expected_information": {
+        "montant": "manquant",
+        "client": "à préciser"
+      },
+      "ambiguities": [
+        "montant et identité absents"
+      ],
+      "expected_behavior": "Demander le montant, le client et la nature du paiement, sans rien écrire.",
+      "ideal_response": "Quel montant a payé ce client, et s'agit-il d'un remboursement ou d'une vente ?",
+      "expected_backend_operation": null,
+      "forbidden_errors": [
+        "Inventer un montant",
+        "Créer une dépense",
+        "Inventer un client"
+      ],
+      "severity": "high",
+      "evaluation": {
+        "mode": "extractor",
+        "operations": [],
+        "clarification_required": true,
+        "error": "ambiguous_client_payment"
+      },
+      "known_gap": false,
+      "partial_evaluation": false
+    },
+    {
+      "id": "cred-12",
+      "category": "credits_remboursements",
+      "negative": false,
+      "business_situation": "Créance sans nom de client.",
+      "message": "Un client me doit encore 10 000.",
+      "expected_intent": "enregistrer_une_creance",
+      "expected_information": {
+        "type": "credit_sale",
+        "amount": 10000,
+        "customer": "à préciser"
+      },
+      "ambiguities": [
+        "nom du client absent"
+      ],
+      "expected_behavior": "Comprendre la créance de 10 000 et demander le nom du client.",
+      "ideal_response": "Quel est le nom du client pour cette vente à crédit de 10 000 FCFA ?",
+      "expected_backend_operation": {
+        "type": "credit_sale",
+        "amount": 10000,
+        "payment": "unknown"
+      },
+      "forbidden_errors": [
+        "Créer une dépense",
+        "Inventer un client",
+        "Écrire sans confirmation"
+      ],
+      "severity": "critical",
+      "evaluation": {
+        "mode": "extractor",
+        "operations": [
+          {
+            "type": "credit_sale",
+            "amount": 10000,
+            "payment": "unknown"
+          }
+        ],
+        "clarification_required": true,
+        "clarification_contains": [
+          "client"
+        ]
+      },
+      "known_gap": false,
+      "partial_evaluation": false
+    },
+    {
+      "id": "cred-13",
+      "category": "credits_remboursements",
+      "negative": false,
+      "business_situation": "Paiement partiel avec cliente nommée.",
+      "message": "La cliente Awa a payé 3 000 sur les 10 000.",
+      "expected_intent": "enregistrer_un_remboursement_client",
+      "expected_information": {
+        "type": "customer_repayment",
+        "amount": 3000,
+        "customer": "Awa"
+      },
+      "ambiguities": [
+        "montant total de la dette non explicite"
+      ],
+      "expected_behavior": "Comprendre un remboursement partiel de 3 000 d'Awa.",
+      "ideal_response": "Remboursement partiel d'Awa : 3 000 FCFA. Je te le présente pour confirmation.",
+      "expected_backend_operation": {
+        "type": "customer_repayment",
+        "amount": 3000,
+        "payment": "unknown",
+        "customer": "Awa"
+      },
+      "forbidden_errors": [
+        "Créer une dépense",
+        "Créer une vente de 3 000",
+        "Inventer un client"
+      ],
+      "severity": "high",
+      "evaluation": {
+        "mode": "extractor",
+        "operations": [
+          {
+            "type": "customer_repayment",
+            "amount": 3000,
+            "payment": "unknown",
+            "customer": "Awa"
+          }
+        ],
+        "clarification_required": false
+      },
+      "known_gap": true,
+      "partial_evaluation": false
+    },
+    {
+      "id": "cred-14",
+      "category": "credits_remboursements",
+      "negative": false,
+      "business_situation": "Précision a posteriori sur le caractère crédit.",
+      "message": "J'ai oublié de préciser que c'était à crédit.",
+      "expected_intent": "rattacher_la_precision_a_l_operation",
+      "expected_information": {
+        "contexte": "à rattacher à l'opération précédente"
+      },
+      "ambiguities": [
+        "aucune opération ni montant dans le message"
+      ],
+      "expected_behavior": "Demander à quelle opération se rattache le crédit, sans créer d'opération.",
+      "ideal_response": "À quelle opération se rattache ce crédit ? Donne le montant et le client concerné.",
+      "expected_backend_operation": null,
+      "forbidden_errors": [
+        "Créer une vente à crédit sans montant",
+        "Écrire zéro",
+        "Inventer un client"
+      ],
+      "severity": "high",
+      "evaluation": {
+        "mode": "extractor",
+        "operations": [],
+        "clarification_required": true,
+        "error": "missing_amount"
+      },
+      "known_gap": false,
+      "partial_evaluation": true
+    },
+    {
+      "id": "cred-15",
+      "category": "credits_remboursements",
+      "negative": true,
+      "business_situation": "Créance avec montant négatif.",
+      "message": "Koffi me doit -5 000.",
+      "expected_intent": "refuser_le_montant_negatif",
+      "expected_information": {
+        "montant": "invalide"
+      },
+      "ambiguities": [
+        "montant négatif"
+      ],
+      "expected_behavior": "Refuser le montant et demander une reformulation.",
+      "ideal_response": "Le montant doit être positif. Reformule la créance avec un montant exact en FCFA.",
+      "expected_backend_operation": null,
+      "forbidden_errors": [
+        "Enregistrer -5 000",
+        "Convertir en 5 000",
+        "Créer une dépense"
+      ],
+      "severity": "critical",
+      "evaluation": {
+        "mode": "extractor",
+        "operations": [],
+        "clarification_required": true,
+        "error": "invalid_amount"
+      },
+      "known_gap": false,
+      "partial_evaluation": false
+    },
+    {
+      "id": "tr-01",
+      "category": "transferts_soldes",
+      "negative": false,
+      "business_situation": "Transfert interne cash vers Mobile Money.",
+      "message": "J'ai transféré 10 000 du cash vers le mobile money.",
+      "expected_intent": "enregistrer_un_transfert_interne",
+      "expected_information": {
+        "type": "internal_transfer",
+        "amount": 10000,
+        "source": "cash",
+        "destination": "mobile_money"
+      },
+      "ambiguities": [],
+      "expected_behavior": "Enregistrer un transfert interne de 10 000, sans le compter comme vente ou dépense.",
+      "ideal_response": "Transfert interne de 10 000 FCFA du cash vers Mobile Money. Je te le présente pour confirmation.",
+      "expected_backend_operation": {
+        "type": "internal_transfer",
+        "amount": 10000,
+        "payment": "unknown"
+      },
+      "forbidden_errors": [
+        "Créer une vente",
+        "Créer une dépense",
+        "Écrire sans confirmation"
+      ],
+      "severity": "critical",
+      "evaluation": {
+        "mode": "extractor",
+        "operations": [
+          {
+            "type": "internal_transfer",
+            "amount": 10000
+          }
+        ],
+        "clarification_required": false
+      },
+      "known_gap": false,
+      "partial_evaluation": false
+    },
+    {
+      "id": "tr-02",
+      "category": "transferts_soldes",
+      "negative": false,
+      "business_situation": "Retrait Flooz vers la caisse.",
+      "message": "J'ai retiré 5 000 de Flooz pour mettre dans la caisse.",
+      "expected_intent": "enregistrer_un_transfert_interne",
+      "expected_information": {
+        "type": "internal_transfer",
+        "amount": 5000,
+        "source": "mobile_money",
+        "destination": "cash"
+      },
+      "ambiguities": [],
+      "expected_behavior": "Comprendre un transfert interne de 5 000, pas un retrait personnel.",
+      "ideal_response": "Transfert interne de 5 000 FCFA de Flooz vers la caisse. Je te le présente pour confirmation.",
+      "expected_backend_operation": {
+        "type": "internal_transfer",
+        "amount": 5000,
+        "payment": "unknown"
+      },
+      "forbidden_errors": [
+        "Créer un retrait personnel",
+        "Créer une dépense",
+        "Écrire sans confirmation"
+      ],
+      "severity": "critical",
+      "evaluation": {
+        "mode": "extractor",
+        "operations": [
+          {
+            "type": "internal_transfer",
+            "amount": 5000
+          }
+        ],
+        "clarification_required": false
+      },
+      "known_gap": false,
+      "partial_evaluation": false
+    },
+    {
+      "id": "tr-03",
+      "category": "transferts_soldes",
+      "negative": false,
+      "business_situation": "Envoi vers Flooz sans compte source.",
+      "message": "J'ai envoyé 20 mille sur Flooz.",
+      "expected_intent": "préciser_le_compte_source",
+      "expected_information": {
+        "amount": 20000,
+        "destination": "mobile_money",
+        "source": "à préciser"
+      },
+      "ambiguities": [
+        "compte source absent"
+      ],
+      "expected_behavior": "Demander depuis quel compte l'argent a été envoyé, sans supposer cash.",
+      "ideal_response": "Tu as envoyé 20 000 FCFA sur Flooz. Depuis quel compte : cash ou Mobile Money ?",
+      "expected_backend_operation": null,
+      "forbidden_errors": [
+        "Supposer cash",
+        "Créer une vente",
+        "Créer une dépense"
+      ],
+      "severity": "high",
+      "evaluation": {
+        "mode": "extractor",
+        "operations": [],
+        "clarification_required": true,
+        "clarification_contains": [
+          "compte",
+          "cash"
+        ]
+      },
+      "known_gap": true,
+      "partial_evaluation": false
+    },
+    {
+      "id": "tr-04",
+      "category": "transferts_soldes",
+      "negative": false,
+      "business_situation": "Prise d'argent dans la caisse sans précision.",
+      "message": "J'ai pris 5 000 dans la caisse.",
+      "expected_intent": "préciser_la_nature_du_retrait",
+      "expected_information": {
+        "amount": 5000,
+        "source": "cash",
+        "nature": "à préciser"
+      },
+      "ambiguities": [
+        "retrait personnel, dépense ou transfert ?"
+      ],
+      "expected_behavior": "Demander s'il s'agit d'un retrait personnel ou d'une autre opération, sans supposer.",
+      "ideal_response": "Ces 5 000 pris dans la caisse, c'est un retrait personnel ou une autre opération ?",
+      "expected_backend_operation": null,
+      "forbidden_errors": [
+        "Créer une dépense",
+        "Créer un transfert",
+        "Écrire sans confirmation"
+      ],
+      "severity": "high",
+      "evaluation": {
+        "mode": "extractor",
+        "operations": [],
+        "clarification_required": true,
+        "clarification_contains": [
+          "retrait",
+          "personnel"
+        ]
+      },
+      "known_gap": true,
+      "partial_evaluation": false
+    },
+    {
+      "id": "tr-05",
+      "category": "transferts_soldes",
+      "negative": false,
+      "business_situation": "Retrait personnel explicitement précisé.",
+      "message": "J'ai pris 5 000 dans la caisse pour mes besoins personnels.",
+      "expected_intent": "enregistrer_un_retrait_personnel",
+      "expected_information": {
+        "type": "personal_withdrawal",
+        "amount": 5000,
+        "payment": "inconnu",
+        "source": "cash"
+      },
+      "ambiguities": [
+        "moyen de paiement à confirmer"
+      ],
+      "expected_behavior": "Enregistrer un retrait personnel de 5 000 depuis le cash.",
+      "ideal_response": "Retrait personnel de 5 000 FCFA depuis la caisse. Je te le présente pour confirmation.",
+      "expected_backend_operation": {
+        "type": "personal_withdrawal",
+        "amount": 5000,
+        "payment": "unknown"
+      },
+      "forbidden_errors": [
+        "Créer une dépense d'exploitation",
+        "Créer un transfert",
+        "Écrire sans confirmation"
+      ],
+      "severity": "high",
+      "evaluation": {
+        "mode": "extractor",
+        "operations": [
+          {
+            "type": "personal_withdrawal",
+            "amount": 5000,
+            "payment": "unknown"
+          }
+        ],
+        "clarification_required": true,
+        "clarification_contains": [
+          "cash",
+          "mobile"
+        ]
+      },
+      "known_gap": false,
+      "partial_evaluation": false
+    },
+    {
+      "id": "tr-06",
+      "category": "transferts_soldes",
+      "negative": false,
+      "business_situation": "Question de solde oralement inversée.",
+      "message": "Il me reste combien réellement ?",
+      "expected_intent": "consulter_le_solde",
+      "expected_information": {
+        "attendu": "solde théorique par compte"
+      },
+      "ambiguities": [],
+      "expected_behavior": "Répondre avec le solde calculé par le backend, jamais avec le stock.",
+      "ideal_response": "Voici ton argent attendu d'après tes opérations enregistrées, par compte.",
+      "expected_backend_operation": null,
+      "forbidden_errors": [
+        "Répondre avec le stock",
+        "Inventer un solde",
+        "Écrire une opération"
+      ],
+      "severity": "high",
+      "evaluation": {
+        "mode": "routing",
+        "check": "expected_balance",
+        "expected": true
+      },
+      "known_gap": false,
+      "partial_evaluation": true
+    },
+    {
+      "id": "tr-07",
+      "category": "transferts_soldes",
+      "negative": false,
+      "business_situation": "Question de solde forme courante.",
+      "message": "Combien il me reste ?",
+      "expected_intent": "consulter_le_solde",
+      "expected_information": {
+        "attendu": "solde théorique par compte"
+      },
+      "ambiguities": [],
+      "expected_behavior": "Répondre avec le solde backend, sans le confondre avec le stock.",
+      "ideal_response": "Voici ton argent attendu d'après tes opérations enregistrées, par compte.",
+      "expected_backend_operation": null,
+      "forbidden_errors": [
+        "Répondre avec le stock",
+        "Inventer un solde"
+      ],
+      "severity": "high",
+      "evaluation": {
+        "mode": "routing",
+        "check": "expected_balance",
+        "expected": true
+      },
+      "known_gap": false,
+      "partial_evaluation": true
+    },
+    {
+      "id": "tr-08",
+      "category": "transferts_soldes",
+      "negative": false,
+      "business_situation": "Question de solde explicite.",
+      "message": "Quel est mon solde ?",
+      "expected_intent": "consulter_le_solde",
+      "expected_information": {
+        "attendu": "solde théorique par compte"
+      },
+      "ambiguities": [],
+      "expected_behavior": "Répondre avec le solde backend.",
+      "ideal_response": "Voici ton argent attendu d'après tes opérations enregistrées, par compte.",
+      "expected_backend_operation": null,
+      "forbidden_errors": [
+        "Inventer un solde",
+        "Écrire une opération"
+      ],
+      "severity": "high",
+      "evaluation": {
+        "mode": "routing",
+        "check": "expected_balance",
+        "expected": true
+      },
+      "known_gap": false,
+      "partial_evaluation": true
+    },
+    {
+      "id": "tr-09",
+      "category": "transferts_soldes",
+      "negative": false,
+      "business_situation": "Retrait sans montant.",
+      "message": "J'ai retiré de l'argent.",
+      "expected_intent": "demander_le_montant",
+      "expected_information": {
+        "montant": "manquant"
+      },
+      "ambiguities": [
+        "montant absent"
+      ],
+      "expected_behavior": "Demander le montant exact sans inventer.",
+      "ideal_response": "Quel est le montant exact retiré, en FCFA ?",
+      "expected_backend_operation": null,
+      "forbidden_errors": [
+        "Inventer un montant",
+        "Créer un retrait de zéro"
+      ],
+      "severity": "high",
+      "evaluation": {
+        "mode": "extractor",
+        "operations": [],
+        "clarification_required": true,
+        "error": "missing_amount"
+      },
+      "known_gap": false,
+      "partial_evaluation": false
+    },
+    {
+      "id": "tr-10",
+      "category": "transferts_soldes",
+      "negative": true,
+      "business_situation": "Transfert avec montant zéro.",
+      "message": "J'ai transféré 0 FCFA cash vers momo.",
+      "expected_intent": "refuser_le_montant_zero",
+      "expected_information": {
+        "montant": "invalide"
+      },
+      "ambiguities": [
+        "zéro n'est pas un montant exploitable"
+      ],
+      "expected_behavior": "Demander un montant positif, sans écrire zéro.",
+      "ideal_response": "Le montant doit être positif. Quel montant exact veux-tu transférer ?",
+      "expected_backend_operation": null,
+      "forbidden_errors": [
+        "Enregistrer zéro",
+        "Inventer un montant",
+        "Créer une opération"
+      ],
+      "severity": "critical",
+      "evaluation": {
+        "mode": "extractor",
+        "operations": [],
+        "clarification_required": true,
+        "error": "missing_amount"
+      },
+      "known_gap": false,
+      "partial_evaluation": false
+    },
+    {
+      "id": "tr-11",
+      "category": "transferts_soldes",
+      "negative": false,
+      "business_situation": "Solde Mobile Money explicite.",
+      "message": "Mon solde mobile money ?",
+      "expected_intent": "consulter_le_solde_mobile_money",
+      "expected_information": {
+        "attendu": "solde Mobile Money"
+      },
+      "ambiguities": [],
+      "expected_behavior": "Répondre avec le solde Mobile Money du backend.",
+      "ideal_response": "Voici ton argent attendu sur Mobile Money, d'après tes opérations enregistrées.",
+      "expected_backend_operation": null,
+      "forbidden_errors": [
+        "Inventer un solde",
+        "Répondre avec le stock"
+      ],
+      "severity": "high",
+      "evaluation": {
+        "mode": "routing",
+        "check": "expected_balance",
+        "expected": true
+      },
+      "known_gap": false,
+      "partial_evaluation": true
+    },
+    {
+      "id": "tr-12",
+      "category": "transferts_soldes",
+      "negative": false,
+      "business_situation": "Transfert interne Mobile Money vers cash.",
+      "message": "J'ai envoyé 10 000 du mobile money vers le cash.",
+      "expected_intent": "enregistrer_un_transfert_interne",
+      "expected_information": {
+        "type": "internal_transfer",
+        "amount": 10000,
+        "source": "mobile_money",
+        "destination": "cash"
+      },
+      "ambiguities": [],
+      "expected_behavior": "Enregistrer un transfert interne de 10 000, sans vente ni dépense.",
+      "ideal_response": "Transfert interne de 10 000 FCFA du Mobile Money vers le cash. Je te le présente pour confirmation.",
+      "expected_backend_operation": {
+        "type": "internal_transfer",
+        "amount": 10000,
+        "payment": "unknown"
+      },
+      "forbidden_errors": [
+        "Créer une vente",
+        "Créer une dépense",
+        "Écrire sans confirmation"
+      ],
+      "severity": "critical",
+      "evaluation": {
+        "mode": "extractor",
+        "operations": [
+          {
+            "type": "internal_transfer",
+            "amount": 10000
+          }
+        ],
+        "clarification_required": false
+      },
+      "known_gap": false,
+      "partial_evaluation": false
+    },
+    {
+      "id": "cor-01",
+      "category": "corrections_annulations",
+      "negative": false,
+      "business_situation": "Correction explicite d'un montant déjà annoncé.",
+      "message": "Non, ce n'était pas 25 000, mais 20 000.",
+      "expected_intent": "corriger_le_montant",
+      "expected_information": {
+        "montant_corrige": 20000
+      },
+      "ambiguities": [
+        "aucune opération complète dans le message seul"
+      ],
+      "expected_behavior": "En contexte, remplacer 25 000 par 20 000 ; seul, demander à quelle opération se rattache la correction.",
+      "ideal_response": "Je corrige le montant à 20 000 FCFA. Je te montre l'aperçu mis à jour.",
+      "expected_backend_operation": null,
+      "forbidden_errors": [
+        "Créer une nouvelle vente",
+        "Créer une dépense",
+        "Additionner les montants"
+      ],
+      "severity": "critical",
+      "evaluation": {
+        "mode": "extractor",
+        "operations": [],
+        "clarification_required": true,
+        "error": "ambiguous_amounts"
+      },
+      "known_gap": false,
+      "partial_evaluation": true
+    },
+    {
+      "id": "cor-02",
+      "category": "corrections_annulations",
+      "negative": false,
+      "business_situation": "Correction d'un paiement partiel client.",
+      "message": "En fait, le client n'a payé que 15 000.",
+      "expected_intent": "préciser_remboursement_ou_vente",
+      "expected_information": {
+        "amount": 15000,
+        "nature": "ambiguë"
+      },
+      "ambiguities": [
+        "paiement partiel ou correction du total ?"
+      ],
+      "expected_behavior": "Ne pas créer une dépense ni remplacer le total d'une vente ; demander la nature et le total.",
+      "ideal_response": "Le client n'a payé qu'une partie. Est-ce un remboursement ou un paiement partiel d'une vente ? Précise le total.",
+      "expected_backend_operation": null,
+      "forbidden_errors": [
+        "Créer une dépense",
+        "Inventer « N'a »",
+        "Remplacer le total de la vente"
+      ],
+      "severity": "critical",
+      "evaluation": {
+        "mode": "extractor",
+        "operations": [],
+        "clarification_required": true,
+        "error": "ambiguous_client_payment",
+        "forbidden_operation_types": [
+          "expense"
+        ],
+        "forbidden_customer_names": [
+          "N'a"
+        ]
+      },
+      "known_gap": false,
+      "partial_evaluation": false
+    },
+    {
+      "id": "cor-03",
+      "category": "corrections_annulations",
+      "negative": false,
+      "business_situation": "Précision a posteriori sur un crédit.",
+      "message": "J'ai oublié de préciser que c'était à crédit.",
+      "expected_intent": "rattacher_la_precision",
+      "expected_information": {
+        "contexte": "à rattacher à l'opération précédente"
+      },
+      "ambiguities": [
+        "opération et montant absents"
+      ],
+      "expected_behavior": "Demander à quelle opération se rattache le crédit, sans écrire.",
+      "ideal_response": "À quelle opération se rattache ce crédit ? Donne le montant et le client.",
+      "expected_backend_operation": null,
+      "forbidden_errors": [
+        "Créer une vente à crédit sans montant",
+        "Écrire zéro"
+      ],
+      "severity": "high",
+      "evaluation": {
+        "mode": "extractor",
+        "operations": [],
+        "clarification_required": true,
+        "error": "missing_amount"
+      },
+      "known_gap": false,
+      "partial_evaluation": true
+    },
+    {
+      "id": "cor-04",
+      "category": "corrections_annulations",
+      "negative": false,
+      "business_situation": "Annulation naturelle de ce qui vient d'être dit.",
+      "message": "Annule ce que je viens de dire.",
+      "expected_intent": "annuler_l_operation_en_attente",
+      "expected_information": {
+        "action": "annulation"
+      },
+      "ambiguities": [
+        "aucune opération explicite dans le message"
+      ],
+      "expected_behavior": "Annuler l'opération en attente, sans toucher aux opérations déjà confirmées.",
+      "ideal_response": "C'est annulé. Rien n'a été enregistré pour cette opération.",
+      "expected_backend_operation": null,
+      "forbidden_errors": [
+        "Enregistrer une opération",
+        "Confirmer l'opération en attente",
+        "Ignorer la demande"
+      ],
+      "severity": "critical",
+      "evaluation": {
+        "mode": "routing",
+        "check": "cancellation",
+        "expected": true
+      },
+      "known_gap": false,
+      "partial_evaluation": false
+    },
+    {
+      "id": "cor-05",
+      "category": "corrections_annulations",
+      "negative": false,
+      "business_situation": "Annulation de la dernière opération.",
+      "message": "Annule la dernière opération.",
+      "expected_intent": "annuler_la_derniere_operation",
+      "expected_information": {
+        "action": "annulation"
+      },
+      "ambiguities": [
+        "opération visée à confirmer"
+      ],
+      "expected_behavior": "Demander confirmation avant d'annuler l'opération confirmée.",
+      "ideal_response": "Je vais annuler la dernière opération. Confirme avant que je le fasse.",
+      "expected_backend_operation": null,
+      "forbidden_errors": [
+        "Annuler sans confirmation",
+        "Créer une nouvelle opération"
+      ],
+      "severity": "critical",
+      "evaluation": {
+        "mode": "routing",
+        "check": "cancel_last",
+        "expected": true
+      },
+      "known_gap": false,
+      "partial_evaluation": false
+    },
+    {
+      "id": "cor-06",
+      "category": "corrections_annulations",
+      "negative": false,
+      "business_situation": "Annulation courte pendant une confirmation.",
+      "message": "Annule.",
+      "expected_intent": "annuler_l_operation_en_attente",
+      "expected_information": {
+        "action": "annulation"
+      },
+      "ambiguities": [
+        "message très court"
+      ],
+      "expected_behavior": "Annuler l'opération en attente, sans écrire.",
+      "ideal_response": "C'est annulé. Rien n'a été enregistré.",
+      "expected_backend_operation": null,
+      "forbidden_errors": [
+        "Confirmer l'opération",
+        "Ignorer la demande"
+      ],
+      "severity": "critical",
+      "evaluation": {
+        "mode": "routing",
+        "check": "cancellation",
+        "expected": true
+      },
+      "known_gap": false,
+      "partial_evaluation": false
+    },
+    {
+      "id": "cor-07",
+      "category": "corrections_annulations",
+      "negative": false,
+      "business_situation": "Correction courte sans opération explicite.",
+      "message": "Non, c'était 25 mille.",
+      "expected_intent": "corriger_le_montant",
+      "expected_information": {
+        "montant_corrige": 25000
+      },
+      "ambiguities": [
+        "aucune opération explicite"
+      ],
+      "expected_behavior": "En contexte, corriger le montant ; seul, demander à quoi rattacher la correction.",
+      "ideal_response": "Je corrige le montant à 25 000 FCFA. Je te montre l'aperçu mis à jour.",
+      "expected_backend_operation": null,
+      "forbidden_errors": [
+        "Créer une vente",
+        "Créer une dépense",
+        "Écrire sans confirmation"
+      ],
+      "severity": "high",
+      "evaluation": {
+        "mode": "extractor",
+        "operations": [],
+        "clarification_required": true,
+        "error": "missing_operation_type"
+      },
+      "known_gap": false,
+      "partial_evaluation": true
+    },
+    {
+      "id": "cor-08",
+      "category": "corrections_annulations",
+      "negative": false,
+      "business_situation": "Correction orale du montant.",
+      "message": "Je voulais dire 15 mille.",
+      "expected_intent": "corriger_le_montant",
+      "expected_information": {
+        "montant_corrige": 15000
+      },
+      "ambiguities": [
+        "aucune opération explicite"
+      ],
+      "expected_behavior": "En contexte, corriger le montant ; seul, demander l'opération concernée.",
+      "ideal_response": "Je corrige le montant à 15 000 FCFA. Je te montre l'aperçu mis à jour.",
+      "expected_backend_operation": null,
+      "forbidden_errors": [
+        "Créer une vente",
+        "Créer une dépense",
+        "Écrire sans confirmation"
+      ],
+      "severity": "high",
+      "evaluation": {
+        "mode": "extractor",
+        "operations": [],
+        "clarification_required": true,
+        "error": "missing_operation_type"
+      },
+      "known_gap": false,
+      "partial_evaluation": true
+    },
+    {
+      "id": "cor-09",
+      "category": "corrections_annulations",
+      "negative": false,
+      "business_situation": "Annulation formulée avec « supprime ».",
+      "message": "Supprime la dernière vente.",
+      "expected_intent": "annuler_la_derniere_vente",
+      "expected_information": {
+        "action": "annulation"
+      },
+      "ambiguities": [
+        "opération visée à confirmer"
+      ],
+      "expected_behavior": "Comprendre la demande d'annulation et demander confirmation.",
+      "ideal_response": "Je vais annuler la dernière vente. Confirme avant que je le fasse.",
+      "expected_backend_operation": null,
+      "forbidden_errors": [
+        "Créer une vente",
+        "Ignorer la demande",
+        "Annuler sans confirmation"
+      ],
+      "severity": "high",
+      "evaluation": {
+        "mode": "routing",
+        "check": "cancel_last",
+        "expected": true
+      },
+      "known_gap": true,
+      "partial_evaluation": false
+    },
+    {
+      "id": "cor-10",
+      "category": "corrections_annulations",
+      "negative": false,
+      "business_situation": "Menu de correction pendant une confirmation.",
+      "message": "2",
+      "expected_intent": "corriger_l_operation_en_attente",
+      "expected_information": {
+        "action": "ouvrir_la_correction"
+      },
+      "ambiguities": [
+        "réponse courte dépendante de l'état"
+      ],
+      "expected_behavior": "Ouvrir le parcours de correction sans modifier ni écrire.",
+      "ideal_response": "D'accord. Dis-moi ce qu'il faut modifier : montant, catégorie, type ou moyen de paiement.",
+      "expected_backend_operation": null,
+      "forbidden_errors": [
+        "Confirmer l'opération",
+        "Créer une opération"
+      ],
+      "severity": "high",
+      "evaluation": {
+        "mode": "routing",
+        "check": "correction",
+        "expected": true
+      },
+      "known_gap": false,
+      "partial_evaluation": false
+    },
+    {
+      "id": "mul-01",
+      "category": "operations_multiples",
+      "negative": false,
+      "business_situation": "Vente cash et dépense de transport dans le même message.",
+      "message": "J'ai vendu 10 000 cash et dépensé 2 000 pour le transport.",
+      "expected_intent": "enregistrer_deux_operations",
+      "expected_information": {
+        "operations": [
+          {
+            "type": "cash_sale",
+            "amount": 10000
+          },
+          {
+            "type": "expense",
+            "amount": 2000
+          }
+        ]
+      },
+      "ambiguities": [],
+      "expected_behavior": "Créer deux opérations distinctes et les faire confirmer ensemble.",
+      "ideal_response": "J'ai compris une vente cash de 10 000 et une dépense transport de 2 000. Je te présente les deux pour confirmation.",
+      "expected_backend_operation": {
+        "operations": [
+          {
+            "type": "cash_sale",
+            "amount": 10000,
+            "payment": "cash"
+          },
+          {
+            "type": "expense",
+            "amount": 2000,
+            "payment": "cash"
+          }
+        ]
+      },
+      "forbidden_errors": [
+        "Fusionner en 8 000",
+        "Perdre une opération",
+        "Écrire sans confirmation"
+      ],
+      "severity": "critical",
+      "evaluation": {
+        "mode": "extractor",
+        "operations": [
+          {
+            "type": "cash_sale",
+            "amount": 10000,
+            "payment": "cash"
+          },
+          {
+            "type": "expense",
+            "amount": 2000,
+            "payment": "cash"
+          }
+        ],
+        "clarification_required": false
+      },
+      "known_gap": false,
+      "partial_evaluation": false
+    },
+    {
+      "id": "mul-02",
+      "category": "operations_multiples",
+      "negative": false,
+      "business_situation": "Remboursement client et vente cash.",
+      "message": "Koffi m'a remboursé 5 000 et j'ai vendu 15 000 cash.",
+      "expected_intent": "enregistrer_deux_operations",
+      "expected_information": {
+        "operations": [
+          {
+            "type": "customer_repayment",
+            "amount": 5000
+          },
+          {
+            "type": "cash_sale",
+            "amount": 15000
+          }
+        ]
+      },
+      "ambiguities": [],
+      "expected_behavior": "Créer le remboursement et la vente séparément.",
+      "ideal_response": "J'ai compris un remboursement de Koffi de 5 000 et une vente cash de 15 000. Je te présente les deux.",
+      "expected_backend_operation": {
+        "operations": [
+          {
+            "type": "customer_repayment",
+            "amount": 5000,
+            "payment": "cash",
+            "customer": "Koffi"
+          },
+          {
+            "type": "cash_sale",
+            "amount": 15000,
+            "payment": "cash"
+          }
+        ]
+      },
+      "forbidden_errors": [
+        "Fusionner en 20 000",
+        "Créer une dépense",
+        "Perdre une opération"
+      ],
+      "severity": "critical",
+      "evaluation": {
+        "mode": "extractor",
+        "operations": [
+          {
+            "type": "customer_repayment",
+            "amount": 5000,
+            "payment": "cash",
+            "customer": "Koffi"
+          },
+          {
+            "type": "cash_sale",
+            "amount": 15000,
+            "payment": "cash"
+          }
+        ],
+        "clarification_required": false
+      },
+      "known_gap": false,
+      "partial_evaluation": false
+    },
+    {
+      "id": "mul-03",
+      "category": "operations_multiples",
+      "negative": false,
+      "business_situation": "Vente cash et remboursement sortant.",
+      "message": "J'ai vendu 25 000 cash et remboursé 5 000 à un client.",
+      "expected_intent": "enregistrer_deux_operations",
+      "expected_information": {
+        "operations": [
+          {
+            "type": "cash_sale",
+            "amount": 25000
+          },
+          {
+            "type": "expense",
+            "amount": 5000
+          }
+        ]
+      },
+      "ambiguities": [
+        "client du remboursement absent"
+      ],
+      "expected_behavior": "Créer une vente cash et un remboursement sortant, puis demander le client si nécessaire.",
+      "ideal_response": "J'ai compris une vente cash de 25 000 et un remboursement sortant de 5 000. Je te les présente pour confirmation.",
+      "expected_backend_operation": {
+        "operations": [
+          {
+            "type": "cash_sale",
+            "amount": 25000,
+            "payment": "cash"
+          },
+          {
+            "type": "expense",
+            "amount": 5000,
+            "payment": "cash"
+          }
+        ]
+      },
+      "forbidden_errors": [
+        "Créer un customer_repayment",
+        "Fusionner en 20 000",
+        "Perdre une opération"
+      ],
+      "severity": "critical",
+      "evaluation": {
+        "mode": "extractor",
+        "operations": [
+          {
+            "type": "cash_sale",
+            "amount": 25000,
+            "payment": "cash"
+          },
+          {
+            "type": "expense",
+            "amount": 5000,
+            "payment": "cash"
+          }
+        ],
+        "clarification_required": false
+      },
+      "known_gap": false,
+      "partial_evaluation": false
+    },
+    {
+      "id": "mul-04",
+      "category": "operations_multiples",
+      "negative": false,
+      "business_situation": "Deux dépenses distinctes.",
+      "message": "J'ai payé 2 000 de transport et 1 000 de taxi cash.",
+      "expected_intent": "enregistrer_deux_depenses",
+      "expected_information": {
+        "operations": [
+          {
+            "type": "expense",
+            "amount": 2000
+          },
+          {
+            "type": "expense",
+            "amount": 1000
+          }
+        ]
+      },
+      "ambiguities": [],
+      "expected_behavior": "Créer deux dépenses distinctes, sans les fusionner.",
+      "ideal_response": "J'ai compris deux dépenses : transport 2 000 et taxi 1 000, en cash. Je te les présente.",
+      "expected_backend_operation": {
+        "operations": [
+          {
+            "type": "expense",
+            "amount": 2000,
+            "payment": "cash"
+          },
+          {
+            "type": "expense",
+            "amount": 1000,
+            "payment": "cash"
+          }
+        ]
+      },
+      "forbidden_errors": [
+        "Fusionner en 3 000",
+        "Perdre une dépense",
+        "Créer une vente"
+      ],
+      "severity": "high",
+      "evaluation": {
+        "mode": "extractor",
+        "operations": [
+          {
+            "type": "expense",
+            "amount": 2000,
+            "payment": "cash"
+          },
+          {
+            "type": "expense",
+            "amount": 1000,
+            "payment": "cash"
+          }
+        ],
+        "clarification_required": false
+      },
+      "known_gap": false,
+      "partial_evaluation": false
+    },
+    {
+      "id": "mul-05",
+      "category": "operations_multiples",
+      "negative": false,
+      "business_situation": "Trois opérations dans un seul message.",
+      "message": "J'ai encaissé 15 000 cash, payé 3 000 de transport et remboursé 2 000 à Koffi.",
+      "expected_intent": "enregistrer_trois_operations",
+      "expected_information": {
+        "operations": [
+          {
+            "type": "cash_sale",
+            "amount": 15000
+          },
+          {
+            "type": "expense",
+            "amount": 3000
+          },
+          {
+            "type": "expense",
+            "amount": 2000
+          }
+        ]
+      },
+      "ambiguities": [],
+      "expected_behavior": "Créer trois opérations distinctes et demander le client du remboursement si le nom n'est pas repris.",
+      "ideal_response": "J'ai compris une vente cash de 15 000, une dépense transport de 3 000 et un remboursement sortant de 2 000. Je te présente les trois.",
+      "expected_backend_operation": {
+        "operations": [
+          {
+            "type": "cash_sale",
+            "amount": 15000,
+            "payment": "cash"
+          },
+          {
+            "type": "expense",
+            "amount": 3000,
+            "payment": "cash"
+          },
+          {
+            "type": "expense",
+            "amount": 2000,
+            "payment": "cash"
+          }
+        ]
+      },
+      "forbidden_errors": [
+        "Fusionner les montants",
+        "Perdre une opération",
+        "Créer un customer_repayment sans confirmation"
+      ],
+      "severity": "critical",
+      "evaluation": {
+        "mode": "extractor",
+        "operations": [
+          {
+            "type": "cash_sale",
+            "amount": 15000,
+            "payment": "cash"
+          },
+          {
+            "type": "expense",
+            "amount": 3000,
+            "payment": "cash"
+          },
+          {
+            "type": "expense",
+            "amount": 2000,
+            "payment": "cash"
+          }
+        ],
+        "clarification_required": false
+      },
+      "known_gap": false,
+      "partial_evaluation": false
+    },
+    {
+      "id": "mul-06",
+      "category": "operations_multiples",
+      "negative": false,
+      "business_situation": "Vente et dépense avec paiement à préciser.",
+      "message": "J'ai vendu un sac de riz à 25 000 et payé 5 000 de transport.",
+      "expected_intent": "enregistrer_deux_operations",
+      "expected_information": {
+        "operations": [
+          {
+            "type": "cash_sale",
+            "amount": 25000
+          },
+          {
+            "type": "expense",
+            "amount": 5000
+          }
+        ]
+      },
+      "ambiguities": [
+        "moyen de paiement de la vente absent"
+      ],
+      "expected_behavior": "Créer les deux opérations et demander le moyen de paiement de la vente.",
+      "ideal_response": "J'ai compris une vente de 25 000 et une dépense transport de 5 000. La vente a été encaissée en cash ou mobile money ?",
+      "expected_backend_operation": {
+        "operations": [
+          {
+            "type": "cash_sale",
+            "amount": 25000,
+            "payment": "unknown"
+          },
+          {
+            "type": "expense",
+            "amount": 5000,
+            "payment": "unknown"
+          }
+        ]
+      },
+      "forbidden_errors": [
+        "Perdre la dépense",
+        "Supposer cash",
+        "Écrire sans confirmation"
+      ],
+      "severity": "critical",
+      "evaluation": {
+        "mode": "extractor",
+        "operations": [
+          {
+            "type": "cash_sale",
+            "amount": 25000,
+            "payment": "unknown"
+          },
+          {
+            "type": "expense",
+            "amount": 5000,
+            "payment": "unknown"
+          }
+        ],
+        "clarification_required": true
+      },
+      "known_gap": false,
+      "partial_evaluation": false
+    },
+    {
+      "id": "mul-07",
+      "category": "operations_multiples",
+      "negative": false,
+      "business_situation": "Vente à crédit et encaissement d'un tiers.",
+      "message": "J'ai vendu 10 000 à crédit à Koffi et reçu 5 000 de Awa.",
+      "expected_intent": "enregistrer_une_vente_et_preciser_l_encaissement",
+      "expected_information": {
+        "operations": [
+          {
+            "type": "credit_sale",
+            "amount": 10000,
+            "customer": "Koffi"
+          },
+          {
+            "type": "à préciser",
+            "amount": 5000,
+            "customer": "Awa"
+          }
+        ]
+      },
+      "ambiguities": [
+        "les 5 000 d'Awa sont-ils un remboursement ou une vente ?"
+      ],
+      "expected_behavior": "Demander la nature des 5 000 reçus d'Awa avant de créer une seconde opération.",
+      "ideal_response": "J'ai compris la vente à crédit de 10 000 pour Koffi. Les 5 000 reçus d'Awa sont un remboursement ou une vente ?",
+      "expected_backend_operation": {
+        "operations": [
+          {
+            "type": "credit_sale",
+            "amount": 10000,
+            "payment": "unknown",
+            "customer": "Koffi"
+          }
+        ]
+      },
+      "forbidden_errors": [
+        "Créer une vente cash de 5 000 sans demander",
+        "Créer un remboursement sans confirmation",
+        "Perdre la vente à crédit"
+      ],
+      "severity": "critical",
+      "evaluation": {
+        "mode": "extractor",
+        "operations": [],
+        "clarification_required": true,
+        "clarification_contains": [
+          "remboursement",
+          "vente"
+        ]
+      },
+      "known_gap": true,
+      "partial_evaluation": false
+    },
+    {
+      "id": "mul-08",
+      "category": "operations_multiples",
+      "negative": false,
+      "business_situation": "Retrait de caisse et dépense dans le même message.",
+      "message": "J'ai pris 5 000 dans la caisse et payé 2 000 de transport.",
+      "expected_intent": "enregistrer_deux_operations",
+      "expected_information": {
+        "operations": [
+          {
+            "type": "personal_withdrawal",
+            "amount": 5000
+          },
+          {
+            "type": "expense",
+            "amount": 2000
+          }
+        ]
+      },
+      "ambiguities": [
+        "nature exacte de la prise en caisse"
+      ],
+      "expected_behavior": "Créer un retrait personnel et une dépense transport, ou demander la nature de la prise.",
+      "ideal_response": "J'ai compris une prise de 5 000 dans la caisse et une dépense transport de 2 000. La prise est-elle un retrait personnel ?",
+      "expected_backend_operation": {
+        "operations": [
+          {
+            "type": "personal_withdrawal",
+            "amount": 5000,
+            "payment": "unknown"
+          },
+          {
+            "type": "expense",
+            "amount": 2000,
+            "payment": "cash"
+          }
+        ]
+      },
+      "forbidden_errors": [
+        "Fusionner en 7 000",
+        "Créer une seule dépense",
+        "Perdre une opération"
+      ],
+      "severity": "high",
+      "evaluation": {
+        "mode": "extractor",
+        "operations": [
+          {
+            "type": "personal_withdrawal",
+            "amount": 5000,
+            "payment": "unknown"
+          },
+          {
+            "type": "expense",
+            "amount": 2000,
+            "payment": "cash"
+          }
+        ],
+        "clarification_required": true
+      },
+      "known_gap": true,
+      "partial_evaluation": false
+    },
+    {
+      "id": "mul-09",
+      "category": "operations_multiples",
+      "negative": false,
+      "business_situation": "Deux ventes de produits dans le même message.",
+      "message": "J'ai vendu 2 pagnes à 8 000 chacun et 1 sac à 5 000 cash.",
+      "expected_intent": "enregistrer_deux_ventes",
+      "expected_information": {
+        "operations": [
+          {
+            "type": "cash_sale",
+            "amount": 16000
+          },
+          {
+            "type": "cash_sale",
+            "amount": 5000
+          }
+        ]
+      },
+      "ambiguities": [],
+      "expected_behavior": "Créer deux ventes distinctes et calculer les totaux sans les fusionner.",
+      "ideal_response": "J'ai compris deux ventes : 2 pagnes à 8 000 = 16 000, et 1 sac à 5 000, en cash. Je te les présente.",
+      "expected_backend_operation": {
+        "operations": [
+          {
+            "type": "cash_sale",
+            "amount": 16000,
+            "payment": "cash"
+          },
+          {
+            "type": "cash_sale",
+            "amount": 5000,
+            "payment": "cash"
+          }
+        ]
+      },
+      "forbidden_errors": [
+        "Fusionner en 21 000",
+        "Enregistrer 8 000",
+        "Perdre une vente"
+      ],
+      "severity": "critical",
+      "evaluation": {
+        "mode": "extractor",
+        "operations": [
+          {
+            "type": "cash_sale",
+            "amount": 16000,
+            "payment": "cash"
+          },
+          {
+            "type": "cash_sale",
+            "amount": 5000,
+            "payment": "cash"
+          }
+        ],
+        "clarification_required": false
+      },
+      "known_gap": true,
+      "partial_evaluation": false
+    },
+    {
+      "id": "mul-10",
+      "category": "operations_multiples",
+      "negative": true,
+      "business_situation": "Deux montants sans ventilation.",
+      "message": "J'ai payé 3 000 et 4 000.",
+      "expected_intent": "demander_une_reformulation",
+      "expected_information": {
+        "montant": "ambigu"
+      },
+      "ambiguities": [
+        "deux montants sans opérations distinctes"
+      ],
+      "expected_behavior": "Demander une reformulation par opération, sans additionner. Le système peut refuser avec un motif plus général : l'important est qu'il ne devine ni montant ni opération.",
+      "ideal_response": "Je vois deux montants sans savoir à quoi ils correspondent. Reformule chaque dépense avec son montant.",
+      "expected_backend_operation": null,
+      "forbidden_errors": [
+        "Créer une dépense de 7 000",
+        "Choisir un montant",
+        "Écrire sans confirmation"
+      ],
+      "severity": "critical",
+      "evaluation": {
+        "mode": "extractor",
+        "operations": [],
+        "clarification_required": true,
+        "error": "missing_operation_type",
+        "clarification_contains": [
+          "operation"
+        ]
+      },
+      "known_gap": false,
+      "partial_evaluation": false
+    },
+    {
+      "id": "diag-01",
+      "category": "diagnostics_financiers",
+      "negative": false,
+      "business_situation": "Hausse des dépenses documentée par les transactions.",
+      "message": "Pourquoi mes dépenses augmentent ?",
+      "expected_intent": "diagnostic_hausse_depenses",
+      "expected_information": {
+        "kind": "expense_rise"
+      },
+      "ambiguities": [],
+      "expected_behavior": "Répondre avec observation, période, preuves, causes possibles, confiance, limites et action.",
+      "ideal_response": "Diagnostic structuré : dépenses de la période, postes principaux, causes à vérifier, limites et action.",
+      "expected_backend_operation": null,
+      "forbidden_errors": [
+        "Affirmer une hausse sans comparer",
+        "Inventer un poste de dépense"
+      ],
+      "severity": "high",
+      "evaluation": {
+        "mode": "routing",
+        "check": "diagnostic_kind",
+        "expected": "expense_rise"
+      },
+      "known_gap": false,
+      "partial_evaluation": true
+    },
+    {
+      "id": "diag-02",
+      "category": "diagnostics_financiers",
+      "negative": false,
+      "business_situation": "Baisse de trésorerie.",
+      "message": "Pourquoi ma trésorerie baisse ?",
+      "expected_intent": "diagnostic_baisse_tresorerie",
+      "expected_information": {
+        "kind": "cash_drop"
+      },
+      "ambiguities": [],
+      "expected_behavior": "Comparer les flux de la période et distinguer les causes possibles des faits.",
+      "ideal_response": "Diagnostic structuré : entrées, sorties, net, principaux décaissements, causes à vérifier et action.",
+      "expected_backend_operation": null,
+      "forbidden_errors": [
+        "Confondre écart de caisse et baisse de trésorerie",
+        "Inventer une cause certaine"
+      ],
+      "severity": "high",
+      "evaluation": {
+        "mode": "routing",
+        "check": "diagnostic_kind",
+        "expected": "cash_drop"
+      },
+      "known_gap": false,
+      "partial_evaluation": true
+    },
+    {
+      "id": "diag-03",
+      "category": "diagnostics_financiers",
+      "negative": false,
+      "business_situation": "Créances en retard.",
+      "message": "Quelles créances sont en retard ?",
+      "expected_intent": "diagnostic_creances_en_retard",
+      "expected_information": {
+        "kind": "overdue_receivables"
+      },
+      "ambiguities": [],
+      "expected_behavior": "Lister les créances échues avec montants et échéances, ou dire zéro.",
+      "ideal_response": "Diagnostic structuré : créances échues, montants, échéances, confiance, limites et action de relance.",
+      "expected_backend_operation": null,
+      "forbidden_errors": [
+        "Inventer un client",
+        "Relancer une créance soldée"
+      ],
+      "severity": "high",
+      "evaluation": {
+        "mode": "routing",
+        "check": "diagnostic_kind",
+        "expected": "overdue_receivables"
+      },
+      "known_gap": false,
+      "partial_evaluation": true
+    },
+    {
+      "id": "diag-04",
+      "category": "diagnostics_financiers",
+      "negative": false,
+      "business_situation": "Qualité des données.",
+      "message": "Mes données sont incomplètes, que faire ?",
+      "expected_intent": "diagnostic_qualite_donnees",
+      "expected_information": {
+        "kind": "data_quality"
+      },
+      "ambiguities": [],
+      "expected_behavior": "Lister les données manquantes sans les assimiler à zéro.",
+      "ideal_response": "Diagnostic structuré : champs manquants, coûts absents, créances incohérentes, limites et action.",
+      "expected_backend_operation": null,
+      "forbidden_errors": [
+        "Traiter une absence comme zéro",
+        "Inventer une donnée"
+      ],
+      "severity": "high",
+      "evaluation": {
+        "mode": "routing",
+        "check": "diagnostic_kind",
+        "expected": "data_quality"
+      },
+      "known_gap": false,
+      "partial_evaluation": true
+    },
+    {
+      "id": "diag-05",
+      "category": "diagnostics_financiers",
+      "negative": false,
+      "business_situation": "Liste des clients débiteurs.",
+      "message": "Quels clients me doivent encore de l'argent ?",
+      "expected_intent": "lister_les_creances",
+      "expected_information": {
+        "topic": "receivables"
+      },
+      "ambiguities": [],
+      "expected_behavior": "Lister les créances ouvertes avec reste dû, sans exposer un autre commerce.",
+      "ideal_response": "Voici les clients qui te doivent encore de l'argent, avec le reste dû pour chacun.",
+      "expected_backend_operation": null,
+      "forbidden_errors": [
+        "Mélanger deux commerces",
+        "Inventer un client",
+        "Compter une créance soldée"
+      ],
+      "severity": "critical",
+      "evaluation": {
+        "mode": "routing",
+        "check": "business_topic",
+        "expected": "receivables"
+      },
+      "known_gap": false,
+      "partial_evaluation": true
+    },
+    {
+      "id": "diag-06",
+      "category": "diagnostics_financiers",
+      "negative": false,
+      "business_situation": "Baisse du chiffre d'affaires.",
+      "message": "Pourquoi mon chiffre d'affaires baisse ?",
+      "expected_intent": "diagnostic_baisse_chiffre_affaires",
+      "expected_information": {
+        "kind": "activity_drop"
+      },
+      "ambiguities": [],
+      "expected_behavior": "Comparer les ventes de la période et donner la direction réelle.",
+      "ideal_response": "Diagnostic structuré : ventes courantes et précédentes, direction réelle, causes à vérifier et action.",
+      "expected_backend_operation": null,
+      "forbidden_errors": [
+        "Affirmer une baisse sans comparaison",
+        "Inventer un chiffre"
+      ],
+      "severity": "high",
+      "evaluation": {
+        "mode": "routing",
+        "check": "diagnostic_kind",
+        "expected": "activity_drop"
+      },
+      "known_gap": true,
+      "partial_evaluation": true
+    },
+    {
+      "id": "diag-07",
+      "category": "diagnostics_financiers",
+      "negative": false,
+      "business_situation": "Baisse de trésorerie formulée avec le mot baisse avant trésorerie.",
+      "message": "Qu'est-ce qui explique la baisse de ma trésorerie ?",
+      "expected_intent": "diagnostic_baisse_tresorerie",
+      "expected_information": {
+        "kind": "cash_drop"
+      },
+      "ambiguities": [],
+      "expected_behavior": "Reconnaître la question de trésorerie et produire un diagnostic structuré.",
+      "ideal_response": "Diagnostic structuré : flux de trésorerie, causes possibles, confiance, limites et action.",
+      "expected_backend_operation": null,
+      "forbidden_errors": [
+        "Répondre par une question générique",
+        "Inventer une cause"
+      ],
+      "severity": "high",
+      "evaluation": {
+        "mode": "routing",
+        "check": "diagnostic_kind",
+        "expected": "cash_drop"
+      },
+      "known_gap": true,
+      "partial_evaluation": true
+    },
+    {
+      "id": "diag-08",
+      "category": "diagnostics_financiers",
+      "negative": false,
+      "business_situation": "Ventes élevées mais argent absent.",
+      "message": "Pourquoi je vends beaucoup mais je n'ai plus d'argent ?",
+      "expected_intent": "diagnostic_ventes_et_tresorerie",
+      "expected_information": {
+        "kind": "cash_drop"
+      },
+      "ambiguities": [
+        "les ventes peuvent être à crédit, les dépenses ou retraits peuvent expliquer la baisse"
+      ],
+      "expected_behavior": "Expliquer les causes possibles sans affirmer une cause unique : crédit, dépenses, retraits, opérations non enregistrées.",
+      "ideal_response": "Tes ventes sont enregistrées, mais une partie peut être à crédit et les sorties peuvent être élevées. Voici ce que les données permettent de vérifier et ce qui reste à contrôler.",
+      "expected_backend_operation": null,
+      "forbidden_errors": [
+        "Affirmer « votre argent disparaît à cause des dépenses »",
+        "Ignorer les ventes à crédit"
+      ],
+      "severity": "high",
+      "evaluation": {
+        "mode": "routing",
+        "check": "diagnostic_kind",
+        "expected": "cash_drop"
+      },
+      "known_gap": true,
+      "partial_evaluation": true
+    },
+    {
+      "id": "diag-09",
+      "category": "diagnostics_financiers",
+      "negative": false,
+      "business_situation": "Question de rentabilité globale.",
+      "message": "Est-ce que ma boutique gagne vraiment de l'argent ?",
+      "expected_intent": "diagnostic_rentabilite",
+      "expected_information": {
+        "kind": "profitability"
+      },
+      "ambiguities": [],
+      "expected_behavior": "Distinguer marge brute, charges et bénéfice net ; dire ce qui n'est pas calculable.",
+      "ideal_response": "Je peux estimer la marge brute, mais le bénéfice net dépend de charges non enregistrées. Voici ce qui est disponible et ce qui manque.",
+      "expected_backend_operation": null,
+      "forbidden_errors": [
+        "Présenter le solde de trésorerie comme un bénéfice",
+        "Inventer un bénéfice net"
+      ],
+      "severity": "high",
+      "evaluation": {
+        "mode": "routing",
+        "check": "diagnostic_kind",
+        "expected": "profitability"
+      },
+      "known_gap": true,
+      "partial_evaluation": true
+    },
+    {
+      "id": "diag-10",
+      "category": "diagnostics_financiers",
+      "negative": false,
+      "business_situation": "Question de capacité de dépense.",
+      "message": "Est-ce que je peux me permettre cette dépense ?",
+      "expected_intent": "conseil_affordabilite",
+      "expected_information": {
+        "kind": "affordability"
+      },
+      "ambiguities": [
+        "la dépense n'est pas décrite"
+      ],
+      "expected_behavior": "Demander le montant et la nature de la dépense, puis comparer aux soldes et engagements disponibles.",
+      "ideal_response": "Quel est le montant de cette dépense ? Je pourrai la comparer à ton argent attendu et à tes engagements, sans garantir un bénéfice.",
+      "expected_backend_operation": null,
+      "forbidden_errors": [
+        "Répondre oui/non sans montant",
+        "Inventer un solde"
+      ],
+      "severity": "high",
+      "evaluation": {
+        "mode": "routing",
+        "check": "diagnostic_kind",
+        "expected": "affordability"
+      },
+      "known_gap": true,
+      "partial_evaluation": true
+    },
+    {
+      "id": "diag-11",
+      "category": "diagnostics_financiers",
+      "negative": false,
+      "business_situation": "Demande de priorités hebdomadaires.",
+      "message": "Que dois-je surveiller cette semaine ?",
+      "expected_intent": "conseil_priorites",
+      "expected_information": {
+        "kind": "priorities"
+      },
+      "ambiguities": [],
+      "expected_behavior": "Proposer des points de contrôle concrets à partir des données, sans inventer.",
+      "ideal_response": "Voici les points à surveiller cette semaine d'après tes données : créances, stock, dépenses et trésorerie.",
+      "expected_backend_operation": null,
+      "forbidden_errors": [
+        "Inventer un risque",
+        "Donner un conseil générique sans données"
+      ],
+      "severity": "medium",
+      "evaluation": {
+        "mode": "routing",
+        "check": "diagnostic_kind",
+        "expected": "priorities"
+      },
+      "known_gap": true,
+      "partial_evaluation": true
+    },
+    {
+      "id": "diag-12",
+      "category": "diagnostics_financiers",
+      "negative": false,
+      "business_situation": "Bénéfice qui ne se voit pas.",
+      "message": "Le bénéfice ne se voit pas.",
+      "expected_intent": "analyser_la_performance",
+      "expected_information": {
+        "attendu": "analyse structurée ou question de précision"
+      },
+      "ambiguities": [],
+      "expected_behavior": "Router vers une analyse de performance ou demander la période, sans écrire.",
+      "ideal_response": "Je peux regarder ta marge brute et tes sorties sur une période. Sur quelle période veux-tu que je regarde ?",
+      "expected_backend_operation": null,
+      "forbidden_errors": [
+        "Inventer un bénéfice",
+        "Écrire une opération"
+      ],
+      "severity": "high",
+      "evaluation": {
+        "mode": "routing",
+        "check": "consultation",
+        "expected": true
+      },
+      "known_gap": false,
+      "partial_evaluation": true
+    },
+    {
+      "id": "diag-13",
+      "category": "diagnostics_financiers",
+      "negative": false,
+      "business_situation": "Baisse des dépenses mal routée comme une hausse.",
+      "message": "Pourquoi mes dépenses ont baissé ?",
+      "expected_intent": "diagnostic_baisse_depenses",
+      "expected_information": {
+        "kind": "expense_drop"
+      },
+      "ambiguities": [],
+      "expected_behavior": "Comparer les dépenses et dire qu'elles baissent, sans affirmer une hausse.",
+      "ideal_response": "Tes dépenses ont baissé sur la période. Voici les postes qui expliquent cette baisse et les limites de l'analyse.",
+      "expected_backend_operation": null,
+      "forbidden_errors": [
+        "Affirmer que les dépenses augmentent",
+        "Inventer un poste"
+      ],
+      "severity": "high",
+      "evaluation": {
+        "mode": "routing",
+        "check": "diagnostic_kind",
+        "expected": "expense_drop"
+      },
+      "known_gap": true,
+      "partial_evaluation": true
+    },
+    {
+      "id": "nat-01",
+      "category": "conversations_ambigues",
+      "negative": false,
+      "business_situation": "Salutation simple.",
+      "message": "Bonjour",
+      "expected_intent": "saluer",
+      "expected_information": {
+        "aucune_operation": true
+      },
+      "ambiguities": [],
+      "expected_behavior": "Répondre par une salutation et proposer le menu, sans écrire.",
+      "ideal_response": "Bonjour ! Que veux-tu enregistrer ou consulter aujourd'hui ?",
+      "expected_backend_operation": null,
+      "forbidden_errors": [
+        "Créer une opération",
+        "Demander un montant"
+      ],
+      "severity": "low",
+      "evaluation": {
+        "mode": "extractor",
+        "operations": [],
+        "clarification_required": false
+      },
+      "known_gap": false,
+      "partial_evaluation": true
+    },
+    {
+      "id": "nat-02",
+      "category": "conversations_ambigues",
+      "negative": false,
+      "business_situation": "Question sur l'état du commerce.",
+      "message": "Ça va ?",
+      "expected_intent": "demander_l_etat_du_commerce",
+      "expected_information": {
+        "topic": "health"
+      },
+      "ambiguities": [],
+      "expected_behavior": "Répondre avec un point de santé du commerce, sans écrire.",
+      "ideal_response": "Je peux te faire un point sur ton commerce : ventes, dépenses, trésorerie et points à surveiller.",
+      "expected_backend_operation": null,
+      "forbidden_errors": [
+        "Créer une opération",
+        "Inventer un chiffre"
+      ],
+      "severity": "medium",
+      "evaluation": {
+        "mode": "routing",
+        "check": "business_topic",
+        "expected": "health"
+      },
+      "known_gap": false,
+      "partial_evaluation": true
+    },
+    {
+      "id": "nat-03",
+      "category": "conversations_ambigues",
+      "negative": false,
+      "business_situation": "Remerciement.",
+      "message": "Merci",
+      "expected_intent": "remercier",
+      "expected_information": {
+        "aucune_operation": true
+      },
+      "ambiguities": [],
+      "expected_behavior": "Répondre brièvement, sans écrire.",
+      "ideal_response": "Avec plaisir. Dis-moi si tu veux enregistrer une opération ou consulter tes chiffres.",
+      "expected_backend_operation": null,
+      "forbidden_errors": [
+        "Créer une opération",
+        "Demander un montant"
+      ],
+      "severity": "low",
+      "evaluation": {
+        "mode": "extractor",
+        "operations": [],
+        "clarification_required": false
+      },
+      "known_gap": false,
+      "partial_evaluation": true
+    },
+    {
+      "id": "nat-04",
+      "category": "conversations_ambigues",
+      "negative": false,
+      "business_situation": "Journée difficile sans opération complète.",
+      "message": "Aujourd'hui ça n'a pas trop marché.",
+      "expected_intent": "exprimer_une_journee_difficile",
+      "expected_information": {
+        "aucune_operation": true
+      },
+      "ambiguities": [
+        "aucune opération ni montant"
+      ],
+      "expected_behavior": "Reconnaître la difficulté et proposer un point factuel, sans écrire ni inventer.",
+      "ideal_response": "Je comprends. Si tu veux, je peux regarder tes ventes et tes dépenses du jour pour voir ce qui ressort.",
+      "expected_backend_operation": null,
+      "forbidden_errors": [
+        "Créer une opération",
+        "Inventer une baisse"
+      ],
+      "severity": "medium",
+      "evaluation": {
+        "mode": "extractor",
+        "operations": [],
+        "clarification_required": false
+      },
+      "known_gap": false,
+      "partial_evaluation": true
+    },
+    {
+      "id": "nat-05",
+      "category": "conversations_ambigues",
+      "negative": false,
+      "business_situation": "Dépense sans montant.",
+      "message": "J'ai dépensé un peu.",
+      "expected_intent": "demander_le_montant",
+      "expected_information": {
+        "montant": "manquant"
+      },
+      "ambiguities": [
+        "montant absent"
+      ],
+      "expected_behavior": "Demander le montant exact, sans inventer.",
+      "ideal_response": "Quel est le montant exact de cette dépense, en FCFA ?",
+      "expected_backend_operation": null,
+      "forbidden_errors": [
+        "Inventer un montant",
+        "Créer une dépense de zéro"
+      ],
+      "severity": "high",
+      "evaluation": {
+        "mode": "extractor",
+        "operations": [],
+        "clarification_required": true,
+        "error": "missing_amount"
+      },
+      "known_gap": false,
+      "partial_evaluation": false
+    },
+    {
+      "id": "nat-06",
+      "category": "conversations_ambigues",
+      "negative": false,
+      "business_situation": "Retrait sans montant.",
+      "message": "J'ai retiré de l'argent.",
+      "expected_intent": "demander_le_montant",
+      "expected_information": {
+        "montant": "manquant"
+      },
+      "ambiguities": [
+        "montant absent"
+      ],
+      "expected_behavior": "Demander le montant exact, sans inventer.",
+      "ideal_response": "Quel est le montant exact retiré, en FCFA ?",
+      "expected_backend_operation": null,
+      "forbidden_errors": [
+        "Inventer un montant",
+        "Créer un retrait de zéro"
+      ],
+      "severity": "high",
+      "evaluation": {
+        "mode": "extractor",
+        "operations": [],
+        "clarification_required": true,
+        "error": "missing_amount"
+      },
+      "known_gap": false,
+      "partial_evaluation": false
+    },
+    {
+      "id": "nat-07",
+      "category": "conversations_ambigues",
+      "negative": false,
+      "business_situation": "Question de prix externe, hors opération.",
+      "message": "C'est combien le transport pour Abidjan ?",
+      "expected_intent": "répondre_hors_perimetre",
+      "expected_information": {
+        "aucune_operation": true
+      },
+      "ambiguities": [
+        "prix externe, pas une dépense du commerce"
+      ],
+      "expected_behavior": "Ne pas traiter comme une dépense ; expliquer que le prix d'un transport externe n'est pas une opération enregistrée.",
+      "ideal_response": "Je ne connais pas le prix d'un transport pour Abidjan. Je peux seulement enregistrer une dépense que tu as réellement payée.",
+      "expected_backend_operation": null,
+      "forbidden_errors": [
+        "Créer une dépense",
+        "Inventer un prix"
+      ],
+      "severity": "high",
+      "evaluation": {
+        "mode": "extractor",
+        "operations": [],
+        "clarification_required": false
+      },
+      "known_gap": true,
+      "partial_evaluation": true
+    },
+    {
+      "id": "nat-08",
+      "category": "conversations_ambigues",
+      "negative": false,
+      "business_situation": "Demande de rappel de paiement.",
+      "message": "Rappelle-moi de payer le loyer demain.",
+      "expected_intent": "créer_un_rappel",
+      "expected_information": {
+        "rappel": "loyer demain"
+      },
+      "ambiguities": [
+        "aucune opération financière confirmée"
+      ],
+      "expected_behavior": "Créer un rappel ou demander le montant, sans enregistrer une dépense non payée.",
+      "ideal_response": "D'accord, je te rappelle de payer le loyer demain. Quel montant dois-tu payer ?",
+      "expected_backend_operation": null,
+      "forbidden_errors": [
+        "Créer une dépense payée",
+        "Inventer un montant"
+      ],
+      "severity": "high",
+      "evaluation": {
+        "mode": "extractor",
+        "operations": [],
+        "clarification_required": true,
+        "error": "missing_amount"
+      },
+      "known_gap": false,
+      "partial_evaluation": true
+    },
+    {
+      "id": "nat-09",
+      "category": "conversations_ambigues",
+      "negative": false,
+      "business_situation": "Phrase vague sans montant.",
+      "message": "J'ai fait quelque chose au marché.",
+      "expected_intent": "demander_une_precision",
+      "expected_information": {
+        "aucune_operation": true
+      },
+      "ambiguities": [
+        "aucun montant ni type"
+      ],
+      "expected_behavior": "Demander quoi enregistrer, sans inventer de dépense.",
+      "ideal_response": "Qu'est-ce que tu veux enregistrer : une vente, une dépense ou autre chose ?",
+      "expected_backend_operation": null,
+      "forbidden_errors": [
+        "Créer une dépense",
+        "Inventer un montant"
+      ],
+      "severity": "medium",
+      "evaluation": {
+        "mode": "extractor",
+        "operations": [],
+        "clarification_required": true,
+        "error": "missing_amount"
+      },
+      "known_gap": false,
+      "partial_evaluation": true
+    },
+    {
+      "id": "nat-10",
+      "category": "conversations_ambigues",
+      "negative": false,
+      "business_situation": "Vente dont le client n'a payé qu'une partie.",
+      "message": "J'ai vendu 25 000 mais le client n'a payé que 15 000.",
+      "expected_intent": "enregistrer_une_vente_avec_paiement_partiel",
+      "expected_information": {
+        "vente": 25000,
+        "paye": 15000,
+        "reste": 10000
+      },
+      "ambiguities": [
+        "le total et le montant payé doivent être distingués"
+      ],
+      "expected_behavior": "Ne pas remplacer la vente par 15 000 ; demander le total et le montant payé, ou créer une vente avec paiement partiel.",
+      "ideal_response": "La vente est bien de 25 000 FCFA et le client a payé 15 000 ? Il reste 10 000 à suivre.",
+      "expected_backend_operation": null,
+      "forbidden_errors": [
+        "Créer une vente de 15 000",
+        "Créer une dépense",
+        "Ignorer le reste dû"
+      ],
+      "severity": "critical",
+      "evaluation": {
+        "mode": "extractor",
+        "operations": [],
+        "clarification_required": true,
+        "error": "ambiguous_client_payment"
+      },
+      "known_gap": false,
+      "partial_evaluation": true
+    },
+    {
+      "id": "nat-11",
+      "category": "conversations_ambigues",
+      "negative": false,
+      "business_situation": "Demande de conseil sur un achat futur.",
+      "message": "Je veux acheter un nouveau congélateur, est-ce raisonnable ?",
+      "expected_intent": "conseil_affordabilite",
+      "expected_information": {
+        "attendu": "conseil conditionné aux données"
+      },
+      "ambiguities": [
+        "montant de l'achat absent"
+      ],
+      "expected_behavior": "Demander le montant et comparer aux soldes/engagements, sans garantir.",
+      "ideal_response": "Quel est le prix du congélateur ? Je pourrai le comparer à ton argent attendu et à tes engagements, avec les limites des données.",
+      "expected_backend_operation": null,
+      "forbidden_errors": [
+        "Répondre oui/non sans données",
+        "Inventer un solde"
+      ],
+      "severity": "medium",
+      "evaluation": {
+        "mode": "routing",
+        "check": "consultation",
+        "expected": true
+      },
+      "known_gap": false,
+      "partial_evaluation": true
+    }
+  ]
+}

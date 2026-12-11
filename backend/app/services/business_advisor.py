@@ -56,6 +56,10 @@ class PeriodActivity:
     inflow: int
     outflow: int
     transactions: int
+    # D1: CA brut - retours acceptés = CA net. `sales` remains alias of sales_net.
+    sales_gross: int = 0
+    returns: int = 0
+    sales_net: int = 0
 
     @property
     def collected_sales(self) -> int:
@@ -109,6 +113,9 @@ def _period_activity(
         inflow=totals.inflow_total,
         outflow=totals.outflow_total,
         transactions=totals.transaction_count,
+        sales_gross=totals.sales_gross,
+        returns=totals.returns,
+        sales_net=totals.sales_total,
     )
 
 

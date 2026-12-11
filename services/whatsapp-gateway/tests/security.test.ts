@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { allowedPrivateAudioMessage, allowedPrivateEventResponseMessage, allowedPrivatePollVoteMessage, allowedPrivateTextMessage } from '../src/security.js';
+import { allowedPrivateAudioMessage, allowedPrivateEventResponseMessage, allowedPrivatePollVoteMessage, allowedPrivateTextMessage, oversizePrivateTextMessage } from '../src/security.js';
 
 const allowlist = new Set(['22890000001']);
 const event = (remoteJid: string, fromMe = false) => ({
@@ -57,7 +57,7 @@ test('rejects conflicting phone identities and group conversations', () => {
 test('rejects empty, non-text, and oversized messages', () => {
   assert.equal(allowedPrivateTextMessage({ ...event('22890000001@s.whatsapp.net'), message: {} }, allowlist), null);
   assert.equal(allowedPrivateTextMessage({ ...event('22890000001@s.whatsapp.net'), message: { conversation: ' '.repeat(2) } }, allowlist), null);
-  assert.equal(allowedPrivateTextMessage({ ...event('22890000001@s.whatsapp.net'), message: { conversation: 'x'.repeat(4001) } }, allowlist), null);
+  assert.equal(allowedPrivateTextMessage({ ...event('22890000001@s.whatsapp.net'), message: { conversation: 'x'.repeat(4097) } }, allowlist), null);
 });
 
 
@@ -178,4 +178,26 @@ test('accepts event responses to our own events only', () => {
     '123456789012345@lid',
   ]);
   assert.equal(allowedPrivateEventResponseMessage(response(false), allowlist), null);
+});
+
+test('text length boundary is harmonized at 4096 with explicit oversize detection', () => {
+  const atLimit = {
+    key: { remoteJid: '22890000001@s.whatsapp.net', fromMe: false, id: 'BAE5-limit-4096' },
+    message: { conversation: 'a'.repeat(4096) },
+  };
+  assert.equal(allowedPrivateTextMessage(atLimit as never, allowlist)?.text.length, 4096);
+  assert.equal(oversizePrivateTextMessage(atLimit as never, allowlist), null);
+
+  const overLimit = {
+    key: { remoteJid: '22890000001@s.whatsapp.net', fromMe: false, id: 'BAE5-limit-4097' },
+    message: { conversation: 'a'.repeat(4097) },
+  };
+  assert.equal(allowedPrivateTextMessage(overLimit as never, allowlist), null);
+  assert.equal(oversizePrivateTextMessage(overLimit as never, allowlist)?.sender, '22890000001');
+
+  const foreign = {
+    key: { remoteJid: '22890000002@s.whatsapp.net', fromMe: false, id: 'BAE5-limit-foreign' },
+    message: { conversation: 'a'.repeat(4097) },
+  };
+  assert.equal(oversizePrivateTextMessage(foreign as never, allowlist), null);
 });

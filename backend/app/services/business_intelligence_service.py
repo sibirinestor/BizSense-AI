@@ -90,6 +90,53 @@ def _sales_totals(sales: list[Sale]) -> tuple[int, int, int, int, int]:
     return revenue, cash, mobile, credit, collected
 
 
+_SALE_TRANSACTION_TYPES = {
+    "cash_sale",
+    "mobile_money_sale",
+    "credit_sale",
+}
+
+def _revenue_split(
+    sales: list[Sale], transactions: list[Transaction]
+) -> tuple[int, int, int]:
+    """Return D1 `(sales_gross, returns, sales_net)` without double counting.
+
+    `Sale` rows and transactions sharing `sale_id` are one commercial sale.
+    Confirmed `Sale` totals already reflect discounts. Standalone sale
+    transactions without `sale_id` are counted separately. Only sale reversals
+    add to `returns`; remboursement, transfers, owner contributions, expenses,
+    supplier payments and receivable-only movements never do.
+    """
+    sale_ids = {sale.id for sale in sales}
+    sales_gross = sum(int(sale.total_amount or 0) for sale in sales)
+    returns = 0
+    for tx in transactions:
+        raw_type = tx.type
+        tx_type_value = raw_type.value if hasattr(raw_type, "value") else str(raw_type)
+        raw_amount = int(tx.amount)
+        normalized_category = (tx.category or "").strip().lower().replace(" ", "_")
+        if tx_type_value == "expense" and normalized_category == "retour_vente":
+            # Accepted return + payback event in this codebase uses
+            # `EXPENSE retour_vente`; it reduces CA net once and is not an
+            # operating `remboursement_sortant`. Reversal removes the return.
+            returns += raw_amount if not tx.reversal_of_id else -raw_amount
+            continue
+        if tx_type_value not in _SALE_TRANSACTION_TYPES:
+            continue
+        if tx.reversal_of_id:
+            returns += raw_amount
+        elif getattr(tx, "sale_id", None) and str(tx.sale_id) in sale_ids:
+            continue
+        elif getattr(tx, "sale_id", None):
+            # A sale-linked transaction whose `Sale` row is outside this period
+            # or not loaded must not be counted as a standalone sale in-period.
+            continue
+        else:
+            sales_gross += raw_amount
+    sales_net = sales_gross - returns
+    return sales_gross, returns, sales_net
+
+
 def _pct(current: int, previous: int | None) -> float | None:
     if previous is None or previous == 0:
         return None
@@ -276,20 +323,23 @@ def build_daily_report(
     totals = aggregate_activity(transactions)
     sales = _sales(db, business_id, start, end)
     revenue, cash, mobile, credit, collected = _sales_totals(sales)
+    sales_gross, returns, sales_net = _revenue_split(sales, transactions)
+    revenue = sales_net
 
     prev_date = report_date - timedelta(days=1)
     prev_start = start_of_day(prev_date, business)
     prev_end = end_of_day(prev_date, business)
     prev_sales = _sales(db, business_id, prev_start, prev_end)
-    prev_revenue, *_ = _sales_totals(prev_sales) if prev_sales else (0, 0, 0, 0, 0)
     prev_transactions = _transactions(db, business_id, prev_start, prev_end)
+    prev_revenue = _revenue_split(prev_sales, prev_transactions)[2]
     prev_totals = aggregate_activity(prev_transactions)
 
     same_weekday_date = report_date - timedelta(days=7)
     same_start = start_of_day(same_weekday_date, business)
     same_end = end_of_day(same_weekday_date, business)
     same_sales = _sales(db, business_id, same_start, same_end)
-    same_revenue, *_ = _sales_totals(same_sales) if same_sales else (0, 0, 0, 0, 0)
+    same_transactions = _transactions(db, business_id, same_start, same_end)
+    same_revenue = _revenue_split(same_sales, same_transactions)[2]
 
     # Expenses by category.
     expense_by_category: dict[str, int] = defaultdict(int)
@@ -385,7 +435,8 @@ def build_daily_report(
 
     text_lines = [
         f"Bilan du {report_date.isoformat()} ({business.timezone}) :",
-        f"• Ventes : {len(sales)} vente(s) pour {revenue} {business.currency}.",
+        f"• Ventes : {len(sales)} vente(s).",
+        f"• CA brut : {sales_gross} {business.currency} ; retours : {returns} {business.currency} ; CA net : {sales_net} {business.currency}.",
         f"  Payé : espèces {cash}, Mobile Money {mobile}, à crédit {credit} (pas encore reçu) ; total payé {collected}.",
         f"• Dépenses : {totals.expense_total + totals.mobile_money_fee_total + totals.stock_purchase_total + totals.supplier_payment_total} {business.currency} "
         f"(fonctionnement {totals.expense_total}, frais Mobile Money {totals.mobile_money_fee_total}, stock {totals.stock_purchase_total}, fournisseurs {totals.supplier_payment_total}).",
@@ -423,14 +474,17 @@ def build_daily_report(
         sales=SalesReport(
             count=len(sales),
             revenue=revenue,
+            sales_gross=sales_gross,
+            returns=returns,
+            sales_net=sales_net,
             cash=cash,
             mobile_money=mobile,
             credit=credit,
             collected=collected,
             previous_day_revenue=prev_revenue if prev_sales or prev_transactions else None,
-            same_weekday_revenue=same_revenue if same_sales else None,
+            same_weekday_revenue=same_revenue if (same_sales or same_transactions) else None,
             change_vs_previous_day_pct=_pct(revenue, prev_revenue if (prev_sales or prev_transactions) else None),
-            change_vs_same_weekday_pct=_pct(revenue, same_revenue if same_sales else None),
+            change_vs_same_weekday_pct=_pct(revenue, same_revenue if (same_sales or same_transactions) else None),
         ),
         expenses=ExpenseReport(
             count=sum(1 for tx in transactions if tx.type == "expense"),
@@ -526,6 +580,8 @@ def build_period_report(
         totals = aggregate_activity(transactions)
         sales = _sales(db, business_id, s, e)
         revenue, cash, mobile, credit, collected = _sales_totals(sales)
+        sales_gross, returns, sales_net = _revenue_split(sales, transactions)
+        revenue = sales_net
         missing_cost = _missing_cost_count(sales)
         margin, _ = _gross_margin(sales)
         overdue_count, overdue_amount, due_today_count, due_today_amount, outstanding = _receivables_summary(db, business_id, now)
@@ -535,6 +591,9 @@ def build_period_report(
             "period_end": end.isoformat(),
             "sales_count": len(sales),
             "revenue": revenue,
+            "sales_gross": sales_gross,
+            "returns": returns,
+            "sales_net": sales_net,
             "cash": cash,
             "mobile_money": mobile,
             "credit": credit,
@@ -554,7 +613,7 @@ def build_period_report(
         text = "\n".join(
             [
                 f"Bilan mensuel du {start.isoformat()} au {end.isoformat()} :",
-                f"• Ventes : {len(sales)} vente(s) pour {revenue} {business.currency}.",
+                f"• Ventes : {len(sales)} vente(s). CA brut : {sales_gross} {business.currency} ; retours : {returns} {business.currency} ; CA net : {sales_net} {business.currency}.",
                 f"• Payé : {collected} {business.currency}; à crédit {credit} {business.currency}.",
                 f"• Dépenses : {facts['expenses']} {business.currency}.",
                 f"• Entrées totales : {totals.inflow_total} {business.currency}; sorties {totals.outflow_total} {business.currency}.",

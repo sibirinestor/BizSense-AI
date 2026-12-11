@@ -54,6 +54,7 @@ from app.services.sale_service import (
     create_sale,
     recompute_totals,
 )
+from app.services.transaction_extraction import looks_like_client_partial_payment
 
 SALE_PENDING_KIND = "sale_preview"
 
@@ -1114,6 +1115,10 @@ def _apply_clarification_answer(
 def handle_sale_clarification(
     db: Session, *, pending: PendingConfirmation, text: str, now: datetime | None = None
 ) -> SaleFlowResult:
+    # Verrou de la ligne du pending (comme confirmation/annulation) : deux
+    # réponses de clarification concurrentes ne doivent pas muter le même
+    # brouillon en parallèle.
+    pending = lock_instance(db, pending)
     payload = load_sale_payload(pending)
     business_id = pending.business_id
 
@@ -1513,9 +1518,25 @@ def _correction_error(message: str, pending: PendingConfirmation) -> SaleFlowRes
     )
 
 
+def _partial_payment_correction_error(pending: PendingConfirmation) -> SaleFlowResult:
+    return _correction_error(
+        (
+            "Je ne remplace pas le montant de la vente par le montant payé. "
+            "« Le client n'a payé que… » décrit un paiement partiel, pas une "
+            "correction du total. Pour corriger le montant payé, réponds par "
+            "exemple « payé 15000 ». Pour corriger le total, précise que le "
+            "total est le montant à changer."
+        ),
+        pending,
+    )
+
+
 def handle_sale_correction(
     db: Session, *, pending: PendingConfirmation, text: str, now: datetime | None = None
 ) -> SaleFlowResult:
+    # Verrou de la ligne du pending (comme confirmation/annulation) avant
+    # toute mutation du brouillon de vente.
+    pending = lock_instance(db, pending)
     payload = load_sale_payload(pending)
     business_id = pending.business_id
 
@@ -1530,6 +1551,9 @@ def handle_sale_correction(
             "« payé 40 000 en cash ».",
             pending,
         )
+
+    if looks_like_client_partial_payment(text):
+        return _partial_payment_correction_error(pending)
 
     # A pending clarification question can be answered directly from correction mode.
     if payload.questions and _apply_clarification_answer(

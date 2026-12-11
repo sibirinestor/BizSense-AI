@@ -43,7 +43,7 @@ from app.schemas.conversation import SimulatedInboundMessage
 
 router = APIRouter(prefix="/api/internal/whatsapp", tags=["internal-whatsapp"])
 _BODY_LIMIT = 16 * 1024
-_MESSAGE_LIMIT = 4_000
+_MESSAGE_LIMIT = 4_096
 _ID_PATTERN = re.compile(r"^[A-Za-z0-9._:-]{8,128}$")
 _PHONE_PATTERN = re.compile(r"^\+?[1-9][0-9]{7,14}$")
 _ip_limiter = SharedRateLimiter(max_attempts=60, window_seconds=60, prefix="baileys-auth-ip")
@@ -255,6 +255,69 @@ def _resolve_mapped_sender(db: Session, settings, sender: str):
     return user, business
 
 
+async def _execute_turn(
+    db: Session,
+    settings,
+    *,
+    sender: str,
+    inbound: SimulatedInboundMessage,
+    sale_extraction_provider: SaleExtractionProvider | None,
+    financial_analysis_provider: FinancialAnalysisProvider | None,
+    transcription_provider: Any = None,
+    audio_bytes_override: bytes | None = None,
+) -> dict[str, Any]:
+    """Pipeline commun aux tours texte et audio de la gateway Baileys.
+
+    Résolution de l'expéditeur mappé, limiteur de débit, conversation
+    pré-créée uniquement pour les expéditeurs mappés (les nouveaux numéros
+    passent par l'onboarding dans ``process_inbound_message``), sérialisation
+    par conversation, puis traitement. Retourne les messages collectés par
+    le provider du tour — c'est la gateway qui les envoie sur son socket.
+    """
+    authenticated_user, business = _resolve_mapped_sender(db, settings, sender)
+
+    try:
+        if _rate_limiter.consume(sender, db=db):
+            raise HTTPException(status_code=429, detail="Rate limit exceeded")
+    except RateLimitUnavailable:
+        raise HTTPException(status_code=503, detail="Rate limiter unavailable") from None
+
+    provider = _make_turn_provider(settings)
+
+    conversation = None
+    if business is not None:
+        conversation, _ = get_or_create_conversation(
+            db,
+            business=business,
+            channel="baileys_demo",
+            channel_user_id=sender,
+        )
+
+    lock_key = f"baileys:{business.id if business is not None else 'onboarding'}:{sender}"
+    extra_kwargs: dict[str, Any] = {}
+    if transcription_provider is not None:
+        extra_kwargs["transcription_provider"] = transcription_provider
+    if audio_bytes_override is not None:
+        extra_kwargs["audio_bytes_override"] = audio_bytes_override
+    async with conversation_serialized(lock_key):
+        result = await process_inbound_message(
+            db,
+            provider=provider,
+            payload=inbound,
+            channel="baileys_demo",
+            authenticated_user=authenticated_user,
+            conversation=conversation,
+            sale_extraction_provider=sale_extraction_provider,
+            financial_analysis_provider=financial_analysis_provider,
+            **extra_kwargs,
+        )
+
+    return {
+        "messages": provider.messages,
+        "duplicate": bool(getattr(result, "duplicate", False)),
+    }
+
+
 @router.post("/turn")
 async def receive_turn(
     request: Request,
@@ -270,15 +333,6 @@ async def receive_turn(
     if request.headers.get("content-type", "").split(";", 1)[0].strip().lower() != "application/json":
         raise HTTPException(status_code=415, detail="Content-Type must be application/json")
     payload = await _read_limited_json(request)
-    authenticated_user, business = _resolve_mapped_sender(db, settings, payload.from_number)
-
-    try:
-        if _rate_limiter.consume(payload.from_number, db=db):
-            raise HTTPException(status_code=429, detail="Rate limit exceeded")
-    except RateLimitUnavailable:
-        raise HTTPException(status_code=503, detail="Rate limiter unavailable") from None
-
-    provider = _make_turn_provider(settings)
     inbound = SimulatedInboundMessage(
         from_number=payload.from_number,
         text=payload.text,
@@ -286,36 +340,14 @@ async def receive_turn(
         external_message_id=payload.external_message_id,
         phone_number_id="baileys_demo",
     )
-
-    # Conversation pré-créée uniquement pour les expéditeurs mappés. Pour les
-    # nouveaux numéros, process_inbound_message gère l'onboarding et la
-    # création de conversation elle-même.
-    conversation = None
-    if business is not None:
-        conversation, _ = get_or_create_conversation(
-            db,
-            business=business,
-            channel="baileys_demo",
-            channel_user_id=payload.from_number,
-        )
-
-    lock_key = f"baileys:{business.id if business is not None else 'onboarding'}:{payload.from_number}"
-    async with conversation_serialized(lock_key):
-        result = await process_inbound_message(
-            db,
-            provider=provider,
-            payload=inbound,
-            channel="baileys_demo",
-            authenticated_user=authenticated_user,
-            conversation=conversation,
-            sale_extraction_provider=sale_extraction_provider,
-            financial_analysis_provider=financial_analysis_provider,
-        )
-
-    return {
-        "messages": provider.messages,
-        "duplicate": bool(getattr(result, "duplicate", False)),
-    }
+    return await _execute_turn(
+        db,
+        settings,
+        sender=payload.from_number,
+        inbound=inbound,
+        sale_extraction_provider=sale_extraction_provider,
+        financial_analysis_provider=financial_analysis_provider,
+    )
 
 
 def _validate_phone_field(value: str) -> str:
@@ -396,15 +428,6 @@ async def receive_audio_turn(
         raise HTTPException(status_code=422, detail="Invalid WhatsApp turn")
     audio_bytes = b"".join(chunks)
 
-    authenticated_user, business = _resolve_mapped_sender(db, settings, sender)
-
-    try:
-        if _rate_limiter.consume(sender, db=db):
-            raise HTTPException(status_code=429, detail="Rate limit exceeded")
-    except RateLimitUnavailable:
-        raise HTTPException(status_code=503, detail="Rate limiter unavailable") from None
-
-    provider = _make_turn_provider(settings)
     inbound = SimulatedInboundMessage(
         from_number=sender,
         text=None,
@@ -415,35 +438,16 @@ async def receive_audio_turn(
         media_size_bytes=len(audio_bytes),
         media_duration_seconds=media_duration_seconds,
     )
-
-    conversation = None
-    if business is not None:
-        conversation, _ = get_or_create_conversation(
-            db,
-            business=business,
-            channel="baileys_demo",
-            channel_user_id=sender,
-        )
-
-    lock_key = f"baileys:{business.id if business is not None else 'onboarding'}:{sender}"
-    async with conversation_serialized(lock_key):
-        result = await process_inbound_message(
-            db,
-            provider=provider,
-            payload=inbound,
-            channel="baileys_demo",
-            authenticated_user=authenticated_user,
-            conversation=conversation,
-            sale_extraction_provider=sale_extraction_provider,
-            financial_analysis_provider=financial_analysis_provider,
-            transcription_provider=get_transcription_provider(),
-            audio_bytes_override=audio_bytes,
-        )
-
-    return {
-        "messages": provider.messages,
-        "duplicate": bool(getattr(result, "duplicate", False)),
-    }
+    return await _execute_turn(
+        db,
+        settings,
+        sender=sender,
+        inbound=inbound,
+        sale_extraction_provider=sale_extraction_provider,
+        financial_analysis_provider=financial_analysis_provider,
+        transcription_provider=get_transcription_provider(),
+        audio_bytes_override=audio_bytes,
+    )
 
 
 class ProactiveSweepRequest(BaseModel):

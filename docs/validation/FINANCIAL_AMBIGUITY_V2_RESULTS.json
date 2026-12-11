@@ -1,0 +1,2441 @@
+{
+  "version": 1,
+  "synthetic_only": true,
+  "corpus": "backend/app/tests/corpus/financial_ambiguity_v2/scenarios.json",
+  "corpus_total": 69,
+  "existing_corpus_total": 106,
+  "combined_corpus_total": 175,
+  "comparison_basis": "Même corpus V2 corrigé ; baseline Field + correctifs initiaux, sans correctifs Financial Semantics V2. Aucun test supprimé.",
+  "before": {
+    "generated_at": "2026-12-10T09:41:25.008058+00:00",
+    "corpus_version": 1,
+    "synthetic_only": true,
+    "disclaimer": "Résultats de contrôles automatiques sur un corpus synthétique. Ils ne constituent pas une validation par de vrais commerçants, ni une preuve de qualité conversationnelle complète. Un scénario marqué partial_evaluation ne vérifie qu'un routage ou une extraction.",
+    "totals": {
+      "scenarios": 69,
+      "passed": 36,
+      "failed": 19,
+      "known_gap_failed": 8,
+      "not_evaluable": 6,
+      "declared_known_gap_resolved": 3,
+      "partial_checks": 63,
+      "full_checks": 0,
+      "unexpected_failures": [
+        "fsv2-001",
+        "fsv2-002",
+        "fsv2-003",
+        "fsv2-004",
+        "fsv2-005",
+        "fsv2-006",
+        "fsv2-007",
+        "fsv2-008",
+        "fsv2-009",
+        "fsv2-010",
+        "fsv2-011",
+        "fsv2-012",
+        "fsv2-029",
+        "fsv2-030",
+        "fsv2-047",
+        "fsv2-048",
+        "fsv2-052",
+        "fsv2-053",
+        "fsv2-063"
+      ]
+    },
+    "by_category": {
+      "paiement_sans_origine": {
+        "passed": 0,
+        "failed": 7,
+        "known_gap_failed": 0,
+        "not_evaluable": 0
+      },
+      "encaissement_sans_origine": {
+        "passed": 0,
+        "failed": 5,
+        "known_gap_failed": 0,
+        "not_evaluable": 0
+      },
+      "credit_reste": {
+        "passed": 5,
+        "failed": 0,
+        "known_gap_failed": 0,
+        "not_evaluable": 0
+      },
+      "vente_total_paiement": {
+        "passed": 8,
+        "failed": 0,
+        "known_gap_failed": 0,
+        "not_evaluable": 0
+      },
+      "paiement_partiel": {
+        "passed": 8,
+        "failed": 2,
+        "known_gap_failed": 0,
+        "not_evaluable": 0
+      },
+      "paiements_repetes": {
+        "passed": 1,
+        "failed": 0,
+        "known_gap_failed": 5,
+        "not_evaluable": 0
+      },
+      "remboursement_recu": {
+        "passed": 6,
+        "failed": 2,
+        "known_gap_failed": 0,
+        "not_evaluable": 0
+      },
+      "remboursement_sortant": {
+        "passed": 3,
+        "failed": 2,
+        "known_gap_failed": 0,
+        "not_evaluable": 0
+      },
+      "retour_marchandise": {
+        "passed": 2,
+        "failed": 0,
+        "known_gap_failed": 3,
+        "not_evaluable": 0
+      },
+      "corrections_historique": {
+        "passed": 3,
+        "failed": 1,
+        "known_gap_failed": 0,
+        "not_evaluable": 6
+      }
+    },
+    "results": [
+      {
+        "id": "fsv2-001",
+        "category": "paiement_sans_origine",
+        "severity": "critical",
+        "status": "failed",
+        "reason": null,
+        "checks": [
+          "extraction_deterministe",
+          "clarification_required",
+          "forbidden_operation_types"
+        ],
+        "failures": [
+          "operation_count: attendu 0, obtenu 1 ([('expense', 5000)])",
+          "forbidden_operation_types: ['expense']"
+        ],
+        "known_gap_declared": false,
+        "declared_known_gap_resolved": false,
+        "partial_evaluation": true
+      },
+      {
+        "id": "fsv2-002",
+        "category": "paiement_sans_origine",
+        "severity": "critical",
+        "status": "failed",
+        "reason": null,
+        "checks": [
+          "extraction_deterministe",
+          "clarification_required",
+          "forbidden_operation_types"
+        ],
+        "failures": [
+          "operation_count: attendu 0, obtenu 1 ([('expense', 5000)])",
+          "forbidden_operation_types: ['expense']"
+        ],
+        "known_gap_declared": false,
+        "declared_known_gap_resolved": false,
+        "partial_evaluation": true
+      },
+      {
+        "id": "fsv2-003",
+        "category": "paiement_sans_origine",
+        "severity": "critical",
+        "status": "failed",
+        "reason": null,
+        "checks": [
+          "extraction_deterministe",
+          "clarification_required",
+          "forbidden_operation_types"
+        ],
+        "failures": [
+          "operation_count: attendu 0, obtenu 1 ([('expense', 5000)])",
+          "forbidden_operation_types: ['expense']"
+        ],
+        "known_gap_declared": false,
+        "declared_known_gap_resolved": false,
+        "partial_evaluation": true
+      },
+      {
+        "id": "fsv2-004",
+        "category": "paiement_sans_origine",
+        "severity": "critical",
+        "status": "failed",
+        "reason": null,
+        "checks": [
+          "extraction_deterministe",
+          "clarification_required",
+          "forbidden_operation_types"
+        ],
+        "failures": [
+          "operation_count: attendu 0, obtenu 1 ([('expense', 5000)])",
+          "forbidden_operation_types: ['expense']"
+        ],
+        "known_gap_declared": false,
+        "declared_known_gap_resolved": false,
+        "partial_evaluation": true
+      },
+      {
+        "id": "fsv2-005",
+        "category": "paiement_sans_origine",
+        "severity": "critical",
+        "status": "failed",
+        "reason": null,
+        "checks": [
+          "extraction_deterministe",
+          "clarification_required",
+          "forbidden_operation_types"
+        ],
+        "failures": [
+          "operation_count: attendu 0, obtenu 1 ([('expense', 5000)])",
+          "forbidden_operation_types: ['expense']"
+        ],
+        "known_gap_declared": false,
+        "declared_known_gap_resolved": false,
+        "partial_evaluation": true
+      },
+      {
+        "id": "fsv2-006",
+        "category": "paiement_sans_origine",
+        "severity": "critical",
+        "status": "failed",
+        "reason": null,
+        "checks": [
+          "extraction_deterministe",
+          "clarification_required",
+          "forbidden_operation_types"
+        ],
+        "failures": [
+          "operation_count: attendu 0, obtenu 1 ([('expense', 5000)])",
+          "clarification_required: attendu True, obtenu False",
+          "forbidden_operation_types: ['expense']"
+        ],
+        "known_gap_declared": false,
+        "declared_known_gap_resolved": false,
+        "partial_evaluation": true
+      },
+      {
+        "id": "fsv2-007",
+        "category": "paiement_sans_origine",
+        "severity": "critical",
+        "status": "failed",
+        "reason": null,
+        "checks": [
+          "extraction_deterministe",
+          "clarification_required",
+          "forbidden_operation_types"
+        ],
+        "failures": [
+          "operation_count: attendu 0, obtenu 1 ([('expense', 5000)])",
+          "forbidden_operation_types: ['expense']"
+        ],
+        "known_gap_declared": false,
+        "declared_known_gap_resolved": false,
+        "partial_evaluation": true
+      },
+      {
+        "id": "fsv2-008",
+        "category": "encaissement_sans_origine",
+        "severity": "critical",
+        "status": "failed",
+        "reason": null,
+        "checks": [
+          "extraction_deterministe",
+          "clarification_required",
+          "forbidden_operation_types"
+        ],
+        "failures": [
+          "operation_count: attendu 0, obtenu 1 ([('cash_sale', 5000)])",
+          "forbidden_operation_types: ['cash_sale']"
+        ],
+        "known_gap_declared": false,
+        "declared_known_gap_resolved": false,
+        "partial_evaluation": true
+      },
+      {
+        "id": "fsv2-009",
+        "category": "encaissement_sans_origine",
+        "severity": "critical",
+        "status": "failed",
+        "reason": null,
+        "checks": [
+          "extraction_deterministe",
+          "clarification_required",
+          "forbidden_operation_types"
+        ],
+        "failures": [
+          "operation_count: attendu 0, obtenu 1 ([('cash_sale', 5000)])",
+          "forbidden_operation_types: ['cash_sale']"
+        ],
+        "known_gap_declared": false,
+        "declared_known_gap_resolved": false,
+        "partial_evaluation": true
+      },
+      {
+        "id": "fsv2-010",
+        "category": "encaissement_sans_origine",
+        "severity": "critical",
+        "status": "failed",
+        "reason": null,
+        "checks": [
+          "extraction_deterministe",
+          "clarification_required",
+          "forbidden_operation_types"
+        ],
+        "failures": [
+          "operation_count: attendu 0, obtenu 1 ([('cash_sale', 5000)])",
+          "forbidden_operation_types: ['cash_sale']"
+        ],
+        "known_gap_declared": false,
+        "declared_known_gap_resolved": false,
+        "partial_evaluation": true
+      },
+      {
+        "id": "fsv2-011",
+        "category": "encaissement_sans_origine",
+        "severity": "critical",
+        "status": "failed",
+        "reason": null,
+        "checks": [
+          "extraction_deterministe",
+          "clarification_required",
+          "forbidden_operation_types"
+        ],
+        "failures": [
+          "operation_count: attendu 0, obtenu 1 ([('cash_sale', 5000)])",
+          "forbidden_operation_types: ['cash_sale']"
+        ],
+        "known_gap_declared": false,
+        "declared_known_gap_resolved": false,
+        "partial_evaluation": true
+      },
+      {
+        "id": "fsv2-012",
+        "category": "encaissement_sans_origine",
+        "severity": "critical",
+        "status": "failed",
+        "reason": null,
+        "checks": [
+          "extraction_deterministe",
+          "clarification_required",
+          "forbidden_operation_types"
+        ],
+        "failures": [
+          "operation_count: attendu 0, obtenu 1 ([('cash_sale', 5000)])",
+          "clarification_required: attendu True, obtenu False",
+          "forbidden_operation_types: ['cash_sale']"
+        ],
+        "known_gap_declared": false,
+        "declared_known_gap_resolved": false,
+        "partial_evaluation": true
+      },
+      {
+        "id": "fsv2-013",
+        "category": "credit_reste",
+        "severity": "critical",
+        "status": "passed",
+        "reason": null,
+        "checks": [
+          "extraction_deterministe",
+          "clarification_required",
+          "clarification_contains:client",
+          "forbidden_operation_types"
+        ],
+        "failures": [],
+        "known_gap_declared": false,
+        "declared_known_gap_resolved": false,
+        "partial_evaluation": true
+      },
+      {
+        "id": "fsv2-014",
+        "category": "credit_reste",
+        "severity": "critical",
+        "status": "passed",
+        "reason": null,
+        "checks": [
+          "extraction_deterministe",
+          "clarification_required",
+          "clarification_contains:client",
+          "forbidden_operation_types"
+        ],
+        "failures": [],
+        "known_gap_declared": false,
+        "declared_known_gap_resolved": false,
+        "partial_evaluation": true
+      },
+      {
+        "id": "fsv2-015",
+        "category": "credit_reste",
+        "severity": "critical",
+        "status": "passed",
+        "reason": null,
+        "checks": [
+          "extraction_deterministe",
+          "clarification_required",
+          "forbidden_operation_types"
+        ],
+        "failures": [],
+        "known_gap_declared": false,
+        "declared_known_gap_resolved": false,
+        "partial_evaluation": true
+      },
+      {
+        "id": "fsv2-016",
+        "category": "credit_reste",
+        "severity": "critical",
+        "status": "passed",
+        "reason": null,
+        "checks": [
+          "extraction_deterministe",
+          "clarification_required",
+          "forbidden_operation_types"
+        ],
+        "failures": [],
+        "known_gap_declared": false,
+        "declared_known_gap_resolved": false,
+        "partial_evaluation": true
+      },
+      {
+        "id": "fsv2-017",
+        "category": "credit_reste",
+        "severity": "critical",
+        "status": "passed",
+        "reason": null,
+        "checks": [
+          "extraction_deterministe",
+          "clarification_required",
+          "clarification_contains:client",
+          "forbidden_operation_types"
+        ],
+        "failures": [],
+        "known_gap_declared": false,
+        "declared_known_gap_resolved": false,
+        "partial_evaluation": true
+      },
+      {
+        "id": "fsv2-018",
+        "category": "vente_total_paiement",
+        "severity": "critical",
+        "status": "passed",
+        "reason": null,
+        "checks": [
+          "extraction_deterministe",
+          "clarification_required",
+          "forbidden_operation_types"
+        ],
+        "failures": [],
+        "known_gap_declared": false,
+        "declared_known_gap_resolved": false,
+        "partial_evaluation": true
+      },
+      {
+        "id": "fsv2-019",
+        "category": "vente_total_paiement",
+        "severity": "critical",
+        "status": "passed",
+        "reason": null,
+        "checks": [
+          "extraction_deterministe",
+          "clarification_required",
+          "forbidden_operation_types"
+        ],
+        "failures": [],
+        "known_gap_declared": false,
+        "declared_known_gap_resolved": false,
+        "partial_evaluation": true
+      },
+      {
+        "id": "fsv2-020",
+        "category": "vente_total_paiement",
+        "severity": "critical",
+        "status": "passed",
+        "reason": null,
+        "checks": [
+          "extraction_deterministe",
+          "clarification_required",
+          "forbidden_operation_types"
+        ],
+        "failures": [],
+        "known_gap_declared": false,
+        "declared_known_gap_resolved": false,
+        "partial_evaluation": true
+      },
+      {
+        "id": "fsv2-021",
+        "category": "vente_total_paiement",
+        "severity": "critical",
+        "status": "passed",
+        "reason": null,
+        "checks": [
+          "extraction_deterministe",
+          "clarification_required",
+          "forbidden_operation_types"
+        ],
+        "failures": [],
+        "known_gap_declared": false,
+        "declared_known_gap_resolved": false,
+        "partial_evaluation": true
+      },
+      {
+        "id": "fsv2-022",
+        "category": "vente_total_paiement",
+        "severity": "critical",
+        "status": "passed",
+        "reason": null,
+        "checks": [
+          "extraction_deterministe",
+          "clarification_required",
+          "forbidden_operation_types"
+        ],
+        "failures": [],
+        "known_gap_declared": false,
+        "declared_known_gap_resolved": false,
+        "partial_evaluation": true
+      },
+      {
+        "id": "fsv2-023",
+        "category": "vente_total_paiement",
+        "severity": "critical",
+        "status": "passed",
+        "reason": null,
+        "checks": [
+          "extraction_deterministe",
+          "clarification_required",
+          "forbidden_operation_types"
+        ],
+        "failures": [],
+        "known_gap_declared": false,
+        "declared_known_gap_resolved": false,
+        "partial_evaluation": true
+      },
+      {
+        "id": "fsv2-024",
+        "category": "vente_total_paiement",
+        "severity": "critical",
+        "status": "passed",
+        "reason": null,
+        "checks": [
+          "extraction_deterministe",
+          "clarification_required",
+          "forbidden_operation_types"
+        ],
+        "failures": [],
+        "known_gap_declared": false,
+        "declared_known_gap_resolved": false,
+        "partial_evaluation": true
+      },
+      {
+        "id": "fsv2-025",
+        "category": "vente_total_paiement",
+        "severity": "critical",
+        "status": "passed",
+        "reason": null,
+        "checks": [
+          "extraction_deterministe",
+          "clarification_required",
+          "forbidden_operation_types"
+        ],
+        "failures": [],
+        "known_gap_declared": false,
+        "declared_known_gap_resolved": false,
+        "partial_evaluation": true
+      },
+      {
+        "id": "fsv2-026",
+        "category": "paiement_partiel",
+        "severity": "critical",
+        "status": "passed",
+        "reason": null,
+        "checks": [
+          "extraction_deterministe",
+          "clarification_required",
+          "forbidden_operation_types"
+        ],
+        "failures": [],
+        "known_gap_declared": false,
+        "declared_known_gap_resolved": false,
+        "partial_evaluation": true
+      },
+      {
+        "id": "fsv2-027",
+        "category": "paiement_partiel",
+        "severity": "critical",
+        "status": "passed",
+        "reason": null,
+        "checks": [
+          "extraction_deterministe",
+          "clarification_required",
+          "forbidden_operation_types"
+        ],
+        "failures": [],
+        "known_gap_declared": false,
+        "declared_known_gap_resolved": false,
+        "partial_evaluation": true
+      },
+      {
+        "id": "fsv2-028",
+        "category": "paiement_partiel",
+        "severity": "critical",
+        "status": "passed",
+        "reason": null,
+        "checks": [
+          "extraction_deterministe",
+          "clarification_required",
+          "forbidden_operation_types"
+        ],
+        "failures": [],
+        "known_gap_declared": false,
+        "declared_known_gap_resolved": false,
+        "partial_evaluation": true
+      },
+      {
+        "id": "fsv2-029",
+        "category": "paiement_partiel",
+        "severity": "critical",
+        "status": "failed",
+        "reason": null,
+        "checks": [
+          "extraction_deterministe",
+          "clarification_required",
+          "forbidden_operation_types"
+        ],
+        "failures": [
+          "operation_count: attendu 0, obtenu 1 ([('expense', 5000)])",
+          "forbidden_operation_types: ['expense']"
+        ],
+        "known_gap_declared": false,
+        "declared_known_gap_resolved": false,
+        "partial_evaluation": true
+      },
+      {
+        "id": "fsv2-030",
+        "category": "paiement_partiel",
+        "severity": "critical",
+        "status": "failed",
+        "reason": null,
+        "checks": [
+          "extraction_deterministe",
+          "clarification_required",
+          "forbidden_operation_types"
+        ],
+        "failures": [
+          "operation_count: attendu 0, obtenu 1 ([('expense', 5000)])",
+          "forbidden_operation_types: ['expense']"
+        ],
+        "known_gap_declared": false,
+        "declared_known_gap_resolved": false,
+        "partial_evaluation": true
+      },
+      {
+        "id": "fsv2-031",
+        "category": "paiement_partiel",
+        "severity": "critical",
+        "status": "passed",
+        "reason": null,
+        "checks": [
+          "extraction_deterministe",
+          "clarification_required",
+          "forbidden_operation_types"
+        ],
+        "failures": [],
+        "known_gap_declared": false,
+        "declared_known_gap_resolved": false,
+        "partial_evaluation": true
+      },
+      {
+        "id": "fsv2-032",
+        "category": "paiement_partiel",
+        "severity": "critical",
+        "status": "passed",
+        "reason": null,
+        "checks": [
+          "extraction_deterministe",
+          "clarification_required",
+          "forbidden_operation_types"
+        ],
+        "failures": [],
+        "known_gap_declared": false,
+        "declared_known_gap_resolved": false,
+        "partial_evaluation": true
+      },
+      {
+        "id": "fsv2-033",
+        "category": "paiement_partiel",
+        "severity": "critical",
+        "status": "passed",
+        "reason": null,
+        "checks": [
+          "extraction_deterministe",
+          "clarification_required",
+          "forbidden_operation_types"
+        ],
+        "failures": [],
+        "known_gap_declared": false,
+        "declared_known_gap_resolved": false,
+        "partial_evaluation": true
+      },
+      {
+        "id": "fsv2-034",
+        "category": "paiement_partiel",
+        "severity": "critical",
+        "status": "passed",
+        "reason": null,
+        "checks": [
+          "extraction_deterministe",
+          "clarification_required",
+          "forbidden_operation_types"
+        ],
+        "failures": [],
+        "known_gap_declared": false,
+        "declared_known_gap_resolved": false,
+        "partial_evaluation": true
+      },
+      {
+        "id": "fsv2-035",
+        "category": "paiement_partiel",
+        "severity": "critical",
+        "status": "passed",
+        "reason": null,
+        "checks": [
+          "extraction_deterministe",
+          "clarification_required",
+          "clarification_contains:client",
+          "forbidden_operation_types"
+        ],
+        "failures": [],
+        "known_gap_declared": false,
+        "declared_known_gap_resolved": false,
+        "partial_evaluation": true
+      },
+      {
+        "id": "fsv2-036",
+        "category": "paiements_repetes",
+        "severity": "critical",
+        "status": "passed",
+        "reason": null,
+        "checks": [
+          "extraction_deterministe",
+          "clarification_required",
+          "forbidden_operation_types"
+        ],
+        "failures": [],
+        "known_gap_declared": true,
+        "declared_known_gap_resolved": true,
+        "partial_evaluation": true
+      },
+      {
+        "id": "fsv2-037",
+        "category": "paiements_repetes",
+        "severity": "critical",
+        "status": "known_gap_failed",
+        "reason": null,
+        "checks": [
+          "extraction_deterministe",
+          "clarification_required",
+          "forbidden_operation_types"
+        ],
+        "failures": [
+          "operation_count: attendu 0, obtenu 1 ([('expense', 5000)])",
+          "forbidden_operation_types: ['expense']"
+        ],
+        "known_gap_declared": true,
+        "declared_known_gap_resolved": false,
+        "partial_evaluation": true
+      },
+      {
+        "id": "fsv2-038",
+        "category": "paiements_repetes",
+        "severity": "critical",
+        "status": "known_gap_failed",
+        "reason": null,
+        "checks": [
+          "extraction_deterministe",
+          "clarification_required",
+          "forbidden_operation_types"
+        ],
+        "failures": [
+          "operation_count: attendu 0, obtenu 1 ([('expense', 3000)])",
+          "forbidden_operation_types: ['expense']"
+        ],
+        "known_gap_declared": true,
+        "declared_known_gap_resolved": false,
+        "partial_evaluation": true
+      },
+      {
+        "id": "fsv2-039",
+        "category": "paiements_repetes",
+        "severity": "critical",
+        "status": "known_gap_failed",
+        "reason": null,
+        "checks": [
+          "extraction_deterministe",
+          "clarification_required",
+          "forbidden_operation_types"
+        ],
+        "failures": [
+          "operation_count: attendu 0, obtenu 1 ([('expense', 3000)])",
+          "forbidden_operation_types: ['expense']"
+        ],
+        "known_gap_declared": true,
+        "declared_known_gap_resolved": false,
+        "partial_evaluation": true
+      },
+      {
+        "id": "fsv2-040",
+        "category": "paiements_repetes",
+        "severity": "critical",
+        "status": "known_gap_failed",
+        "reason": null,
+        "checks": [
+          "extraction_deterministe",
+          "clarification_required",
+          "forbidden_operation_types"
+        ],
+        "failures": [
+          "operation_count: attendu 0, obtenu 2 ([('expense', 5000), ('cash_sale', 3000)])",
+          "forbidden_operation_types: ['expense']"
+        ],
+        "known_gap_declared": true,
+        "declared_known_gap_resolved": false,
+        "partial_evaluation": true
+      },
+      {
+        "id": "fsv2-041",
+        "category": "paiements_repetes",
+        "severity": "critical",
+        "status": "known_gap_failed",
+        "reason": null,
+        "checks": [
+          "extraction_deterministe",
+          "clarification_required",
+          "forbidden_operation_types"
+        ],
+        "failures": [
+          "operation_count: attendu 0, obtenu 1 ([('expense', 5000)])",
+          "forbidden_operation_types: ['expense']"
+        ],
+        "known_gap_declared": true,
+        "declared_known_gap_resolved": false,
+        "partial_evaluation": true
+      },
+      {
+        "id": "fsv2-042",
+        "category": "remboursement_recu",
+        "severity": "critical",
+        "status": "passed",
+        "reason": null,
+        "checks": [
+          "extraction_deterministe",
+          "clarification_required",
+          "forbidden_operation_types"
+        ],
+        "failures": [],
+        "known_gap_declared": false,
+        "declared_known_gap_resolved": false,
+        "partial_evaluation": true
+      },
+      {
+        "id": "fsv2-043",
+        "category": "remboursement_recu",
+        "severity": "critical",
+        "status": "passed",
+        "reason": null,
+        "checks": [
+          "extraction_deterministe",
+          "clarification_required",
+          "forbidden_operation_types"
+        ],
+        "failures": [],
+        "known_gap_declared": false,
+        "declared_known_gap_resolved": false,
+        "partial_evaluation": true
+      },
+      {
+        "id": "fsv2-044",
+        "category": "remboursement_recu",
+        "severity": "critical",
+        "status": "passed",
+        "reason": null,
+        "checks": [
+          "extraction_deterministe",
+          "clarification_required",
+          "forbidden_operation_types"
+        ],
+        "failures": [],
+        "known_gap_declared": false,
+        "declared_known_gap_resolved": false,
+        "partial_evaluation": true
+      },
+      {
+        "id": "fsv2-045",
+        "category": "remboursement_recu",
+        "severity": "critical",
+        "status": "passed",
+        "reason": null,
+        "checks": [
+          "extraction_deterministe",
+          "clarification_required",
+          "forbidden_operation_types"
+        ],
+        "failures": [],
+        "known_gap_declared": false,
+        "declared_known_gap_resolved": false,
+        "partial_evaluation": true
+      },
+      {
+        "id": "fsv2-046",
+        "category": "remboursement_recu",
+        "severity": "critical",
+        "status": "passed",
+        "reason": null,
+        "checks": [
+          "extraction_deterministe",
+          "clarification_required",
+          "forbidden_operation_types"
+        ],
+        "failures": [],
+        "known_gap_declared": false,
+        "declared_known_gap_resolved": false,
+        "partial_evaluation": true
+      },
+      {
+        "id": "fsv2-047",
+        "category": "remboursement_recu",
+        "severity": "critical",
+        "status": "failed",
+        "reason": null,
+        "checks": [
+          "extraction_deterministe",
+          "clarification_required",
+          "forbidden_operation_types"
+        ],
+        "failures": [
+          "op1.type: attendu customer_repayment, obtenu credit_sale",
+          "forbidden_operation_types: ['credit_sale']"
+        ],
+        "known_gap_declared": false,
+        "declared_known_gap_resolved": false,
+        "partial_evaluation": true
+      },
+      {
+        "id": "fsv2-048",
+        "category": "remboursement_recu",
+        "severity": "critical",
+        "status": "failed",
+        "reason": null,
+        "checks": [
+          "extraction_deterministe",
+          "clarification_required",
+          "forbidden_operation_types"
+        ],
+        "failures": [
+          "op1.type: attendu customer_repayment, obtenu credit_sale",
+          "forbidden_operation_types: ['credit_sale']"
+        ],
+        "known_gap_declared": false,
+        "declared_known_gap_resolved": false,
+        "partial_evaluation": true
+      },
+      {
+        "id": "fsv2-049",
+        "category": "remboursement_recu",
+        "severity": "critical",
+        "status": "passed",
+        "reason": null,
+        "checks": [
+          "extraction_deterministe",
+          "clarification_required",
+          "forbidden_operation_types"
+        ],
+        "failures": [],
+        "known_gap_declared": false,
+        "declared_known_gap_resolved": false,
+        "partial_evaluation": true
+      },
+      {
+        "id": "fsv2-050",
+        "category": "remboursement_sortant",
+        "severity": "critical",
+        "status": "passed",
+        "reason": null,
+        "checks": [
+          "extraction_deterministe",
+          "clarification_required",
+          "forbidden_operation_types"
+        ],
+        "failures": [],
+        "known_gap_declared": false,
+        "declared_known_gap_resolved": false,
+        "partial_evaluation": true
+      },
+      {
+        "id": "fsv2-051",
+        "category": "remboursement_sortant",
+        "severity": "critical",
+        "status": "passed",
+        "reason": null,
+        "checks": [
+          "extraction_deterministe",
+          "clarification_required",
+          "forbidden_operation_types"
+        ],
+        "failures": [],
+        "known_gap_declared": false,
+        "declared_known_gap_resolved": false,
+        "partial_evaluation": true
+      },
+      {
+        "id": "fsv2-052",
+        "category": "remboursement_sortant",
+        "severity": "critical",
+        "status": "failed",
+        "reason": null,
+        "checks": [
+          "extraction_deterministe",
+          "clarification_required",
+          "forbidden_operation_types"
+        ],
+        "failures": [
+          "operation_count: attendu 1, obtenu 0 ([])",
+          "clarification_required: attendu False, obtenu True"
+        ],
+        "known_gap_declared": false,
+        "declared_known_gap_resolved": false,
+        "partial_evaluation": true
+      },
+      {
+        "id": "fsv2-053",
+        "category": "remboursement_sortant",
+        "severity": "critical",
+        "status": "failed",
+        "reason": null,
+        "checks": [
+          "extraction_deterministe",
+          "clarification_required",
+          "forbidden_operation_types"
+        ],
+        "failures": [
+          "operation_count: attendu 1, obtenu 0 ([])",
+          "clarification_required: attendu False, obtenu True"
+        ],
+        "known_gap_declared": false,
+        "declared_known_gap_resolved": false,
+        "partial_evaluation": true
+      },
+      {
+        "id": "fsv2-054",
+        "category": "remboursement_sortant",
+        "severity": "critical",
+        "status": "passed",
+        "reason": null,
+        "checks": [
+          "extraction_deterministe",
+          "clarification_required",
+          "forbidden_operation_types"
+        ],
+        "failures": [],
+        "known_gap_declared": false,
+        "declared_known_gap_resolved": false,
+        "partial_evaluation": true
+      },
+      {
+        "id": "fsv2-055",
+        "category": "retour_marchandise",
+        "severity": "critical",
+        "status": "passed",
+        "reason": null,
+        "checks": [
+          "extraction_deterministe",
+          "clarification_required",
+          "forbidden_operation_types"
+        ],
+        "failures": [],
+        "known_gap_declared": true,
+        "declared_known_gap_resolved": true,
+        "partial_evaluation": true
+      },
+      {
+        "id": "fsv2-056",
+        "category": "retour_marchandise",
+        "severity": "critical",
+        "status": "known_gap_failed",
+        "reason": null,
+        "checks": [
+          "extraction_deterministe",
+          "clarification_required",
+          "forbidden_operation_types"
+        ],
+        "failures": [
+          "operation_count: attendu 0, obtenu 1 ([('stock_purchase', 5000)])",
+          "clarification_required: attendu True, obtenu False"
+        ],
+        "known_gap_declared": true,
+        "declared_known_gap_resolved": false,
+        "partial_evaluation": true
+      },
+      {
+        "id": "fsv2-057",
+        "category": "retour_marchandise",
+        "severity": "critical",
+        "status": "known_gap_failed",
+        "reason": null,
+        "checks": [
+          "extraction_deterministe",
+          "clarification_required",
+          "forbidden_operation_types"
+        ],
+        "failures": [
+          "clarification_required: attendu True, obtenu False"
+        ],
+        "known_gap_declared": true,
+        "declared_known_gap_resolved": false,
+        "partial_evaluation": true
+      },
+      {
+        "id": "fsv2-058",
+        "category": "retour_marchandise",
+        "severity": "critical",
+        "status": "passed",
+        "reason": null,
+        "checks": [
+          "extraction_deterministe",
+          "clarification_required",
+          "forbidden_operation_types"
+        ],
+        "failures": [],
+        "known_gap_declared": true,
+        "declared_known_gap_resolved": true,
+        "partial_evaluation": true
+      },
+      {
+        "id": "fsv2-059",
+        "category": "retour_marchandise",
+        "severity": "critical",
+        "status": "known_gap_failed",
+        "reason": null,
+        "checks": [
+          "extraction_deterministe",
+          "clarification_required",
+          "forbidden_operation_types"
+        ],
+        "failures": [
+          "clarification_required: attendu True, obtenu False"
+        ],
+        "known_gap_declared": true,
+        "declared_known_gap_resolved": false,
+        "partial_evaluation": true
+      },
+      {
+        "id": "fsv2-060",
+        "category": "corrections_historique",
+        "severity": "critical",
+        "status": "not_evaluable",
+        "reason": "Contrôle conversationnel + base + reversal/correction séparé dans test_financial_semantics_v2_regressions.py ; pas un test extracteur.",
+        "checks": [],
+        "failures": [],
+        "known_gap_declared": false,
+        "partial_evaluation": true
+      },
+      {
+        "id": "fsv2-061",
+        "category": "corrections_historique",
+        "severity": "critical",
+        "status": "not_evaluable",
+        "reason": "Contrôle conversationnel + base + reversal/correction séparé dans test_financial_semantics_v2_regressions.py ; pas un test extracteur.",
+        "checks": [],
+        "failures": [],
+        "known_gap_declared": false,
+        "partial_evaluation": true
+      },
+      {
+        "id": "fsv2-062",
+        "category": "corrections_historique",
+        "severity": "critical",
+        "status": "not_evaluable",
+        "reason": "Contrôle conversationnel + base + reversal/correction séparé dans test_financial_semantics_v2_regressions.py ; pas un test extracteur.",
+        "checks": [],
+        "failures": [],
+        "known_gap_declared": false,
+        "partial_evaluation": true
+      },
+      {
+        "id": "fsv2-063",
+        "category": "corrections_historique",
+        "severity": "critical",
+        "status": "failed",
+        "reason": null,
+        "checks": [
+          "extraction_deterministe",
+          "clarification_required"
+        ],
+        "failures": [
+          "operation_count: attendu 0, obtenu 1 ([('expense', 10000)])"
+        ],
+        "known_gap_declared": false,
+        "declared_known_gap_resolved": false,
+        "partial_evaluation": true
+      },
+      {
+        "id": "fsv2-064",
+        "category": "corrections_historique",
+        "severity": "critical",
+        "status": "passed",
+        "reason": null,
+        "checks": [
+          "extraction_deterministe",
+          "clarification_required"
+        ],
+        "failures": [],
+        "known_gap_declared": false,
+        "declared_known_gap_resolved": false,
+        "partial_evaluation": true
+      },
+      {
+        "id": "fsv2-065",
+        "category": "corrections_historique",
+        "severity": "critical",
+        "status": "not_evaluable",
+        "reason": "Contrôle conversationnel + base + reversal/correction séparé dans test_financial_semantics_v2_regressions.py ; pas un test extracteur.",
+        "checks": [],
+        "failures": [],
+        "known_gap_declared": false,
+        "partial_evaluation": true
+      },
+      {
+        "id": "fsv2-066",
+        "category": "corrections_historique",
+        "severity": "critical",
+        "status": "passed",
+        "reason": null,
+        "checks": [
+          "routing:cancel_last"
+        ],
+        "failures": [],
+        "known_gap_declared": false,
+        "declared_known_gap_resolved": false,
+        "partial_evaluation": true
+      },
+      {
+        "id": "fsv2-067",
+        "category": "corrections_historique",
+        "severity": "critical",
+        "status": "passed",
+        "reason": null,
+        "checks": [
+          "routing:cancellation"
+        ],
+        "failures": [],
+        "known_gap_declared": false,
+        "declared_known_gap_resolved": false,
+        "partial_evaluation": true
+      },
+      {
+        "id": "fsv2-068",
+        "category": "corrections_historique",
+        "severity": "critical",
+        "status": "not_evaluable",
+        "reason": "Contrôle conversationnel + base + reversal/correction séparé dans test_financial_semantics_v2_regressions.py ; pas un test extracteur.",
+        "checks": [],
+        "failures": [],
+        "known_gap_declared": false,
+        "partial_evaluation": true
+      },
+      {
+        "id": "fsv2-069",
+        "category": "corrections_historique",
+        "severity": "critical",
+        "status": "not_evaluable",
+        "reason": "Contrôle conversationnel + base + reversal/correction séparé dans test_financial_semantics_v2_regressions.py ; pas un test extracteur.",
+        "checks": [],
+        "failures": [],
+        "known_gap_declared": false,
+        "partial_evaluation": true
+      }
+    ]
+  },
+  "after": {
+    "generated_at": "2026-12-10T11:29:52.960174+00:00",
+    "corpus_version": 1,
+    "synthetic_only": true,
+    "disclaimer": "Résultats de contrôles automatiques sur un corpus synthétique. Ils ne constituent pas une validation par de vrais commerçants, ni une preuve de qualité conversationnelle complète. Un scénario marqué partial_evaluation ne vérifie qu'un routage ou une extraction.",
+    "totals": {
+      "scenarios": 69,
+      "passed": 60,
+      "failed": 0,
+      "known_gap_failed": 3,
+      "not_evaluable": 6,
+      "declared_known_gap_resolved": 8,
+      "partial_checks": 63,
+      "full_checks": 0,
+      "unexpected_failures": []
+    },
+    "by_category": {
+      "paiement_sans_origine": {
+        "passed": 7,
+        "failed": 0,
+        "known_gap_failed": 0,
+        "not_evaluable": 0
+      },
+      "encaissement_sans_origine": {
+        "passed": 5,
+        "failed": 0,
+        "known_gap_failed": 0,
+        "not_evaluable": 0
+      },
+      "credit_reste": {
+        "passed": 5,
+        "failed": 0,
+        "known_gap_failed": 0,
+        "not_evaluable": 0
+      },
+      "vente_total_paiement": {
+        "passed": 8,
+        "failed": 0,
+        "known_gap_failed": 0,
+        "not_evaluable": 0
+      },
+      "paiement_partiel": {
+        "passed": 10,
+        "failed": 0,
+        "known_gap_failed": 0,
+        "not_evaluable": 0
+      },
+      "paiements_repetes": {
+        "passed": 6,
+        "failed": 0,
+        "known_gap_failed": 0,
+        "not_evaluable": 0
+      },
+      "remboursement_recu": {
+        "passed": 8,
+        "failed": 0,
+        "known_gap_failed": 0,
+        "not_evaluable": 0
+      },
+      "remboursement_sortant": {
+        "passed": 5,
+        "failed": 0,
+        "known_gap_failed": 0,
+        "not_evaluable": 0
+      },
+      "retour_marchandise": {
+        "passed": 2,
+        "failed": 0,
+        "known_gap_failed": 3,
+        "not_evaluable": 0
+      },
+      "corrections_historique": {
+        "passed": 4,
+        "failed": 0,
+        "known_gap_failed": 0,
+        "not_evaluable": 6
+      }
+    },
+    "results": [
+      {
+        "id": "fsv2-001",
+        "category": "paiement_sans_origine",
+        "severity": "critical",
+        "status": "passed",
+        "reason": null,
+        "checks": [
+          "extraction_deterministe",
+          "clarification_required",
+          "forbidden_operation_types"
+        ],
+        "failures": [],
+        "known_gap_declared": false,
+        "declared_known_gap_resolved": false,
+        "partial_evaluation": true
+      },
+      {
+        "id": "fsv2-002",
+        "category": "paiement_sans_origine",
+        "severity": "critical",
+        "status": "passed",
+        "reason": null,
+        "checks": [
+          "extraction_deterministe",
+          "clarification_required",
+          "forbidden_operation_types"
+        ],
+        "failures": [],
+        "known_gap_declared": false,
+        "declared_known_gap_resolved": false,
+        "partial_evaluation": true
+      },
+      {
+        "id": "fsv2-003",
+        "category": "paiement_sans_origine",
+        "severity": "critical",
+        "status": "passed",
+        "reason": null,
+        "checks": [
+          "extraction_deterministe",
+          "clarification_required",
+          "forbidden_operation_types"
+        ],
+        "failures": [],
+        "known_gap_declared": false,
+        "declared_known_gap_resolved": false,
+        "partial_evaluation": true
+      },
+      {
+        "id": "fsv2-004",
+        "category": "paiement_sans_origine",
+        "severity": "critical",
+        "status": "passed",
+        "reason": null,
+        "checks": [
+          "extraction_deterministe",
+          "clarification_required",
+          "forbidden_operation_types"
+        ],
+        "failures": [],
+        "known_gap_declared": false,
+        "declared_known_gap_resolved": false,
+        "partial_evaluation": true
+      },
+      {
+        "id": "fsv2-005",
+        "category": "paiement_sans_origine",
+        "severity": "critical",
+        "status": "passed",
+        "reason": null,
+        "checks": [
+          "extraction_deterministe",
+          "clarification_required",
+          "forbidden_operation_types"
+        ],
+        "failures": [],
+        "known_gap_declared": false,
+        "declared_known_gap_resolved": false,
+        "partial_evaluation": true
+      },
+      {
+        "id": "fsv2-006",
+        "category": "paiement_sans_origine",
+        "severity": "critical",
+        "status": "passed",
+        "reason": null,
+        "checks": [
+          "extraction_deterministe",
+          "clarification_required",
+          "forbidden_operation_types"
+        ],
+        "failures": [],
+        "known_gap_declared": false,
+        "declared_known_gap_resolved": false,
+        "partial_evaluation": true
+      },
+      {
+        "id": "fsv2-007",
+        "category": "paiement_sans_origine",
+        "severity": "critical",
+        "status": "passed",
+        "reason": null,
+        "checks": [
+          "extraction_deterministe",
+          "clarification_required",
+          "forbidden_operation_types"
+        ],
+        "failures": [],
+        "known_gap_declared": false,
+        "declared_known_gap_resolved": false,
+        "partial_evaluation": true
+      },
+      {
+        "id": "fsv2-008",
+        "category": "encaissement_sans_origine",
+        "severity": "critical",
+        "status": "passed",
+        "reason": null,
+        "checks": [
+          "extraction_deterministe",
+          "clarification_required",
+          "forbidden_operation_types"
+        ],
+        "failures": [],
+        "known_gap_declared": false,
+        "declared_known_gap_resolved": false,
+        "partial_evaluation": true
+      },
+      {
+        "id": "fsv2-009",
+        "category": "encaissement_sans_origine",
+        "severity": "critical",
+        "status": "passed",
+        "reason": null,
+        "checks": [
+          "extraction_deterministe",
+          "clarification_required",
+          "forbidden_operation_types"
+        ],
+        "failures": [],
+        "known_gap_declared": false,
+        "declared_known_gap_resolved": false,
+        "partial_evaluation": true
+      },
+      {
+        "id": "fsv2-010",
+        "category": "encaissement_sans_origine",
+        "severity": "critical",
+        "status": "passed",
+        "reason": null,
+        "checks": [
+          "extraction_deterministe",
+          "clarification_required",
+          "forbidden_operation_types"
+        ],
+        "failures": [],
+        "known_gap_declared": false,
+        "declared_known_gap_resolved": false,
+        "partial_evaluation": true
+      },
+      {
+        "id": "fsv2-011",
+        "category": "encaissement_sans_origine",
+        "severity": "critical",
+        "status": "passed",
+        "reason": null,
+        "checks": [
+          "extraction_deterministe",
+          "clarification_required",
+          "forbidden_operation_types"
+        ],
+        "failures": [],
+        "known_gap_declared": false,
+        "declared_known_gap_resolved": false,
+        "partial_evaluation": true
+      },
+      {
+        "id": "fsv2-012",
+        "category": "encaissement_sans_origine",
+        "severity": "critical",
+        "status": "passed",
+        "reason": null,
+        "checks": [
+          "extraction_deterministe",
+          "clarification_required",
+          "forbidden_operation_types"
+        ],
+        "failures": [],
+        "known_gap_declared": false,
+        "declared_known_gap_resolved": false,
+        "partial_evaluation": true
+      },
+      {
+        "id": "fsv2-013",
+        "category": "credit_reste",
+        "severity": "critical",
+        "status": "passed",
+        "reason": null,
+        "checks": [
+          "extraction_deterministe",
+          "clarification_required",
+          "clarification_contains:client",
+          "forbidden_operation_types"
+        ],
+        "failures": [],
+        "known_gap_declared": false,
+        "declared_known_gap_resolved": false,
+        "partial_evaluation": true
+      },
+      {
+        "id": "fsv2-014",
+        "category": "credit_reste",
+        "severity": "critical",
+        "status": "passed",
+        "reason": null,
+        "checks": [
+          "extraction_deterministe",
+          "clarification_required",
+          "clarification_contains:client",
+          "forbidden_operation_types"
+        ],
+        "failures": [],
+        "known_gap_declared": false,
+        "declared_known_gap_resolved": false,
+        "partial_evaluation": true
+      },
+      {
+        "id": "fsv2-015",
+        "category": "credit_reste",
+        "severity": "critical",
+        "status": "passed",
+        "reason": null,
+        "checks": [
+          "extraction_deterministe",
+          "clarification_required",
+          "forbidden_operation_types"
+        ],
+        "failures": [],
+        "known_gap_declared": false,
+        "declared_known_gap_resolved": false,
+        "partial_evaluation": true
+      },
+      {
+        "id": "fsv2-016",
+        "category": "credit_reste",
+        "severity": "critical",
+        "status": "passed",
+        "reason": null,
+        "checks": [
+          "extraction_deterministe",
+          "clarification_required",
+          "forbidden_operation_types"
+        ],
+        "failures": [],
+        "known_gap_declared": false,
+        "declared_known_gap_resolved": false,
+        "partial_evaluation": true
+      },
+      {
+        "id": "fsv2-017",
+        "category": "credit_reste",
+        "severity": "critical",
+        "status": "passed",
+        "reason": null,
+        "checks": [
+          "extraction_deterministe",
+          "clarification_required",
+          "clarification_contains:client",
+          "forbidden_operation_types"
+        ],
+        "failures": [],
+        "known_gap_declared": false,
+        "declared_known_gap_resolved": false,
+        "partial_evaluation": true
+      },
+      {
+        "id": "fsv2-018",
+        "category": "vente_total_paiement",
+        "severity": "critical",
+        "status": "passed",
+        "reason": null,
+        "checks": [
+          "extraction_deterministe",
+          "clarification_required",
+          "forbidden_operation_types"
+        ],
+        "failures": [],
+        "known_gap_declared": false,
+        "declared_known_gap_resolved": false,
+        "partial_evaluation": true
+      },
+      {
+        "id": "fsv2-019",
+        "category": "vente_total_paiement",
+        "severity": "critical",
+        "status": "passed",
+        "reason": null,
+        "checks": [
+          "extraction_deterministe",
+          "clarification_required",
+          "forbidden_operation_types"
+        ],
+        "failures": [],
+        "known_gap_declared": false,
+        "declared_known_gap_resolved": false,
+        "partial_evaluation": true
+      },
+      {
+        "id": "fsv2-020",
+        "category": "vente_total_paiement",
+        "severity": "critical",
+        "status": "passed",
+        "reason": null,
+        "checks": [
+          "extraction_deterministe",
+          "clarification_required",
+          "forbidden_operation_types"
+        ],
+        "failures": [],
+        "known_gap_declared": false,
+        "declared_known_gap_resolved": false,
+        "partial_evaluation": true
+      },
+      {
+        "id": "fsv2-021",
+        "category": "vente_total_paiement",
+        "severity": "critical",
+        "status": "passed",
+        "reason": null,
+        "checks": [
+          "extraction_deterministe",
+          "clarification_required",
+          "forbidden_operation_types"
+        ],
+        "failures": [],
+        "known_gap_declared": false,
+        "declared_known_gap_resolved": false,
+        "partial_evaluation": true
+      },
+      {
+        "id": "fsv2-022",
+        "category": "vente_total_paiement",
+        "severity": "critical",
+        "status": "passed",
+        "reason": null,
+        "checks": [
+          "extraction_deterministe",
+          "clarification_required",
+          "forbidden_operation_types"
+        ],
+        "failures": [],
+        "known_gap_declared": false,
+        "declared_known_gap_resolved": false,
+        "partial_evaluation": true
+      },
+      {
+        "id": "fsv2-023",
+        "category": "vente_total_paiement",
+        "severity": "critical",
+        "status": "passed",
+        "reason": null,
+        "checks": [
+          "extraction_deterministe",
+          "clarification_required",
+          "forbidden_operation_types"
+        ],
+        "failures": [],
+        "known_gap_declared": false,
+        "declared_known_gap_resolved": false,
+        "partial_evaluation": true
+      },
+      {
+        "id": "fsv2-024",
+        "category": "vente_total_paiement",
+        "severity": "critical",
+        "status": "passed",
+        "reason": null,
+        "checks": [
+          "extraction_deterministe",
+          "clarification_required",
+          "forbidden_operation_types"
+        ],
+        "failures": [],
+        "known_gap_declared": false,
+        "declared_known_gap_resolved": false,
+        "partial_evaluation": true
+      },
+      {
+        "id": "fsv2-025",
+        "category": "vente_total_paiement",
+        "severity": "critical",
+        "status": "passed",
+        "reason": null,
+        "checks": [
+          "extraction_deterministe",
+          "clarification_required",
+          "forbidden_operation_types"
+        ],
+        "failures": [],
+        "known_gap_declared": false,
+        "declared_known_gap_resolved": false,
+        "partial_evaluation": true
+      },
+      {
+        "id": "fsv2-026",
+        "category": "paiement_partiel",
+        "severity": "critical",
+        "status": "passed",
+        "reason": null,
+        "checks": [
+          "extraction_deterministe",
+          "clarification_required",
+          "forbidden_operation_types"
+        ],
+        "failures": [],
+        "known_gap_declared": false,
+        "declared_known_gap_resolved": false,
+        "partial_evaluation": true
+      },
+      {
+        "id": "fsv2-027",
+        "category": "paiement_partiel",
+        "severity": "critical",
+        "status": "passed",
+        "reason": null,
+        "checks": [
+          "extraction_deterministe",
+          "clarification_required",
+          "forbidden_operation_types"
+        ],
+        "failures": [],
+        "known_gap_declared": false,
+        "declared_known_gap_resolved": false,
+        "partial_evaluation": true
+      },
+      {
+        "id": "fsv2-028",
+        "category": "paiement_partiel",
+        "severity": "critical",
+        "status": "passed",
+        "reason": null,
+        "checks": [
+          "extraction_deterministe",
+          "clarification_required",
+          "forbidden_operation_types"
+        ],
+        "failures": [],
+        "known_gap_declared": false,
+        "declared_known_gap_resolved": false,
+        "partial_evaluation": true
+      },
+      {
+        "id": "fsv2-029",
+        "category": "paiement_partiel",
+        "severity": "critical",
+        "status": "passed",
+        "reason": null,
+        "checks": [
+          "extraction_deterministe",
+          "clarification_required",
+          "forbidden_operation_types"
+        ],
+        "failures": [],
+        "known_gap_declared": false,
+        "declared_known_gap_resolved": false,
+        "partial_evaluation": true
+      },
+      {
+        "id": "fsv2-030",
+        "category": "paiement_partiel",
+        "severity": "critical",
+        "status": "passed",
+        "reason": null,
+        "checks": [
+          "extraction_deterministe",
+          "clarification_required",
+          "forbidden_operation_types"
+        ],
+        "failures": [],
+        "known_gap_declared": false,
+        "declared_known_gap_resolved": false,
+        "partial_evaluation": true
+      },
+      {
+        "id": "fsv2-031",
+        "category": "paiement_partiel",
+        "severity": "critical",
+        "status": "passed",
+        "reason": null,
+        "checks": [
+          "extraction_deterministe",
+          "clarification_required",
+          "forbidden_operation_types"
+        ],
+        "failures": [],
+        "known_gap_declared": false,
+        "declared_known_gap_resolved": false,
+        "partial_evaluation": true
+      },
+      {
+        "id": "fsv2-032",
+        "category": "paiement_partiel",
+        "severity": "critical",
+        "status": "passed",
+        "reason": null,
+        "checks": [
+          "extraction_deterministe",
+          "clarification_required",
+          "forbidden_operation_types"
+        ],
+        "failures": [],
+        "known_gap_declared": false,
+        "declared_known_gap_resolved": false,
+        "partial_evaluation": true
+      },
+      {
+        "id": "fsv2-033",
+        "category": "paiement_partiel",
+        "severity": "critical",
+        "status": "passed",
+        "reason": null,
+        "checks": [
+          "extraction_deterministe",
+          "clarification_required",
+          "forbidden_operation_types"
+        ],
+        "failures": [],
+        "known_gap_declared": false,
+        "declared_known_gap_resolved": false,
+        "partial_evaluation": true
+      },
+      {
+        "id": "fsv2-034",
+        "category": "paiement_partiel",
+        "severity": "critical",
+        "status": "passed",
+        "reason": null,
+        "checks": [
+          "extraction_deterministe",
+          "clarification_required",
+          "forbidden_operation_types"
+        ],
+        "failures": [],
+        "known_gap_declared": false,
+        "declared_known_gap_resolved": false,
+        "partial_evaluation": true
+      },
+      {
+        "id": "fsv2-035",
+        "category": "paiement_partiel",
+        "severity": "critical",
+        "status": "passed",
+        "reason": null,
+        "checks": [
+          "extraction_deterministe",
+          "clarification_required",
+          "clarification_contains:client",
+          "forbidden_operation_types"
+        ],
+        "failures": [],
+        "known_gap_declared": false,
+        "declared_known_gap_resolved": false,
+        "partial_evaluation": true
+      },
+      {
+        "id": "fsv2-036",
+        "category": "paiements_repetes",
+        "severity": "critical",
+        "status": "passed",
+        "reason": null,
+        "checks": [
+          "extraction_deterministe",
+          "clarification_required",
+          "forbidden_operation_types"
+        ],
+        "failures": [],
+        "known_gap_declared": true,
+        "declared_known_gap_resolved": true,
+        "partial_evaluation": true
+      },
+      {
+        "id": "fsv2-037",
+        "category": "paiements_repetes",
+        "severity": "critical",
+        "status": "passed",
+        "reason": null,
+        "checks": [
+          "extraction_deterministe",
+          "clarification_required",
+          "forbidden_operation_types"
+        ],
+        "failures": [],
+        "known_gap_declared": true,
+        "declared_known_gap_resolved": true,
+        "partial_evaluation": true
+      },
+      {
+        "id": "fsv2-038",
+        "category": "paiements_repetes",
+        "severity": "critical",
+        "status": "passed",
+        "reason": null,
+        "checks": [
+          "extraction_deterministe",
+          "clarification_required",
+          "forbidden_operation_types"
+        ],
+        "failures": [],
+        "known_gap_declared": true,
+        "declared_known_gap_resolved": true,
+        "partial_evaluation": true
+      },
+      {
+        "id": "fsv2-039",
+        "category": "paiements_repetes",
+        "severity": "critical",
+        "status": "passed",
+        "reason": null,
+        "checks": [
+          "extraction_deterministe",
+          "clarification_required",
+          "forbidden_operation_types"
+        ],
+        "failures": [],
+        "known_gap_declared": true,
+        "declared_known_gap_resolved": true,
+        "partial_evaluation": true
+      },
+      {
+        "id": "fsv2-040",
+        "category": "paiements_repetes",
+        "severity": "critical",
+        "status": "passed",
+        "reason": null,
+        "checks": [
+          "extraction_deterministe",
+          "clarification_required",
+          "forbidden_operation_types"
+        ],
+        "failures": [],
+        "known_gap_declared": true,
+        "declared_known_gap_resolved": true,
+        "partial_evaluation": true
+      },
+      {
+        "id": "fsv2-041",
+        "category": "paiements_repetes",
+        "severity": "critical",
+        "status": "passed",
+        "reason": null,
+        "checks": [
+          "extraction_deterministe",
+          "clarification_required",
+          "forbidden_operation_types"
+        ],
+        "failures": [],
+        "known_gap_declared": true,
+        "declared_known_gap_resolved": true,
+        "partial_evaluation": true
+      },
+      {
+        "id": "fsv2-042",
+        "category": "remboursement_recu",
+        "severity": "critical",
+        "status": "passed",
+        "reason": null,
+        "checks": [
+          "extraction_deterministe",
+          "clarification_required",
+          "forbidden_operation_types"
+        ],
+        "failures": [],
+        "known_gap_declared": false,
+        "declared_known_gap_resolved": false,
+        "partial_evaluation": true
+      },
+      {
+        "id": "fsv2-043",
+        "category": "remboursement_recu",
+        "severity": "critical",
+        "status": "passed",
+        "reason": null,
+        "checks": [
+          "extraction_deterministe",
+          "clarification_required",
+          "forbidden_operation_types"
+        ],
+        "failures": [],
+        "known_gap_declared": false,
+        "declared_known_gap_resolved": false,
+        "partial_evaluation": true
+      },
+      {
+        "id": "fsv2-044",
+        "category": "remboursement_recu",
+        "severity": "critical",
+        "status": "passed",
+        "reason": null,
+        "checks": [
+          "extraction_deterministe",
+          "clarification_required",
+          "forbidden_operation_types"
+        ],
+        "failures": [],
+        "known_gap_declared": false,
+        "declared_known_gap_resolved": false,
+        "partial_evaluation": true
+      },
+      {
+        "id": "fsv2-045",
+        "category": "remboursement_recu",
+        "severity": "critical",
+        "status": "passed",
+        "reason": null,
+        "checks": [
+          "extraction_deterministe",
+          "clarification_required",
+          "forbidden_operation_types"
+        ],
+        "failures": [],
+        "known_gap_declared": false,
+        "declared_known_gap_resolved": false,
+        "partial_evaluation": true
+      },
+      {
+        "id": "fsv2-046",
+        "category": "remboursement_recu",
+        "severity": "critical",
+        "status": "passed",
+        "reason": null,
+        "checks": [
+          "extraction_deterministe",
+          "clarification_required",
+          "forbidden_operation_types"
+        ],
+        "failures": [],
+        "known_gap_declared": false,
+        "declared_known_gap_resolved": false,
+        "partial_evaluation": true
+      },
+      {
+        "id": "fsv2-047",
+        "category": "remboursement_recu",
+        "severity": "critical",
+        "status": "passed",
+        "reason": null,
+        "checks": [
+          "extraction_deterministe",
+          "clarification_required",
+          "forbidden_operation_types"
+        ],
+        "failures": [],
+        "known_gap_declared": false,
+        "declared_known_gap_resolved": false,
+        "partial_evaluation": true
+      },
+      {
+        "id": "fsv2-048",
+        "category": "remboursement_recu",
+        "severity": "critical",
+        "status": "passed",
+        "reason": null,
+        "checks": [
+          "extraction_deterministe",
+          "clarification_required",
+          "forbidden_operation_types"
+        ],
+        "failures": [],
+        "known_gap_declared": false,
+        "declared_known_gap_resolved": false,
+        "partial_evaluation": true
+      },
+      {
+        "id": "fsv2-049",
+        "category": "remboursement_recu",
+        "severity": "critical",
+        "status": "passed",
+        "reason": null,
+        "checks": [
+          "extraction_deterministe",
+          "clarification_required",
+          "forbidden_operation_types"
+        ],
+        "failures": [],
+        "known_gap_declared": false,
+        "declared_known_gap_resolved": false,
+        "partial_evaluation": true
+      },
+      {
+        "id": "fsv2-050",
+        "category": "remboursement_sortant",
+        "severity": "critical",
+        "status": "passed",
+        "reason": null,
+        "checks": [
+          "extraction_deterministe",
+          "clarification_required",
+          "forbidden_operation_types"
+        ],
+        "failures": [],
+        "known_gap_declared": false,
+        "declared_known_gap_resolved": false,
+        "partial_evaluation": true
+      },
+      {
+        "id": "fsv2-051",
+        "category": "remboursement_sortant",
+        "severity": "critical",
+        "status": "passed",
+        "reason": null,
+        "checks": [
+          "extraction_deterministe",
+          "clarification_required",
+          "forbidden_operation_types"
+        ],
+        "failures": [],
+        "known_gap_declared": false,
+        "declared_known_gap_resolved": false,
+        "partial_evaluation": true
+      },
+      {
+        "id": "fsv2-052",
+        "category": "remboursement_sortant",
+        "severity": "critical",
+        "status": "passed",
+        "reason": null,
+        "checks": [
+          "extraction_deterministe",
+          "clarification_required",
+          "forbidden_operation_types"
+        ],
+        "failures": [],
+        "known_gap_declared": false,
+        "declared_known_gap_resolved": false,
+        "partial_evaluation": true
+      },
+      {
+        "id": "fsv2-053",
+        "category": "remboursement_sortant",
+        "severity": "critical",
+        "status": "passed",
+        "reason": null,
+        "checks": [
+          "extraction_deterministe",
+          "clarification_required",
+          "forbidden_operation_types"
+        ],
+        "failures": [],
+        "known_gap_declared": false,
+        "declared_known_gap_resolved": false,
+        "partial_evaluation": true
+      },
+      {
+        "id": "fsv2-054",
+        "category": "remboursement_sortant",
+        "severity": "critical",
+        "status": "passed",
+        "reason": null,
+        "checks": [
+          "extraction_deterministe",
+          "clarification_required",
+          "forbidden_operation_types"
+        ],
+        "failures": [],
+        "known_gap_declared": false,
+        "declared_known_gap_resolved": false,
+        "partial_evaluation": true
+      },
+      {
+        "id": "fsv2-055",
+        "category": "retour_marchandise",
+        "severity": "critical",
+        "status": "passed",
+        "reason": null,
+        "checks": [
+          "extraction_deterministe",
+          "clarification_required",
+          "forbidden_operation_types"
+        ],
+        "failures": [],
+        "known_gap_declared": true,
+        "declared_known_gap_resolved": true,
+        "partial_evaluation": true
+      },
+      {
+        "id": "fsv2-056",
+        "category": "retour_marchandise",
+        "severity": "critical",
+        "status": "known_gap_failed",
+        "reason": null,
+        "checks": [
+          "extraction_deterministe",
+          "clarification_required",
+          "forbidden_operation_types"
+        ],
+        "failures": [
+          "operation_count: attendu 0, obtenu 1 ([('expense', 5000)])",
+          "clarification_required: attendu True, obtenu False",
+          "forbidden_operation_types: ['expense']"
+        ],
+        "known_gap_declared": true,
+        "declared_known_gap_resolved": false,
+        "partial_evaluation": true
+      },
+      {
+        "id": "fsv2-057",
+        "category": "retour_marchandise",
+        "severity": "critical",
+        "status": "known_gap_failed",
+        "reason": null,
+        "checks": [
+          "extraction_deterministe",
+          "clarification_required",
+          "forbidden_operation_types"
+        ],
+        "failures": [
+          "clarification_required: attendu True, obtenu False"
+        ],
+        "known_gap_declared": true,
+        "declared_known_gap_resolved": false,
+        "partial_evaluation": true
+      },
+      {
+        "id": "fsv2-058",
+        "category": "retour_marchandise",
+        "severity": "critical",
+        "status": "passed",
+        "reason": null,
+        "checks": [
+          "extraction_deterministe",
+          "clarification_required",
+          "forbidden_operation_types"
+        ],
+        "failures": [],
+        "known_gap_declared": true,
+        "declared_known_gap_resolved": true,
+        "partial_evaluation": true
+      },
+      {
+        "id": "fsv2-059",
+        "category": "retour_marchandise",
+        "severity": "critical",
+        "status": "known_gap_failed",
+        "reason": null,
+        "checks": [
+          "extraction_deterministe",
+          "clarification_required",
+          "forbidden_operation_types"
+        ],
+        "failures": [
+          "clarification_required: attendu True, obtenu False"
+        ],
+        "known_gap_declared": true,
+        "declared_known_gap_resolved": false,
+        "partial_evaluation": true
+      },
+      {
+        "id": "fsv2-060",
+        "category": "corrections_historique",
+        "severity": "critical",
+        "status": "not_evaluable",
+        "reason": "Contrôle conversationnel + base + reversal/correction séparé dans test_financial_semantics_v2_regressions.py ; pas un test extracteur.",
+        "checks": [],
+        "failures": [],
+        "known_gap_declared": false,
+        "partial_evaluation": true
+      },
+      {
+        "id": "fsv2-061",
+        "category": "corrections_historique",
+        "severity": "critical",
+        "status": "not_evaluable",
+        "reason": "Contrôle conversationnel + base + reversal/correction séparé dans test_financial_semantics_v2_regressions.py ; pas un test extracteur.",
+        "checks": [],
+        "failures": [],
+        "known_gap_declared": false,
+        "partial_evaluation": true
+      },
+      {
+        "id": "fsv2-062",
+        "category": "corrections_historique",
+        "severity": "critical",
+        "status": "not_evaluable",
+        "reason": "Contrôle conversationnel + base + reversal/correction séparé dans test_financial_semantics_v2_regressions.py ; pas un test extracteur.",
+        "checks": [],
+        "failures": [],
+        "known_gap_declared": false,
+        "partial_evaluation": true
+      },
+      {
+        "id": "fsv2-063",
+        "category": "corrections_historique",
+        "severity": "critical",
+        "status": "passed",
+        "reason": null,
+        "checks": [
+          "extraction_deterministe",
+          "clarification_required"
+        ],
+        "failures": [],
+        "known_gap_declared": false,
+        "declared_known_gap_resolved": false,
+        "partial_evaluation": true
+      },
+      {
+        "id": "fsv2-064",
+        "category": "corrections_historique",
+        "severity": "critical",
+        "status": "passed",
+        "reason": null,
+        "checks": [
+          "extraction_deterministe",
+          "clarification_required"
+        ],
+        "failures": [],
+        "known_gap_declared": false,
+        "declared_known_gap_resolved": false,
+        "partial_evaluation": true
+      },
+      {
+        "id": "fsv2-065",
+        "category": "corrections_historique",
+        "severity": "critical",
+        "status": "not_evaluable",
+        "reason": "Contrôle conversationnel + base + reversal/correction séparé dans test_financial_semantics_v2_regressions.py ; pas un test extracteur.",
+        "checks": [],
+        "failures": [],
+        "known_gap_declared": false,
+        "partial_evaluation": true
+      },
+      {
+        "id": "fsv2-066",
+        "category": "corrections_historique",
+        "severity": "critical",
+        "status": "passed",
+        "reason": null,
+        "checks": [
+          "routing:cancel_last"
+        ],
+        "failures": [],
+        "known_gap_declared": false,
+        "declared_known_gap_resolved": false,
+        "partial_evaluation": true
+      },
+      {
+        "id": "fsv2-067",
+        "category": "corrections_historique",
+        "severity": "critical",
+        "status": "passed",
+        "reason": null,
+        "checks": [
+          "routing:cancellation"
+        ],
+        "failures": [],
+        "known_gap_declared": false,
+        "declared_known_gap_resolved": false,
+        "partial_evaluation": true
+      },
+      {
+        "id": "fsv2-068",
+        "category": "corrections_historique",
+        "severity": "critical",
+        "status": "not_evaluable",
+        "reason": "Contrôle conversationnel + base + reversal/correction séparé dans test_financial_semantics_v2_regressions.py ; pas un test extracteur.",
+        "checks": [],
+        "failures": [],
+        "known_gap_declared": false,
+        "partial_evaluation": true
+      },
+      {
+        "id": "fsv2-069",
+        "category": "corrections_historique",
+        "severity": "critical",
+        "status": "not_evaluable",
+        "reason": "Contrôle conversationnel + base + reversal/correction séparé dans test_financial_semantics_v2_regressions.py ; pas un test extracteur.",
+        "checks": [],
+        "failures": [],
+        "known_gap_declared": false,
+        "partial_evaluation": true
+      }
+    ]
+  },
+  "delta": {
+    "passed": 24,
+    "failed": -19,
+    "known_gap_failed": -5,
+    "not_evaluable": 0,
+    "declared_known_gap_resolved": 5
+  },
+  "existing_field_after": {
+    "scenarios": 106,
+    "passed": 89,
+    "failed": 0,
+    "known_gap_failed": 17,
+    "not_evaluable": 0,
+    "declared_known_gap_resolved": 0,
+    "partial_checks": 31,
+    "full_checks": 75,
+    "unexpected_failures": []
+  }
+}

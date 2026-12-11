@@ -23,7 +23,10 @@ from app.models.merchant import FinancialAccount
 from app.schemas.transaction import PendingConfirmationPayload, TransactionOperationDraft
 from app.services.db_locking import lock_instance
 from app.services.financial_rules import evaluate_operation, validate_operations
-from app.services.transaction_extraction import _extract_amounts
+from app.services.transaction_extraction import (
+    _extract_amounts,
+    looks_like_client_partial_payment,
+)
 
 
 def utcnow() -> datetime:
@@ -659,6 +662,10 @@ def _parse_tx_type(text: str) -> TransactionType | None:
 
 def apply_correction(db: Session, *, pending: PendingConfirmation, text: str, now: datetime | None = None) -> ConfirmationResult:
     now_dt = now or utcnow()
+    # Même verrou que confirm/cancel : une correction concurrente d'une
+    # confirmation est sérialisée sur la ligne du pending au lieu d'écraser
+    # silencieusement le payload relue par l'autre tour.
+    pending = lock_instance(db, pending)
     pending = expire_if_needed(db, pending, now=now_dt)
     if pending.status != PendingConfirmationStatus.PENDING:
         return ConfirmationResult(
@@ -680,6 +687,28 @@ def apply_correction(db: Session, *, pending: PendingConfirmation, text: str, no
         op_index = int(m_op.group(1))
     op_index = max(1, min(op_index, len(payload.operations)))
     op = payload.operations[op_index - 1]
+
+    # « En fait, le client n'a payé que 15 000 » sur une vente en attente ne
+    # doit jamais remplacer le total de la vente par le montant payé. Aucun
+    # arbitrage D1 n'est supposé : on bloque et on demande une formulation
+    # explicite entre correction du total, paiement partiel et remboursement.
+    if op.transaction_type in {
+        TransactionType.CASH_SALE,
+        TransactionType.MOBILE_MONEY_SALE,
+        TransactionType.CREDIT_SALE,
+    } and looks_like_client_partial_payment(text):
+        return ConfirmationResult(
+            ok=False,
+            message=(
+                "Je ne remplace pas le montant de la vente par le montant payé. "
+                "« Le client n'a payé que… » décrit un paiement partiel, pas une "
+                "correction du total. Pour corriger le total de la vente, réponds "
+                "par exemple « montant 15000 ». Pour enregistrer un remboursement, "
+                "annule (3) puis écris par exemple « Koffi m'a remboursé 15 000 cash »."
+            ),
+            pending=pending,
+            new_state=ConversationState.AWAITING_TRANSACTION_CORRECTION,
+        )
 
     changed = False
 
