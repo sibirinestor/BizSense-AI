@@ -132,6 +132,8 @@ Audio (web ou WhatsApp) → octets en mémoire (jamais écrits sur disque côté
 
 **Documents (PDF/images)** : la gateway télécharge les photos/PDF privés autorisés (bornés à 10 Mo) et les envoie à `POST /api/internal/whatsapp/document-turn`. Le backend extrait le texte localement — couche texte PDF (`pypdf`, 5 premières pages), sinon OCR `tesseract` (fra+eng) sur l’image ou les pages rendues par `pdftoppm` — puis injecte ce texte dans le pipeline conversationnel normal : proposition → aperçu → confirmation explicite, jamais d’écriture automatique depuis un document. Échec explicite typé si aucun texte lisible (photo à refaire), format inconnu ou OCR indisponible. Les achats de stock explicites extraits d’une facture suivent la règle bornée FIN-2 (mouvement seulement si produit unique suivi, quantité explicite et montant cohérent, total étiqueté reconnu).
 
+**Invariant double-canal (Baileys ↔ Meta Cloud)** : toute fonctionnalité conversationnelle nouvelle doit fonctionner sur les deux canaux sans code spécifique au canal dans le moteur — seul l’adaptateur d’entrée/sortie diffère (gateway Baileys vs webhook Meta + provider Cloud). Le webhook Meta télécharge et extrait les images/PDF via le même service `document_extraction`, les réponses boutons/listes passent par `WhatsAppCloudProvider.send_interactive`, et le mode hybride conserve l’entrée Baileys avec les interactifs sortants par Cloud. Hors fenêtre de 24 h côté Meta, les messages proactifs exigent un template approuvé (`send_template`) : c’est le seul point où la parité dépend de la configuration du compte, pas du code.
+
 ## 8. Diagnostic (problèmes connus au moment de l’audit)
 
 | Problème | Fichier | Risque | Traitement |
