@@ -313,6 +313,21 @@ export function stepVad(state, { level, at }, options = {}) {
  * Choisit une voix française : `fr-FR` d'abord, puis toute variante `fr`.
  * Retourne `null` si l'appareil n'en propose aucune.
  */
+const FRENCH_VOICE_PREFERENCE = [
+  'fr-cm', // Cameroun
+  'fr-sn', // Sénégal
+  'fr-ci', // Côte d’Ivoire
+  'fr-bj', // Bénin
+  'fr-ml', // Mali
+  'fr-bf', // Burkina Faso
+  'fr-gn', // Guinée
+  'fr-tg', // Togo
+  'fr-fr',
+  'fr-be',
+  'fr-ch',
+  'fr-ca',
+]
+
 export function pickFrenchVoice(voices) {
   if (!Array.isArray(voices)) return null
   const french = voices.filter((voice) =>
@@ -321,11 +336,15 @@ export function pickFrenchVoice(voices) {
       .startsWith('fr'),
   )
   if (!french.length) return null
-  return (
-    french.find((voice) => /^fr[-_]fr$/i.test(String(voice.lang))) ||
-    french.find((voice) => /^fr[-_]/i.test(String(voice.lang))) ||
-    french[0]
-  )
+  // Variantes africaines d’abord quand l’appareil les expose (accent ciblé),
+  // puis fr-FR et les autres francophones, puis le français générique.
+  const score = (voice) => {
+    const lang = String(voice.lang).toLowerCase().replace('_', '-')
+    const preferred = FRENCH_VOICE_PREFERENCE.indexOf(lang)
+    if (preferred >= 0) return preferred
+    return lang.length > 2 ? 100 : 101
+  }
+  return [...french].sort((a, b) => score(a) - score(b))[0]
 }
 
 /**
