@@ -22,7 +22,6 @@ export default function AdminMonitoring() {
     <div className="admin-page admin-monitoring">
       <header className="admin-page__head">
         <div>
-          <p className="admin-eyebrow">Technique · Infrastructure</p>
           <h1 className="admin-page__title">Infrastructure</h1>
           <p className="admin-page__sub">
             État réel exposé par le backend. Les métriques non mesurées sont indiquées comme telles.

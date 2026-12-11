@@ -123,10 +123,9 @@ export default function AdminSettings() {
     <div className="admin-page admin-settings">
       <header className="admin-page__head">
         <div>
-          <p className="admin-eyebrow">Plateforme · Configuration</p>
           <h1 className="admin-page__title">Paramètres</h1>
           <p className="admin-page__sub">
-            Clés autorisées, typées et versionnées par le backend. Les secrets restent gérés par l’environnement.
+            Clés autorisées, typées et versionnées par le serveur. Les secrets restent gérés par l’environnement.
           </p>
         </div>
         <button

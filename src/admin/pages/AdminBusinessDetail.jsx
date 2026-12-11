@@ -61,7 +61,6 @@ export default function AdminBusinessDetail({ businessId }) {
     <div className="admin-page admin-business-detail">
       <header className="admin-page__head">
         <div>
-          <p className="admin-eyebrow">Activité · Commerce</p>
           <h1 className="admin-page__title">{general.name || 'Commerce'}</h1>
           <p className="admin-page__sub">
             Lecture seule — aucune transaction financière ne peut être modifiée depuis cette console.

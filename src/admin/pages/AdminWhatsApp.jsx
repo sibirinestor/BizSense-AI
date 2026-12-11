@@ -101,7 +101,6 @@ export default function AdminWhatsApp() {
     <div className="admin-page admin-whatsapp">
       <header className="admin-page__head">
         <div>
-          <p className="admin-eyebrow">Services · Plateforme</p>
           <h1 className="admin-page__title">Supervision WhatsApp</h1>
           <p className="admin-page__sub">
             État du canal et conversations enregistrées. Les identifiants et numéros sont masqués par l’API.

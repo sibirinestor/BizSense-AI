@@ -149,7 +149,6 @@ export default function AdminMerchants() {
     <div className="admin-page admin-merchants">
       <header className="admin-page__head">
         <div>
-          <p className="admin-eyebrow">Activité · Plateforme</p>
           <h1 className="admin-page__title">Commerçants</h1>
           <p className="admin-page__sub">
             Comptes marchands de la plateforme, recherche, statut et accès à la fiche détaillée.

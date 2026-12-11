@@ -11,7 +11,6 @@ export function AdminResultPage({ code, title, description, children }) {
         <p className="admin-result__code" aria-hidden="true">
           {code}
         </p>
-        <p className="admin-eyebrow">Administration</p>
         <h1>{title}</h1>
         <p className="admin-result__text">{description}</p>
         <div className="admin-result__actions">{children}</div>

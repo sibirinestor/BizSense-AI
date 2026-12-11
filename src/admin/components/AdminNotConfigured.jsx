@@ -9,7 +9,6 @@ export function AdminNotConfigured({ title, description, action }) {
     <div className="admin-page">
       <header className="admin-page__head">
         <div>
-          <p className="admin-eyebrow">Module non configuré</p>
           <h1 className="admin-page__title">{title}</h1>
           <p className="admin-page__sub">{description}</p>
         </div>

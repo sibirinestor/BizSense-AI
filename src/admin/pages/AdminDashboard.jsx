@@ -99,8 +99,7 @@ export default function AdminDashboard() {
     <div className="admin-page admin-dashboard">
       <header className="admin-page__head">
         <div>
-          <p className="admin-eyebrow">Vue générale · Plateforme</p>
-          <h1 className="admin-page__title">Tableau de bord métier</h1>
+          <h1 className="admin-page__title">Vue d’ensemble</h1>
           <p className="admin-page__sub">
             Supervision de BizSense AI : identifiants, tendances et signaux opérationnels.
           </p>

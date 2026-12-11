@@ -243,7 +243,6 @@ export default function AdminMerchantDetail({ userId }) {
     <div className="admin-page admin-merchant-detail">
       <header className="admin-page__head">
         <div>
-          <p className="admin-eyebrow">Activité · Commerçant</p>
           <h1 className="admin-page__title">Fiche commerçant</h1>
           <p className="admin-page__sub">
             Données fournies par l’administration. Le numéro de téléphone reste masqué.
