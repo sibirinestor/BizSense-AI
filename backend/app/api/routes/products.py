@@ -160,6 +160,9 @@ def create_product(
         image_url=payload.image_url,
         track_stock=track_stock,
         quantity=Decimal("0"),
+        purchase_unit=payload.purchase_unit,
+        sale_unit=payload.sale_unit,
+        units_per_package=payload.units_per_package,
     )
     db.add(product)
     db.flush()
@@ -299,6 +302,32 @@ def update_product(
         )
     if payload.is_active is not None:
         product.is_active = payload.is_active
+
+    # Conditionnement : valider le trio résultant avant toute modification
+    # persistée (un facteur seul serait une conversion devinée).
+    packaging_fields = {"purchase_unit", "sale_unit", "units_per_package"}
+    if packaging_fields & payload.model_fields_set:
+        merged = {
+            field: (
+                getattr(payload, field)
+                if field in payload.model_fields_set
+                else getattr(product, field)
+            )
+            for field in packaging_fields
+        }
+        if merged["units_per_package"] is not None and not (
+            merged["purchase_unit"] and merged["sale_unit"]
+        ):
+            raise HTTPException(
+                status_code=422,
+                detail=(
+                    "Le conditionnement est incomplet : indiquez l'unité "
+                    "d'achat et l'unité de vente avec le nombre d'unités "
+                    "par conditionnement, ou retirez les trois valeurs."
+                ),
+            )
+        for field, value in merged.items():
+            setattr(product, field, value)
 
     db.commit()
     db.refresh(product)

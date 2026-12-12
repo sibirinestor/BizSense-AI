@@ -2,7 +2,7 @@ from datetime import datetime
 from decimal import Decimal
 from urllib.parse import urlparse
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 
 def _normalize_name(value: str) -> str:
@@ -70,6 +70,27 @@ class ProductCreate(BaseModel):
     image_url: str | None = Field(default=None, max_length=1024)
     track_stock: bool = False
     initial_quantity: Decimal | None = Field(default=None, ge=0)
+    purchase_unit: str | None = Field(default=None, max_length=32)
+    sale_unit: str | None = Field(default=None, max_length=32)
+    units_per_package: Decimal | None = Field(default=None, gt=0)
+
+    @field_validator("purchase_unit", "sale_unit")
+    @classmethod
+    def validate_packaging_units(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        cleaned = " ".join(value.strip().split())
+        return cleaned or None
+
+    @model_validator(mode="after")
+    def validate_packaging_trio(self):
+        # Conversion explicite seulement : un facteur sans les deux unités
+        # nommant l'achat et la vente serait une devinette (§5).
+        if self.units_per_package is not None and not (self.purchase_unit and self.sale_unit):
+            raise ValueError(
+                "units_per_package requires both purchase_unit and sale_unit"
+            )
+        return self
 
     @field_validator("name", "unit")
     @classmethod
@@ -95,6 +116,17 @@ class ProductUpdate(BaseModel):
     track_stock: bool | None = None
     quantity: Decimal | None = Field(default=None, ge=0)
     is_active: bool | None = None
+    purchase_unit: str | None = Field(default=None, max_length=32)
+    sale_unit: str | None = Field(default=None, max_length=32)
+    units_per_package: Decimal | None = Field(default=None, gt=0)
+
+    @field_validator("purchase_unit", "sale_unit")
+    @classmethod
+    def validate_packaging_units(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        cleaned = " ".join(value.strip().split())
+        return cleaned or None
 
     @field_validator("name", "unit")
     @classmethod
@@ -124,6 +156,9 @@ class ProductRead(BaseModel):
     image_url: str | None = None
     track_stock: bool = False
     quantity: Decimal = Decimal("0")
+    purchase_unit: str | None = None
+    sale_unit: str | None = None
+    units_per_package: Decimal | None = None
     is_active: bool
     created_at: datetime
     updated_at: datetime

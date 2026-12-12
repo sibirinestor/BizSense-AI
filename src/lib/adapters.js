@@ -284,6 +284,9 @@ export function adaptProduct(product) {
     // et désactivait silencieusement le suivi d'un produit suivi.
     trackStock: Boolean(product.track_stock),
     quantity: product.quantity ?? null,
+    purchaseUnit: product.purchase_unit ?? null,
+    saleUnit: product.sale_unit ?? null,
+    unitsPerPackage: product.units_per_package ?? null,
     isActive: product.is_active,
     updatedAt: product.updated_at,
   }

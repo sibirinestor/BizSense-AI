@@ -161,6 +161,9 @@ test('adapte produit et catégorie avec leurs champs backend', () => {
     imageUrl: null,
     trackStock: false,
     quantity: 0,
+    purchaseUnit: null,
+    saleUnit: null,
+    unitsPerPackage: null,
     isActive: true,
     updatedAt: '2026-11-23T08:00:00',
   })
@@ -183,9 +186,15 @@ test('REG-H6 : un produit suivi garde trackStock et quantity (édition sans pert
     image_url: null,
     track_stock: true,
     quantity: 14,
+    purchase_unit: 'carton',
+    sale_unit: 'bouteille',
+    units_per_package: '12.000',
     is_active: true,
     updated_at: '2026-11-23T08:00:00',
   })
+  assert.equal(product.purchaseUnit, 'carton')
+  assert.equal(product.saleUnit, 'bouteille')
+  assert.equal(product.unitsPerPackage, '12.000')
   assert.equal(product.trackStock, true)
   assert.equal(product.quantity, 14)
   // Le formulaire d'édition dérive track_stock de trackStock : jamais false à tort.
