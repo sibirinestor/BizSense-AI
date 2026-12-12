@@ -180,6 +180,21 @@ class Settings(BaseSettings):
     # feature="__all__"), réservée par la passerelle en PLUS du quota
     # (marchand, fonctionnalité) avant tout appel réseau. Aucun réglage inactif.
     ai_quota_timezone: str = "UTC"
+    # Plafond appliqué aux lignes de quota créées implicitement quand aucune
+    # limite n'a été définie (ni reportée de la période précédente).
+    # 0 = illimité : comportement historique, visible comme alerte côté admin
+    # pour le plafond global ``__all__``. Valeur positive = plafond réel.
+    ai_quota_default_limit: int = 0
+    # Rétention des périodes de quota : 0 = tout conserver sans archivage.
+    # Au-delà de ce nombre de mois, la maintenance admin marque les anciennes
+    # périodes comme archivées (aucune ligne n'est jamais supprimée).
+    ai_quota_retention_months: int = 0
+    # Une réservation d'usage sans issue après ce délai est réconciliée en
+    # ``unknown_after_call`` par la maintenance (quota conservé, aucun retry).
+    ai_reservation_stale_minutes: int = 15
+    # Timeout de connexion passerelle (valeur initiale de développement D11).
+    # Le délai de lecture reste celui de la fonctionnalité (voir ci-dessous).
+    ai_gateway_connect_timeout_seconds: float = 5.0
     # Timeouts par fonctionnalité (aucun timeout global de 30 s) :
     #   analyze_financial_snapshot -> rodium_timeout_seconds (90)
     #   understand_message / extract_sale -> rodium_fast_timeout_seconds (25)

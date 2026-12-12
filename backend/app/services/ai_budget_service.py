@@ -7,7 +7,7 @@ configurée par l'administrateur ; aucune conversion implicite n'est effectuée.
 
 from __future__ import annotations
 
-from datetime import datetime
+from datetime import datetime, timedelta, timezone
 from decimal import Decimal
 from uuid import uuid4
 from typing import Any
@@ -622,6 +622,83 @@ def regularize_budget(
         return
     release_budget(db, budget, reserved_amount)
     consume_budget(db, budget, consumed_amount)
+
+
+def expire_stale_budget_reservations(
+    db: Session,
+    *,
+    stale_minutes: int | None = None,
+    now: datetime | None = None,
+) -> int:
+    """Expire les réservations budgétaires restées sans issue (crash).
+
+    Une réservation ``reserved`` plus vieille que le seuil signifie que le
+    processus a disparu avant la régularisation : l'appel a pu être payé.
+    Traitement prudent aligné sur le timeout passerelle : le montant réservé
+    est basculé en ``consumed_amount`` (jamais libéré aveuglément), la
+    réservation passe à ``expired`` en une seule transition atomique, et les
+    réservations récentes/neures ne sont pas touchées. Renvoie le nombre
+    expiré.
+    """
+    if db is None:
+        return 0
+    if stale_minutes is None:
+        try:
+            from app.core.config import get_settings
+
+            stale_minutes = int(getattr(get_settings(), "ai_reservation_stale_minutes", 15) or 15)
+        except Exception:  # pragma: no cover - configuration illisible
+            stale_minutes = 15
+    current = now or utcnow()
+    if current.tzinfo is None:
+        current = current.replace(tzinfo=timezone.utc)
+    cutoff = current - timedelta(minutes=max(0, int(stale_minutes)))
+    db.flush()
+    rows = db.execute(
+        select(AIBudgetReservation).where(AIBudgetReservation.status == "reserved")
+    ).scalars().all()
+    count = 0
+    for reservation in rows:
+        created = getattr(reservation, "created_at", None)
+        if created is None:
+            continue
+        created_aware = created.replace(tzinfo=timezone.utc) if created.tzinfo is None else created
+        if created_aware > cutoff:
+            continue
+        amount = _as_decimal(reservation.amount_reserved)
+        result = db.execute(
+            update(AIBudgetReservation)
+            .where(
+                AIBudgetReservation.id == reservation.id,
+                AIBudgetReservation.status == "reserved",
+            )
+            .values(
+                status="expired",
+                consumed_amount=amount,
+                expired_at=current,
+                updated_at=current,
+            )
+        )
+        if result.rowcount == 0:
+            continue
+        budget_id = getattr(reservation, "budget_id", None)
+        if budget_id is not None and amount > 0:
+            db.execute(
+                update(AIBudget)
+                .where(AIBudget.id == budget_id)
+                .values(
+                    reserved_amount=case(
+                        (AIBudget.reserved_amount >= amount, AIBudget.reserved_amount - amount),
+                        else_=Decimal("0"),
+                    ),
+                    consumed_amount=AIBudget.consumed_amount + amount,
+                    updated_at=current,
+                )
+            )
+        count += 1
+    if count:
+        db.flush()
+    return count
 
 
 def list_budgets(db: Session, now: datetime | None = None) -> list[AIBudget]:

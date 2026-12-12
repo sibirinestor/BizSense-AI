@@ -805,6 +805,44 @@ Schéma:
 {"is_sale": bool, "intent": "sale"|null, "lines": [{"product_text": str, "quantity": number|null, "unit": str|null, "unit_price": int|null, "line_total": int|null, "price_ambiguous": bool, "raw_excerpt": str|null}], "amount_paid": int|null, "payment_received": int|null, "paid_in_full": bool, "payment_method": "cash"|"mobile_money"|"unknown", "discount_total": int, "customer_name": str|null, "currency": "XOF"|null, "transaction_date": "AAAA-MM-JJ"|null, "due_date": "AAAA-MM-JJ"|null, "missing_fields": [str], "ambiguity": [str], "requires_confirmation": true, "notes": str|null, "confidence": number}"""
 
 
+_DATE_MARKER_RE = re.compile(
+    r"avant[-\s]hier|hier|aujourd'?hui|ce jour|demain|dans\s+\d{1,3}\s+jours?|"
+    r"semaine prochaine|\d{4}-\d{2}-\d{2}|\d{1,2}[/-]\d{1,2}(?:[/-]\d{2,4})?|"
+    r"\d{1,2}(?:er)?\s+(?:janvier|fevrier|mars|avril|mai|juin|juillet|aout|"
+    r"septembre|octobre|novembre|decembre)",
+    re.IGNORECASE,
+)
+
+
+def ground_sale_draft(draft: SaleExtractionDraft, text: str) -> SaleExtractionDraft:
+    """Garde de grounding minimale, client et dates seulement.
+
+    - ``customer_name`` : conservé uniquement si ses jetons normalisés
+      (accents ignorés) apparaissent dans le texte source ; sinon retiré
+      (``None``), ce qui déclenche la clarification existante.
+    - ``transaction_date``/``due_date`` : conservées uniquement si le texte
+      contient un marqueur de date explicite ; sinon retirées.
+
+    Les montants ne sont pas ancrés ici (travail d'analyseur séparé) :
+    l'ambiguïté/paiement est déjà recalculée côté backend.
+    """
+    normalized_source = normalize_text(text or "")
+    if draft.customer_name:
+        source_tokens = set(re.findall(r"[a-z0-9']+", normalized_source))
+        name_tokens = [
+            token
+            for token in re.findall(r"[a-z0-9']+", normalize_text(draft.customer_name))
+            if len(token) >= 3
+        ]
+        if name_tokens and not all(token in source_tokens for token in name_tokens):
+            draft.customer_name = None
+    if draft.transaction_date is not None or draft.due_date is not None:
+        if not _DATE_MARKER_RE.search(normalized_source):
+            draft.transaction_date = None
+            draft.due_date = None
+    return draft
+
+
 class OpenAISaleExtractionProvider:
     """Chat-completions compatible provider, configured only from backend env vars."""
 
@@ -891,7 +929,8 @@ class OpenAISaleExtractionProvider:
                     part.get("text", "") for part in content if isinstance(part, dict)
                 )
             parsed = json.loads(content)
-            return SaleExtractionDraft.model_validate(parsed)
+            draft = SaleExtractionDraft.model_validate(parsed)
+            return ground_sale_draft(draft, (text or "").strip())
         except (KeyError, IndexError, TypeError, json.JSONDecodeError, ValueError) as exc:
             raise SaleExtractionInvalidResponse("invalid sale extraction response") from exc
 

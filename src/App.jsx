@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useState } from 'react'
+import { Component, lazy, Suspense, useEffect, useState } from 'react'
 import { AppShell } from './components/AppShell.jsx'
 import { Skeleton, Toasts } from './components/ui.jsx'
 import { UIProvider } from './components/modals.jsx'
@@ -117,6 +117,38 @@ function VoiceBoot() {
   )
 }
 
+// Filet de sécurité : une erreur de rendu d'une page marchande ne doit
+// jamais blanchir toute l'application.
+class MerchantErrorBoundary extends Component {
+  constructor(props) {
+    super(props)
+    this.state = { error: null }
+  }
+
+  static getDerivedStateFromError(error) {
+    return { error }
+  }
+
+  componentDidCatch(error) {
+    console.error('BizSense: erreur d’affichage récupérée', error)
+  }
+
+  render() {
+    if (this.state.error) {
+      return (
+        <div className="mode-banner mode-banner--error" role="alert">
+          <span className="badge badge--danger">Affichage interrompu</span>
+          <p>Cette page n’a pas pu s’afficher. Vos données enregistrées ne sont pas modifiées.</p>
+          <button type="button" className="btn btn--soft" onClick={() => window.location.reload()}>
+            Recharger
+          </button>
+        </div>
+      )
+    }
+    return this.props.children
+  }
+}
+
 function Screen() {
   const { path, query } = useRouter()
   const [drawerOpen, setDrawerOpen] = useState(false)
@@ -136,9 +168,11 @@ function Screen() {
 
   if (isVoicePath(path)) {
     return (
-      <Suspense fallback={<VoiceBoot />}>
-        <VoiceAssistant />
-      </Suspense>
+      <MerchantErrorBoundary>
+        <Suspense fallback={<VoiceBoot />}>
+          <VoiceAssistant />
+        </Suspense>
+      </MerchantErrorBoundary>
     )
   }
 
@@ -147,9 +181,11 @@ function Screen() {
 
   return (
     <AppShell drawerOpen={drawerOpen} setDrawerOpen={setDrawerOpen}>
-      <Suspense fallback={<PageSkeleton />}>
-        <Page key={key} />
-      </Suspense>
+      <MerchantErrorBoundary>
+        <Suspense fallback={<PageSkeleton />}>
+          <Page key={key} />
+        </Suspense>
+      </MerchantErrorBoundary>
     </AppShell>
   )
 }

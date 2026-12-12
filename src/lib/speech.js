@@ -20,6 +20,25 @@ export function createSpeechPlayer(scope = typeof window !== 'undefined' ? windo
   const synth = scope?.speechSynthesis
   const Utterance = scope?.SpeechSynthesisUtterance
   const supported = detectSpeechSupport(scope)
+  let pendingLaunch = null
+
+  function clearPendingLaunch() {
+    if (!pendingLaunch) return
+    const pending = pendingLaunch
+    pendingLaunch = null
+    pending.cancelled = true
+    if (pending.timer) clearTimeout(pending.timer)
+    try {
+      synth.removeEventListener?.('voiceschanged', pending.launch)
+    } catch {
+      /* ignore */
+    }
+    try {
+      pending.finishOnce()
+    } catch {
+      /* un handler de fin ne doit pas empêcher l'annulation de la synthèse */
+    }
+  }
 
   function frenchVoice() {
     if (!synth || typeof synth.getVoices !== 'function') return null
@@ -75,6 +94,7 @@ export function createSpeechPlayer(scope = typeof window !== 'undefined' ? windo
       if (!supported) return false
       const body = prepareSpeechText(text)
       if (!body) return false
+      clearPendingLaunch()
       try {
         synth.cancel()
       } catch {
@@ -126,10 +146,18 @@ export function createSpeechPlayer(scope = typeof window !== 'undefined' ? windo
       if (voiceCount() > 0 || typeof synth.addEventListener !== 'function') {
         return speakNow()
       }
-      let launched = false
+      const scheduled = {
+        cancelled: false,
+        launched: false,
+        timer: null,
+        finishOnce,
+        launch: null,
+      }
       const launch = () => {
-        if (launched) return
-        launched = true
+        if (pendingLaunch !== scheduled || scheduled.cancelled || scheduled.launched) return
+        scheduled.launched = true
+        pendingLaunch = null
+        if (scheduled.timer) clearTimeout(scheduled.timer)
         try {
           synth.removeEventListener?.('voiceschanged', launch)
         } catch {
@@ -137,16 +165,19 @@ export function createSpeechPlayer(scope = typeof window !== 'undefined' ? windo
         }
         speakNow()
       }
+      scheduled.launch = launch
+      pendingLaunch = scheduled
       try {
         synth.addEventListener('voiceschanged', launch)
       } catch {
         /* ignore */
       }
-      setTimeout(launch, 400)
+      scheduled.timer = setTimeout(launch, 400)
       return true
     },
     cancel() {
       if (!supported) return
+      clearPendingLaunch()
       try {
         synth.cancel()
       } catch {

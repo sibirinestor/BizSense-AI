@@ -298,7 +298,12 @@ h4 {
 
 .page {
   max-width: var(--content-max);
-  padding: 34px 40px 64px;
+}
+
+@media (min-width: 861px) {
+  .page {
+    padding: 34px 40px 64px;
+  }
 }
 
 .mode-banner {

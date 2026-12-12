@@ -61,6 +61,10 @@ class CustomerReceivable(Base):
         return self.customer.name if self.customer is not None else ""
 
     @property
+    def phone_number(self) -> str | None:
+        return self.customer.phone_number if self.customer is not None else None
+
+    @property
     def is_overdue(self) -> bool:
         if self.due_date is None or self.outstanding_amount <= 0:
             return False

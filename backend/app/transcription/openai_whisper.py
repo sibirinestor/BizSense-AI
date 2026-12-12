@@ -1,10 +1,15 @@
 from __future__ import annotations
 
+import logging
+
 import httpx
 
+from app.ai.assistant_language import transcription_language_hint
 from app.services.ai_gateway import gateway as _ai_gateway
 from app.services.ai_gateway.errors import AIGatewayError
 from app.transcription.base import AudioTranscriptionProvider, TranscriptionError, TranscriptionResult
+
+logger = logging.getLogger(__name__)
 
 
 # Vocabulaire commerçant injecté comme indice de transcription (Whisper/Groq) :
@@ -87,10 +92,16 @@ class OpenAITranscriptionProvider(AudioTranscriptionProvider):
         else:
             external_model = self.model
         data = {"model": external_model}
-        # Whisper (Groq) ne liste pas le mina : détection automatique plutôt
-        # qu'un code de langue rejeté. Rodium/Gemini et OpenAI reçoivent l'indice.
-        if language and not (self.name == "groq" and language == "mina"):
-            data["language"] = language
+        # Contrat unique fr/en pour tous les fournisseurs : mina/ewe (et toute
+        # locale inconnue) retombent sur fr, jamais un code non listé envoyé.
+        effective_language = transcription_language_hint(language) if language else None
+        if effective_language:
+            data["language"] = effective_language
+            logger.debug(
+                "transcription effective language provider=%s language=%s",
+                self.name,
+                effective_language,
+            )
         if self.name in {"groq", "openai"}:
             # Indice de vocabulaire + déterminisme : le prompt Whisper est
             # documenté chez ces fournisseurs. Rodium (Gemini) ne le reçoit pas.
@@ -166,5 +177,5 @@ class OpenAITranscriptionProvider(AudioTranscriptionProvider):
         return TranscriptionResult(
             text=raw_text.strip(),
             provider=self.name,
-            language=raw_language if isinstance(raw_language, str) else language,
+            language=raw_language if isinstance(raw_language, str) else effective_language,
         )

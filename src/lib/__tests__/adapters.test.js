@@ -10,6 +10,7 @@ import {
   adaptSale,
   adaptTransaction,
   initials,
+  resolveLiveIdentity,
   splitDateTime,
 } from '../adapters.js'
 
@@ -309,6 +310,59 @@ test('adapte les comptes financiers et les clôtures sans recalcul', () => {
   assert.equal(close.declaredBalance, 245000)
   assert.equal(close.difference, 5000)
   assert.equal(close.note, '')
+})
+
+test('L6-7 : phone_number backend est mappé vers phone, repli neutre sinon', () => {
+  const base = {
+    id: 'r-phone',
+    customer_id: 'c-phone',
+    customer_name: 'Ama',
+    original_amount: 5000,
+    outstanding_amount: 5000,
+    created_at: '2026-11-20T09:00:00Z',
+  }
+  assert.equal(adaptReceivable({ ...base, phone_number: '+22890000000' }).phone, '+22890000000')
+  assert.equal(adaptReceivable({ ...base, customer_phone_number: '91000000' }).phone, '91000000')
+  assert.equal(adaptReceivable({ ...base }).phone, '·')
+  assert.equal(adaptReceivable({ ...base, phone_number: '' }).phone, '·')
+})
+
+test('L6-9 : identité réelle — commerce et rôle lus sur le payload backend', () => {
+  const owner = resolveLiveIdentity({
+    user: { id: 'u-1', display_name: 'Ama Mensah', email: 'ama@shop.example', role: 'merchant_owner' },
+    business: { id: 'b-1', name: 'Boutique Ama', owner_user_id: 'u-1' },
+    businessId: 'b-1',
+  })
+  assert.equal(owner.businessName, 'Boutique Ama')
+  assert.equal(owner.userName, 'Ama Mensah')
+  assert.equal(owner.roleLabel, 'Propriétaire')
+})
+
+test('L6-9 : un collaborateur n’est jamais étiqueté Propriétaire', () => {
+  const collaborator = resolveLiveIdentity({
+    user: { id: 'u-2', display_name: 'Kofi', role: 'merchant_owner' },
+    business: { id: 'b-1', name: 'Boutique Ama', owner_user_id: 'u-1' },
+    memberships: [{ business_id: 'b-1', role: 'collaborator' }],
+    businessId: 'b-1',
+  })
+  assert.equal(collaborator.roleLabel, 'Collaborateur')
+
+  const member = resolveLiveIdentity({
+    user: { id: 'u-3', email: 'kofi@shop.example', role: 'merchant_owner' },
+    business: { id: 'b-1', name: 'Boutique Ama', owner_user_id: 'u-1' },
+    memberships: [{ business_id: 'b-1', role: 'viewer' }],
+    businessId: 'b-1',
+  })
+  assert.equal(member.roleLabel, 'Lecture seule')
+})
+
+test('L6-9 : sans payload commerce, replis neutres — jamais le préfixe e-mail', () => {
+  const identity = resolveLiveIdentity({
+    user: { id: 'u-4', email: 'someone@shop.example', display_name: null, role: 'merchant_owner' },
+  })
+  assert.equal(identity.businessName, 'Mon commerce')
+  assert.equal(identity.userName, 'Mon commerce')
+  assert.equal(identity.roleLabel, 'Membre')
 })
 
 test('splitDateTime et initials restent tolérants', () => {

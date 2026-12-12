@@ -49,6 +49,8 @@ class PeriodActivity:
     mobile_sales: int
     credit_sales: int
     repayments: int
+    # Legacy field (unchanged semantics): expense_total + MoMo fees.
+    # Prefer the named FIN-D4 buckets below in new code.
     expenses: int
     stock: int
     supplier: int
@@ -60,6 +62,26 @@ class PeriodActivity:
     sales_gross: int = 0
     returns: int = 0
     sales_net: int = 0
+    # FIN-D4 named buckets from the canonical aggregator (additive).
+    operating_expenses: int = 0
+    mobile_money_fees: int = 0
+    outgoing_refunds: int = 0
+    accepted_returns: int = 0
+
+    @property
+    def sorties_professionnelles(self) -> int:
+        return (
+            self.operating_expenses
+            + self.mobile_money_fees
+            + self.stock
+            + self.supplier
+            + self.outgoing_refunds
+            + self.accepted_returns
+        )
+
+    @property
+    def sorties_totales_tresorerie(self) -> int:
+        return self.sorties_professionnelles + self.withdrawals
 
     @property
     def collected_sales(self) -> int:
@@ -116,6 +138,10 @@ def _period_activity(
         sales_gross=totals.sales_gross,
         returns=totals.returns,
         sales_net=totals.sales_total,
+        operating_expenses=totals.operating_expenses,
+        mobile_money_fees=totals.mobile_money_fee_total,
+        outgoing_refunds=totals.outgoing_refunds,
+        accepted_returns=totals.accepted_returns,
     )
 
 
@@ -409,15 +435,20 @@ def _answer_health(db: Session, business: Business, today: date) -> str:
     total_receivables, _ = _receivables(db, business_id=business.id)
     negative_accounts = _negative_accounts(db, business)
     low_stock = report.stock.low_stock
-    current_expenses = current.expenses + current.stock + current.supplier
-    previous_expenses = previous.expenses + previous.stock + previous.supplier
+    # FIN-D4 : le total comparé est nommé (sorties professionnelles), pas un
+    # « dépenses et achats » de composition maison.
+    current_expenses = current.sorties_professionnelles
+    previous_expenses = previous.sorties_professionnelles
     lines = [
         f"📊 *Ton commerce ({label}, {_format_period(current_start, current_end)})*",
         "",
         "Ce que je vois :",
         f"• Ventes : {format_fcfa(current.sales)}.",
         f"• Argent reçu : {format_fcfa(current.collected_sales)} ; ventes à crédit : {format_fcfa(current.credit_sales)}.",
-        f"• Dépenses et achats : {format_fcfa(current_expenses)}.",
+        f"• Sorties professionnelles : {format_fcfa(current_expenses)} "
+        f"(fonctionnement {format_fcfa(current.operating_expenses)} ; frais Mobile Money {format_fcfa(current.mobile_money_fees)} ; "
+        f"stock {format_fcfa(current.stock)} ; fournisseurs {format_fcfa(current.supplier)} ; "
+        f"remboursements sortants {format_fcfa(current.outgoing_refunds)} ; retours acceptés {format_fcfa(current.accepted_returns)}).",
         f"• Clients qui te doivent encore : {format_fcfa(total_receivables)}.",
     ]
     if negative_accounts:
@@ -454,7 +485,7 @@ def _answer_health(db: Session, business: Business, today: date) -> str:
     else:
         lines.append(_trend_line("Ventes", current.sales, previous.sales))
         lines.append(
-            _trend_line("Dépenses et achats", current_expenses, previous_expenses)
+            _trend_line("Sorties professionnelles", current_expenses, previous_expenses)
         )
     lines.append("")
     lines.append("Causes possibles (à vérifier) :")
@@ -554,9 +585,9 @@ def _answer_trend(db: Session, business: Business, today: date, text: str, *, me
     current = _period_activity(db, business=business, start=current_start, end=current_end)
     previous = _period_activity(db, business=business, start=previous_start, end=previous_end)
     if metric == "expenses":
-        current_value = current.expenses + current.stock + current.supplier
-        previous_value = previous.expenses + previous.stock + previous.supplier
-        metric_label = "dépenses et achats"
+        current_value = current.sorties_professionnelles
+        previous_value = previous.sorties_professionnelles
+        metric_label = "sorties professionnelles"
     else:
         current_value = current.sales
         previous_value = previous.sales
@@ -627,7 +658,7 @@ def _answer_weekly_changes(db: Session, business: Business, today: date) -> str:
     lines = [
         f"Changements importants cette semaine ({_format_period(current_start, current_end)}) :",
         _trend_line("Ventes", current.sales, previous.sales),
-        _trend_line("Dépenses et achats", current.expenses + current.stock + current.supplier, previous.expenses + previous.stock + previous.supplier),
+        _trend_line("Sorties professionnelles", current.sorties_professionnelles, previous.sorties_professionnelles),
         _trend_line("Encaissements", current.collected_sales, previous.collected_sales),
         "",
         "À surveiller :",

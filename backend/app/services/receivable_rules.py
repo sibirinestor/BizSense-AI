@@ -14,6 +14,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 from dataclasses import dataclass
+from datetime import date, datetime, timezone
 from decimal import Decimal
 from typing import Any
 
@@ -181,3 +182,51 @@ def has_inconsistent_receivable_state(row: Any) -> bool:
 
 def sum_open_receivables(rows: Any) -> int:
     return sum(receivable_remaining(row) for row in rows)
+
+
+# ---------------------------------------------------------------------------
+# Échéances (FIN-DATE/FIN-D5, recommandation PROPOSÉE du registre produit).
+#
+# Convention unique, en dates du commerce (``business_today`` fourni par
+# l'appelant via les helpers de ``financial_calendar``) :
+#   * en retard  <=> due_date présente et due_date < business_today ;
+#   * dû aujourd'hui <=> due_date == business_today ;
+#   * les deux ensembles sont disjoints, et une créance sans échéance
+#     n'est ni l'un ni l'autre.
+# La comparaison porte sur la date (pas sur l'instant) afin qu'une échéance
+# de ce jour ne soit jamais comptée « en retard » dès le matin.
+# ---------------------------------------------------------------------------
+
+
+def receivable_due_date(row: Any) -> date | None:
+    """Date d'échéance d'une ligne (ORM ou mapping), ou ``None`` si absente."""
+    value = _row_value(row, "due_date")
+    if value is _MISSING or value is None:
+        return None
+    if isinstance(value, datetime):
+        if value.tzinfo is not None:
+            return value.astimezone(timezone.utc).date()
+        return value.date()
+    if isinstance(value, date):
+        return value
+    return None
+
+
+def receivable_due_bucket(row: Any, business_today_date: date) -> str:
+    """``overdue`` | ``due_today`` | ``upcoming`` | ``no_due_date``."""
+    due = receivable_due_date(row)
+    if due is None:
+        return "no_due_date"
+    if due < business_today_date:
+        return "overdue"
+    if due == business_today_date:
+        return "due_today"
+    return "upcoming"
+
+
+def is_overdue_receivable(row: Any, business_today_date: date) -> bool:
+    return receivable_due_bucket(row, business_today_date) == "overdue"
+
+
+def is_due_today_receivable(row: Any, business_today_date: date) -> bool:
+    return receivable_due_bucket(row, business_today_date) == "due_today"

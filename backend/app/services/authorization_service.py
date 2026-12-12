@@ -96,6 +96,26 @@ def scope_to_authorized_businesses(
     return stmt.where(model.business_id.in_(business_ids))
 
 
+def accessible_business_ids(db: Session, user: User) -> list[str]:
+    """Commerces accessibles (possédés + adhésions actives), fondateur d'abord."""
+    return _accessible_business_ids(db, user)
+
+
+def require_membership_permission(db: Session, user: User, business_id: str, permission) -> Business:
+    """Accès vérifié (404 sans fuite) + permission du rôle d'adhésion.
+
+    Le fondateur est implicitement `owner`. Un membre invité `viewer` ne
+    passe pas les écritures finance même si son rôle global hérite des
+    permissions marchandes historiques.
+    """
+    business = require_business_access(db, user, business_id)
+    from app.services.business_membership_service import has_membership_permission
+
+    if not has_membership_permission(db, business=business, user=user, permission=permission):
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Permission denied")
+    return business
+
+
 def resolve_business_id(db: Session, user: User, business_id: str | None) -> str:
     """Résout le commerce ciblé par une requête marchand.
 

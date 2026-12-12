@@ -43,6 +43,7 @@ from app.services.document_extraction import (
     DocumentExtractionError,
     extract_document_text,
 )
+from app.services.conversation_locks import conversation_serialized
 from app.services.message_processor import process_inbound_message
 from app.services.tts import build_speech_provider, synthesize_reply_audio
 from app.services.whatsapp_link_service import parse_link_command, redeem_link_code
@@ -393,18 +394,21 @@ async def _handle_message(
         phone_number_id=phone_number_id,
         provider_timestamp=normalized.timestamp,
     )
-    with SessionLocal() as db:
-        result = await process_inbound_message(
-            db,
-            provider=provider,
-            payload=inbound,
-            channel="whatsapp",
-            authenticated_user=None,
-            transcription_provider=transcription_provider,
-            sale_extraction_provider=sale_extraction_provider,
-            financial_analysis_provider=financial_analysis_provider,
-            audio_bytes_override=audio_bytes,
-        )
+    # Même primitive de sérialisation que les autres canaux : un expéditeur
+    # donné ne peut pas créer deux aperçus concurrents via ce canal.
+    async with conversation_serialized(f"whatsapp:{wa_id}"):
+        with SessionLocal() as db:
+            result = await process_inbound_message(
+                db,
+                provider=provider,
+                payload=inbound,
+                channel="whatsapp",
+                authenticated_user=None,
+                transcription_provider=transcription_provider,
+                sale_extraction_provider=sale_extraction_provider,
+                financial_analysis_provider=financial_analysis_provider,
+                audio_bytes_override=audio_bytes,
+            )
     if normalized.message_type is WhatsAppMessageKind.AUDIO:
         await _maybe_send_voice_reply(provider, wa_id, result)
 

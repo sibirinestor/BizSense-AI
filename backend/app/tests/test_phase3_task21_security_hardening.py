@@ -120,6 +120,19 @@ def test_dev_allows_default_secret(monkeypatch):
         get_settings.cache_clear()
 
 
+def test_multi_worker_rejected_by_runtime_guard(monkeypatch):
+    # Les verrous conversationnels sont en mémoire processus : le runtime
+    # doit refuser explicitement plus d'un worker au lieu de dégrader.
+    from types import SimpleNamespace
+
+    cfg = SimpleNamespace(app_env="development", whatsapp_provider="simulated")
+    monkeypatch.setenv("WEB_CONCURRENCY", "2")
+    with pytest.raises(RuntimeError, match="exactly 1 worker"):
+        validate_runtime_security(cfg)
+    monkeypatch.setenv("WEB_CONCURRENCY", "1")
+    validate_runtime_security(cfg)  # ne doit pas lever
+
+
 def test_cross_owner_access_still_blocked(raw_client):
     a = register_user(raw_client, email="owner-a@example.com", password="Password123!")
     b = register_user(raw_client, email="owner-b@example.com", password="Password123!")

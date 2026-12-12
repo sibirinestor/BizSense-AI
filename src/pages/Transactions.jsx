@@ -58,7 +58,10 @@ const TABS = [
 
 export default function Transactions() {
   const store = useStore()
-  const { transactions, isCurrentWeek, notify, isLive, dataStatus, dataError, refresh } = store
+  const { transactions, isCurrentWeek, notify, isLive, dataStatus, dataError, transactionsPartial, refresh } = store
+  // L6-4 : au-delà de la page backend (200), les lignes chargées peuvent
+  // être incompletes — l'export CSV est désactivé plutôt que tronqué en silence.
+  const partialRows = isLive && transactionsPartial
   const stats = weekStats(store)
   const { openAddTransaction, openCorrection } = useUI()
   const { navigate, query: params } = useRouter()
@@ -217,9 +220,15 @@ export default function Transactions() {
             />
             <div className="spacer" />
             <div className="toolbar__actions">
-              <button type="button" className="btn btn--soft" onClick={exportCsv} disabled={!filtered.length}>
+              <button
+                type="button"
+                className="btn btn--soft"
+                onClick={exportCsv}
+                disabled={!filtered.length || partialRows}
+                title={partialRows ? 'Export partiel indisponible : registre incomplet' : undefined}
+              >
                 <Icon name="download" size={14} />
-                Télécharger
+                {partialRows ? 'Export CSV indisponible (partiel)' : 'Télécharger'}
               </button>
               <button type="button" className="btn btn--primary" onClick={() => openAddTransaction()}>
                 <Icon name="plus" size={13} strokeWidth={2.4} />
@@ -227,6 +236,13 @@ export default function Transactions() {
               </button>
             </div>
           </div>
+
+          {partialRows && (
+            <p className="tiny" role="status" style={{ marginTop: 10, color: 'var(--warn-ink)' }}>
+              Registre partiel : plus de 200 opérations sont chargées, la liste affichée peut
+              être incomplète. L’export CSV est désactivé pour éviter un fichier tronqué.
+            </p>
+          )}
 
           <div className="filter-bar">
             <div className="toolbar__search">

@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { Icon } from '../components/Icon.jsx'
-import { PageHeader, Stat } from '../components/ui.jsx'
+import { PageHeader, Skeleton, Stat } from '../components/ui.jsx'
 import { ArchivedState } from '../components/Archived.jsx'
 import { useStore } from '../lib/store.jsx'
 import { isoDate } from '../lib/metrics.js'
@@ -31,6 +31,7 @@ export default function Reconciliation() {
     isLive,
     todayStats,
     dataError,
+    dataStatus,
     refresh,
     financialAccounts,
     closes,
@@ -57,6 +58,9 @@ export default function Reconciliation() {
   const [liveError, setLiveError] = useState('')
   const [liveFeedback, setLiveFeedback] = useState(null)
   const today = isoDate(new Date())
+  // L6-8 : pendant le chargement initial, « aucun compte » ne signifie pas
+  // « caisse à préparer » — aucun CTA de création, des squelettes à la place.
+  const loading = isLive && dataStatus === 'loading' && !financialAccounts.length
 
   useEffect(() => {
     if (!isLive) return undefined
@@ -220,6 +224,13 @@ export default function Reconciliation() {
           )}
         </section>
 
+        {loading ? (
+          <div className="grid grid--3 mt-gap" aria-busy="true" aria-label="Chargement de la clôture">
+            <Skeleton height={118} radius={18} />
+            <Skeleton height={118} radius={18} />
+            <Skeleton height={118} radius={18} />
+          </div>
+        ) : (
         <div className="grid grid--3 mt-gap">
           <Stat
             label="Entrées du jour"
@@ -237,8 +248,13 @@ export default function Reconciliation() {
             foot="Calculé à partir de vos opérations"
           />
         </div>
+        )}
 
-        {financialAccounts.length === 0 ? (
+        {loading ? (
+          <div className="mt-gap" aria-busy="true">
+            <Skeleton height={220} radius={18} />
+          </div>
+        ) : financialAccounts.length === 0 ? (
           <section className="card mt-gap" aria-labelledby="live-init-title">
             <h2 className="card-title" id="live-init-title">
               Préparez votre caisse.

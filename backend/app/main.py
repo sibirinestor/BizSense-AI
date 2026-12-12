@@ -1,6 +1,7 @@
 import asyncio
 import hmac
 import logging
+import os
 from urllib.parse import parse_qs
 
 from fastapi import FastAPI
@@ -163,6 +164,19 @@ def validate_runtime_security(cfg=None) -> None:
     if whatsapp_provider not in {"simulated", "cloud", "meta", "hybrid", "baileys"}:
         raise RuntimeError(
             "WHATSAPP_PROVIDER must be one of: simulated, cloud, meta, hybrid, baileys."
+        )
+    # Sérialisation conversationnelle en mémoire processus : un seul worker
+    # est supporté. Tout dépassement explicite échoue au démarrage plutôt
+    # que de dégrader silencieusement la cohérence des aperçus.
+    _workers_raw = os.environ.get("WEB_CONCURRENCY") or os.environ.get("UVICORN_WORKERS") or "1"
+    try:
+        _workers = int(_workers_raw)
+    except (TypeError, ValueError):
+        raise RuntimeError(f"WEB_CONCURRENCY/UVICORN_WORKERS={_workers_raw!r} is not an integer.")
+    if _workers != 1:
+        raise RuntimeError(
+            "This deployment requires exactly 1 worker (in-process conversation "
+            "locks); multi-worker requires a distributed lock decision first."
         )
     restricted_env = env in PRODUCTION_ENVS or env in STAGING_ENVS
     # Autorisation explicite et réversible d'utiliser des fournisseurs simulés
@@ -567,11 +581,13 @@ async def _limit_request_body(request, call_next):
 
 # Chemins du gateway Baileys interne : authentifiés par leur jeton dédié
 # (jamais le secret du proxy Cloudflare, dont la réutilisation est refusée
-# par la route elle-même). Exactement ces deux chemins, rien d'autre.
+# par la route elle-même). Exactement les chemins montés par le routeur
+# interne, rien d'autre.
 BAILEYS_INTERNAL_PATHS = frozenset(
     {
         "/api/internal/whatsapp/turn",
         "/api/internal/whatsapp/audio-turn",
+        "/api/internal/whatsapp/document-turn",
         "/api/internal/whatsapp/proactive-sweep",
     }
 )

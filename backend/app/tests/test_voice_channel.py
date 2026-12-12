@@ -219,6 +219,81 @@ def test_voice_turn_rejects_declared_duration_above_limit(client, voice):
     assert response.json()["detail"] == "audio_too_long"
 
 
+def _wav_bytes(*, seconds: float, sample_rate: int = 8000, include_data: bool = True) -> bytes:
+    import struct
+
+    channels, bits = 1, 16
+    byte_rate = sample_rate * channels * bits // 8
+    data_size = int(seconds * byte_rate)
+    fmt = struct.pack("<HHIIHH", 1, channels, sample_rate, byte_rate, channels * bits // 8, bits)
+    payload = b"\x00" * data_size if include_data else b""
+    riff_size = 4 + (8 + len(fmt)) + (8 + data_size)
+    return (
+        b"RIFF"
+        + struct.pack("<I", riff_size)
+        + b"WAVE"
+        + b"fmt "
+        + struct.pack("<I", len(fmt))
+        + fmt
+        + b"data"
+        + struct.pack("<I", data_size)
+        + payload
+    )
+
+
+def test_wav_duration_is_parsed_from_header():
+    from app.api.routes.assistant_voice import _wav_duration_seconds
+
+    assert _wav_duration_seconds(_wav_bytes(seconds=2)) == 2.0
+    assert _wav_duration_seconds(_wav_bytes(seconds=301, include_data=False)) == 301.0
+    # En-tête tronqué / non WAV : aucune preuve, repli sur la durée déclarée.
+    assert _wav_duration_seconds(b"RIFF\x01\x00") is None
+    assert _wav_duration_seconds(b"OggS-fake-audio") is None
+
+
+def test_voice_turn_rejects_long_wav_despite_small_declared_duration(client, voice):
+    _settings, use, _ = voice
+    use(["Bonjour"])
+    response = post_turn(
+        client,
+        key="voice-wav-long-001",
+        audio=_wav_bytes(seconds=301, include_data=False),
+        content_type="audio/wav",
+        duration_ms=1_000,
+    )
+    assert response.status_code == 422
+    assert response.json()["detail"] == "audio_too_long"
+
+
+def test_voice_turn_accepts_short_wav(client, voice):
+    from app.api.routes.assistant_voice import _wav_duration_seconds
+
+    assert _wav_duration_seconds(_wav_bytes(seconds=1)) == 1.0
+    _settings, use, _ = voice
+    use(["Bonjour"])
+    response = post_turn(
+        client,
+        key="voice-wav-short-01",
+        audio=_wav_bytes(seconds=1),
+        content_type="audio/wav",
+        duration_ms=1_000,
+    )
+    assert response.status_code == 200, response.text
+
+
+def test_voice_turn_truncated_wav_falls_back_to_declared_duration(client, voice):
+    _settings, use, _ = voice
+    use(["Bonjour"])
+    response = post_turn(
+        client,
+        key="voice-wav-trunc-01",
+        audio=b"RIFF\x01\x00",
+        content_type="audio/wav",
+        duration_ms=1_000,
+    )
+    assert response.status_code == 200, response.text
+
+
 def test_voice_turn_reports_transcription_failure(client, voice, db_session):
     _settings, use, _ = voice
     use(error=RuntimeError("provider down"))

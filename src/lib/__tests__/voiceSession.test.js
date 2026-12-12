@@ -109,6 +109,7 @@ describe('lecture des erreurs backend', () => {
 
   it('interdit tout rejeu aveugle après une issue inconnue', () => {
     const info = describeVoiceError(apiError(409, { detail: 'turn_outcome_unknown' }))
+    assert.equal(info.retryable, false)
     assert.equal(info.keyReusable, false)
     assert.match(info.message, /tableau de bord/)
   })
@@ -144,6 +145,10 @@ describe('lecture des erreurs backend', () => {
   it('signale la transcription indisponible', () => {
     const info = describeVoiceError(apiError(503, { detail: 'transcription_unavailable' }))
     assert.equal(info.code, 'transcription_unavailable')
+    assert.equal(info.status, 503)
+    // Contrat retenu : renvoi manuel explicite, mais avec une clé fraîche.
+    assert.equal(info.retryable, true)
+    assert.equal(info.keyReusable, false)
     assert.match(info.message, /indisponible/)
   })
 

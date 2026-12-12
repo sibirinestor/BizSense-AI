@@ -155,6 +155,114 @@ export function statsForRange(transactions, start, end) {
   }
 }
 
+/* ---------------- Agrégats backend & troncature (L6-3/L6-4) ----------------
+ * La liste des transactions chargée côté client est paginée (200 par défaut
+ * côté backend) : au-delà, les totaux recalculés localement peuvent être
+ * incomplets. Quand le résumé hebdomadaire backend est disponible pour la
+ * période affichée, ses champs nommés font foi pour les totaux monétaires ;
+ * sinon on garde le calcul local et le consommateur affiche un avertissement
+ * « partiel ». Forme inspectée sur dev (`weekly_summary_service`) :
+ * activity.{sales_gross, returns, sales_net|sales_total,
+ *   collected_sales_total|cash_sales_total+mobile_money_sales_total,
+ *   credit_sales_total, repayments_total, expense_total,
+ *   stock_purchase_total, supplier_payment_total,
+ *   personal_withdrawal_total, owner_contribution_total,
+ *   internal_transfer_total, transaction_count}
+ * + repli repayments_received_total au niveau racine. Aucun champ inventé :
+ * un champ absent conserve la valeur locale (jamais un zéro substitué). */
+
+export const PARTIAL_TRANSACTIONS_THRESHOLD = 200
+
+export function transactionsPartial(transactions, threshold = PARTIAL_TRANSACTIONS_THRESHOLD) {
+  return Array.isArray(transactions) && transactions.length >= threshold
+}
+
+function finiteNumber(value) {
+  if (value === null || value === undefined || value === '') return null
+  const n = Number(value)
+  return Number.isFinite(n) ? n : null
+}
+
+function firstFinite(...values) {
+  for (const value of values) {
+    const n = finiteNumber(value)
+    if (n !== null) return n
+  }
+  return null
+}
+
+/**
+ * Applique les totaux backend d'un résumé hebdomadaire à des stats locales
+ * de même forme (`statsForRange`). `bounds` ({start,end}) garantit que le
+ * résumé correspond bien à la période affichée : en cas de décalage
+ * (ex. résumé de la semaine courante pour une semaine passée), les stats
+ * locales sont conservées telles quelles (`totalsSource: 'local'`).
+ * `moneyIn`/`net` gardent la sémantique locale (ventes encaissées -
+ * dépenses courantes), alimentés par les valeurs backend quand présentes.
+ */
+export function applyBackendWeeklyTotals(localStats, weeklySummary, bounds) {
+  const local = { ...(localStats || {}), totalsSource: 'local' }
+  if (!localStats || !weeklySummary) return local
+  if (
+    bounds?.start &&
+    weeklySummary.week_start &&
+    String(weeklySummary.week_start) !== bounds.start
+  ) {
+    return local
+  }
+  if (bounds?.end && weeklySummary.week_end && String(weeklySummary.week_end) !== bounds.end) {
+    return local
+  }
+  const a = weeklySummary.activity || {}
+  const collected =
+    firstFinite(a.collected_sales_total, weeklySummary.collected_sales_total) ??
+    (finiteNumber(a.cash_sales_total) !== null && finiteNumber(a.mobile_money_sales_total) !== null
+      ? a.cash_sales_total + a.mobile_money_sales_total
+      : null)
+  const creditSales = firstFinite(a.credit_sales_total)
+  const expenses = firstFinite(a.expense_total)
+  const repayments = firstFinite(a.repayments_total, weeklySummary.repayments_received_total)
+  const stockPurchases = firstFinite(a.stock_purchase_total)
+  const supplierPayments = firstFinite(a.supplier_payment_total)
+  const personalWithdrawals = firstFinite(a.personal_withdrawal_total)
+  const applied = {
+    sales_gross: firstFinite(a.sales_gross),
+    returns: firstFinite(a.returns),
+    sales_net: firstFinite(a.sales_net, a.sales_total),
+    creditSales,
+    cashSales: collected,
+    expenses,
+    repayments,
+    stockPurchases,
+    supplierPayments,
+    personalWithdrawals,
+    ownerContributions: firstFinite(a.owner_contribution_total),
+    transfers: firstFinite(a.internal_transfer_total),
+    count: firstFinite(a.transaction_count),
+  }
+  const hasBackend = Object.values(applied).some((v) => v !== null)
+  if (!hasBackend) return local
+
+  const next = { ...local }
+  for (const [key, value] of Object.entries(applied)) {
+    if (value !== null) next[key] = value
+  }
+  next.sales = next.sales_net ?? next.sales
+  if (collected !== null || creditSales !== null) {
+    next.salesRecorded = (next.cashSales ?? 0) + (next.creditSales ?? 0)
+  }
+  next.moneyIn = (next.cashSales ?? 0) + (next.repayments ?? 0)
+  next.moneyOut = next.expenses ?? 0
+  next.net = (next.cashSales ?? 0) - (next.expenses ?? 0)
+  next.totalOutflows =
+    (next.expenses ?? 0) +
+    (next.stockPurchases ?? 0) +
+    (next.supplierPayments ?? 0) +
+    (next.personalWithdrawals ?? 0)
+  next.totalsSource = 'backend'
+  return next
+}
+
 export function percentDelta(current, previous) {
   if (!previous || previous <= 0) return null
   return ((current - previous) / previous) * 100

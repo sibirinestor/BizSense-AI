@@ -17,6 +17,7 @@ from app.schemas.sale import SaleCreate, SaleLineCreate, SaleUpdate
 from app.schemas.transaction import TransactionOperationDraft
 from app.services.confirmation_service import apply_operation_to_accounts
 from app.services.financial_rules import validate_operations
+from app.services.db_locking import lock_instance
 from app.services.stock_service import StockServiceError, deduct_sale_stock, validate_sale_stock
 
 
@@ -30,6 +31,7 @@ class SaleServiceResult:
     sale: Sale | None = None
     error: str | None = None
     transactions: list[Transaction] = field(default_factory=list)
+    conflict: bool = False
 
 
 def _money_from_decimal(value: Decimal) -> int:
@@ -168,7 +170,15 @@ def create_sale(db: Session, *, business_id: str, payload: SaleCreate) -> SaleSe
 
 def update_pending_sale(db: Session, *, sale: Sale, payload: SaleUpdate) -> SaleServiceResult:
     if sale.status != SaleStatus.PENDING_CONFIRMATION:
-        return SaleServiceResult(ok=False, sale=sale, error="Only pending sales can be modified")
+        return SaleServiceResult(
+            ok=False,
+            sale=sale,
+            error=(
+                "Cette vente est déjà confirmée : elle ne peut plus être modifiée ici. "
+                "Pour corriger une erreur, contactez votre référent — l'historique est conservé."
+            ),
+            conflict=True,
+        )
 
     if "customer_id" in payload.model_fields_set:
         if payload.customer_id is None:
@@ -298,9 +308,22 @@ def _build_operations(sale: Sale, *, payment_method: str | None, customer: Custo
 
 
 def confirm_sale(db: Session, *, sale: Sale, payment_method: str | None = None) -> SaleServiceResult:
+    # Verrou de ligne sur la vente (ordre global : vente -> comptes ->
+    # créance -> produits) : deux confirmations concurrentes sont sérialisées
+    # et la seconde relit le statut frais après acquisition du verrou.
+    lock_instance(db, sale)
     if sale.status == SaleStatus.CONFIRMED:
         existing = db.execute(select(Transaction).where(Transaction.sale_id == sale.id)).scalars().all()
-        return SaleServiceResult(ok=False, sale=sale, error="Sale already confirmed", transactions=list(existing))
+        return SaleServiceResult(
+            ok=False,
+            sale=sale,
+            error=(
+                "Cette vente est déjà confirmée : elle ne peut pas être confirmée une "
+                "seconde fois. Si un montant est erroné, contactez votre référent."
+            ),
+            transactions=list(existing),
+            conflict=True,
+        )
     if sale.status != SaleStatus.PENDING_CONFIRMATION:
         return SaleServiceResult(ok=False, sale=sale, error="Sale cannot be confirmed")
 
@@ -382,7 +405,16 @@ def confirm_sale(db: Session, *, sale: Sale, payment_method: str | None = None) 
 
 def cancel_sale(db: Session, *, sale: Sale) -> SaleServiceResult:
     if sale.status == SaleStatus.CONFIRMED:
-        return SaleServiceResult(ok=False, sale=sale, error="Confirmed sale cannot be cancelled through this endpoint")
+        return SaleServiceResult(
+            ok=False,
+            sale=sale,
+            error=(
+                "Cette vente est déjà confirmée : elle ne peut pas être annulée ici. "
+                "Le brouillon en attente peut être annulé avant confirmation ; pour une "
+                "vente confirmée, contactez votre référent — aucune suppression n'est possible."
+            ),
+            conflict=True,
+        )
     if sale.status == SaleStatus.CANCELLED:
         return SaleServiceResult(ok=True, sale=sale)
     sale.status = SaleStatus.CANCELLED

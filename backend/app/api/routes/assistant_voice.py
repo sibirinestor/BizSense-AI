@@ -11,6 +11,7 @@ du texte et n'écrit jamais en base.
 from __future__ import annotations
 
 import logging
+import struct
 
 from fastapi import (
     APIRouter,
@@ -89,6 +90,42 @@ def _voice_sender(user_id: str) -> str:
 
 def _normalize_mime(value: str | None) -> str:
     return (value or "").split(";", 1)[0].strip().lower()
+
+
+def _wav_duration_seconds(data: bytes) -> float | None:
+    """Durée déduite de l'en-tête WAV (RIFF/WAVE), ou ``None`` si illisible.
+
+    La durée est calculée depuis la taille déclarée du bloc ``data`` et le
+    débit du bloc ``fmt `` (sample_rate × canaux × bits/8, repli sur
+    ``byte_rate``). Un en-tête tronqué ou incomplet renvoie ``None`` : la
+    validation retombe alors sur la durée déclarée par le client.
+    """
+    if len(data) < 44 or data[0:4] != b"RIFF" or data[8:12] != b"WAVE":
+        return None
+    sample_rate = channels = bits_per_sample = byte_rate = 0
+    data_size: int | None = None
+    offset = 12
+    while offset + 8 <= len(data):
+        chunk_id = data[offset : offset + 4]
+        (chunk_size,) = struct.unpack_from("<I", data, offset + 4)
+        body_start = offset + 8
+        if chunk_id == b"fmt ":
+            if chunk_size < 16 or body_start + 16 > len(data):
+                return None
+            _fmt, channels, sample_rate, byte_rate, _block, bits_per_sample = (
+                struct.unpack_from("<HHIIHH", data, body_start)
+            )
+        elif chunk_id == b"data":
+            data_size = chunk_size
+            break
+        # Les blocs sont alignés sur les octets pairs.
+        offset = body_start + chunk_size + (chunk_size % 2)
+    if data_size is None or sample_rate <= 0 or channels <= 0 or bits_per_sample <= 0:
+        return None
+    bytes_per_second = byte_rate or (sample_rate * channels * bits_per_sample // 8)
+    if bytes_per_second <= 0:
+        return None
+    return data_size / bytes_per_second
 
 
 def _allowed_mime_types() -> set[str]:
@@ -260,7 +297,17 @@ async def create_voice_turn(
             )
 
         max_duration = int(settings.transcription_max_duration_seconds)
-        if duration_ms is not None and duration_ms > max_duration * 1000:
+        # Preuve de durée côté serveur pour le WAV uniquement (mime wav ou
+        # signature RIFF/WAVE) : l'en-tête prime sur la durée déclarée.
+        # Limitation : les formats compressés (ogg/mp3/m4a/webm) ne sont pas
+        # parsés ici et restent bornés par la durée déclarée par le client.
+        is_wav = media_type in {"audio/wav", "audio/x-wav"} or (
+            data[0:4] == b"RIFF" and data[8:12] == b"WAVE"
+        )
+        wav_duration = _wav_duration_seconds(data) if is_wav else None
+        declared_too_long = duration_ms is not None and duration_ms > max_duration * 1000
+        wav_too_long = wav_duration is not None and wav_duration > max_duration
+        if declared_too_long or wav_too_long:
             reject_turn(db, record, reason="audio_too_long")
             return _error(
                 status.HTTP_422_UNPROCESSABLE_ENTITY,

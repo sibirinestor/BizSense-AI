@@ -2,6 +2,14 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { createSpeechPlayer } from './speech.js'
 import { readSpeakPreference, writeSpeakPreference } from './voiceSession.js'
 
+function speakStorage() {
+  try {
+    return typeof localStorage === 'undefined' ? null : localStorage
+  } catch {
+    return null
+  }
+}
+
 /**
  * Lecture vocale des réponses du mode vocal (synthèse du navigateur).
  *
@@ -15,7 +23,9 @@ import { readSpeakPreference, writeSpeakPreference } from './voiceSession.js'
  */
 export function useSpeechPlayback() {
   const player = useMemo(() => createSpeechPlayer(), [])
-  const [speakEnabled, setSpeakEnabled] = useState(() => readSpeakPreference())
+  const [speakEnabled, setSpeakEnabled] = useState(() =>
+    readSpeakPreference(speakStorage()),
+  )
   const speakEnabledRef = useRef(speakEnabled)
   const [speaking, setSpeaking] = useState(false)
   const speechRunRef = useRef(0)
@@ -23,7 +33,7 @@ export function useSpeechPlayback() {
 
   useEffect(() => {
     speakEnabledRef.current = speakEnabled
-    writeSpeakPreference(speakEnabled)
+    writeSpeakPreference(speakStorage(), speakEnabled)
   }, [speakEnabled])
 
   useEffect(() => {

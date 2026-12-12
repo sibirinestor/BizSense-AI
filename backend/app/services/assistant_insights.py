@@ -10,13 +10,22 @@ d'enregistrement opérationnel continuer.
 from __future__ import annotations
 
 import re
+from contextlib import contextmanager
 from datetime import date, datetime, time, timedelta, timezone
+from typing import Iterator
 
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.core.config import get_settings
 from app.services.ai_gateway import gateway as _ai_gateway
+from app.services.ai_gateway.context import (
+    AIContext,
+    bind_ai_db,
+    reset_ai_context,
+    reset_ai_db,
+    set_ai_context,
+)
 from app.services.ai_gateway.registry import resolve_model
 from app.models.enums import SaleStatus, TransactionStatus, TransactionType
 from app.models.finance import Transaction
@@ -42,6 +51,44 @@ from app.services.weekly_summary_service import (
     format_fcfa,
     week_bounds,
 )
+
+
+@contextmanager
+def _bound_ai_call(
+    db: Session,
+    *,
+    feature: str,
+    call_type: str = "llm",
+    merchant_id: str | None = None,
+    user_id: str | None = None,
+    channel: str | None = None,
+    correlation_id: str | None = None,
+) -> Iterator[None]:
+    """Liez la session et le contexte IA autour d'un appel provider.
+
+    Même patron que le pipeline conversationnel et l'analyse financière :
+    la passerelle lit session/quota/usage depuis les contextvars, restaurées
+    dans un ``finally`` même en cas d'exception.
+    """
+    db_token = bind_ai_db(db)
+    context_token = None
+    try:
+        context_token = set_ai_context(
+            AIContext(
+                merchant_id=merchant_id,
+                user_id=user_id,
+                feature=feature,
+                call_type=call_type,
+                channel=channel,
+                correlation_id=correlation_id,
+            )
+        )
+        yield
+    finally:
+        if context_token is not None:
+            reset_ai_context(context_token)
+        reset_ai_db(db_token)
+
 
 _QUESTION_START = re.compile(
     r"^\s*(combien|pourquoi|quel|quelle|quels|quelles|comment|est-ce|peux-tu|tu peux|"
@@ -128,10 +175,15 @@ def _period_totals(
         "mobile_sales": totals.mobile_money_sales_total,
         "credit_sales": totals.credit_sales_total,
         "repayments": totals.repayments_total,
-        # D4 : « expenses » = dépenses de fonctionnement (courantes + frais
-        # Mobile Money), aligné sur business_advisor ; stock et fournisseurs
-        # restent des postes séparés, jamais mélangés en silence.
+        # Legacy key kept for compatibility: « expenses » = operating_exp +
+        # fees + outgoing refunds (operating_expense_total semantics).
+        # New surfaces must use the named FIN-D4 buckets below.
         "expenses": totals.operating_expense_total,
+        "operating_expenses": totals.operating_expenses,
+        "outgoing_refunds": totals.outgoing_refunds,
+        "accepted_returns": totals.accepted_returns,
+        "sorties_professionnelles": totals.sorties_professionnelles,
+        "sorties_totales_tresorerie": totals.sorties_totales_tresorerie,
         "mobile_money_fees": totals.mobile_money_fee_total,
         "supplier_payments": totals.supplier_payment_total,
         "stock": totals.stock_purchase_total,
@@ -158,7 +210,10 @@ def _answer_day_summary(db: Session, *, business_id: str, today: date) -> str:
         f"• Retours : {format_fcfa(totals['returns'])}",
         f"• CA net : {format_fcfa(totals['sales_net'])}",
         f"• Argent reçu (ventes payées + remboursements) : {format_fcfa(totals['collected'])}",
-        f"• Dépenses et achats : {format_fcfa(totals['expenses'] + totals['stock'] + totals['supplier_payments'])}",
+        f"• Sorties professionnelles : {format_fcfa(totals['sorties_professionnelles'])} "
+        f"(fonctionnement {format_fcfa(totals['operating_expenses'])} ; frais Mobile Money {format_fcfa(totals['mobile_money_fees'])} ; "
+        f"stock {format_fcfa(totals['stock'])} ; fournisseurs {format_fcfa(totals['supplier_payments'])} ; "
+        f"remboursements sortants {format_fcfa(totals['outgoing_refunds'])} ; retours acceptés {format_fcfa(totals['accepted_returns'])})",
         f"• Résultat du jour : {format_fcfa(net)}",
     ]
     if totals["credit_sales"]:
@@ -191,7 +246,10 @@ def _answer_month_summary(db: Session, *, business_id: str, today: date) -> str:
         f"📊 *Bilan du mois ({start.isoformat()} → {today.isoformat()})*",
         f"• Ventes : {format_fcfa(totals['sales'])}",
         f"• Argent reçu (ventes payées + remboursements) : {format_fcfa(totals['collected'])}",
-        f"• Dépenses et achats : {format_fcfa(totals['expenses'] + totals['stock'] + totals['supplier_payments'])}",
+        f"• Sorties professionnelles : {format_fcfa(totals['sorties_professionnelles'])} "
+        f"(fonctionnement {format_fcfa(totals['operating_expenses'])} ; frais Mobile Money {format_fcfa(totals['mobile_money_fees'])} ; "
+        f"stock {format_fcfa(totals['stock'])} ; fournisseurs {format_fcfa(totals['supplier_payments'])} ; "
+        f"remboursements sortants {format_fcfa(totals['outgoing_refunds'])} ; retours acceptés {format_fcfa(totals['accepted_returns'])})",
         f"• Résultat du mois : {format_fcfa(totals['inflow'] - totals['outflow'])}",
     ]
     if totals["credit_sales"]:
@@ -884,9 +942,13 @@ def answer_business_question(
         top = _top_expense_categories(db, business_id=business_id, start=start, end=end)
         if english:
             lines = [
-                f"Expenses recorded {label}: {format_fcfa(totals['expenses'] + totals['stock'] + totals['supplier_payments'])}.",
-                f"• Operating expenses: {format_fcfa(totals['expenses'])}",
+                f"Professional outflows recorded {label}: {format_fcfa(totals['sorties_professionnelles'])}.",
+                f"• Operating expenses: {format_fcfa(totals['operating_expenses'])}",
+                f"• Mobile Money fees: {format_fcfa(totals['mobile_money_fees'])}",
                 f"• Stock purchases: {format_fcfa(totals['stock'])}",
+                f"• Supplier payments: {format_fcfa(totals['supplier_payments'])}",
+                f"• Outgoing refunds (excl. returns): {format_fcfa(totals['outgoing_refunds'])}",
+                f"• Accepted returns: {format_fcfa(totals['accepted_returns'])}",
                 f"• Personal withdrawals: {format_fcfa(totals['withdrawals'])}",
             ]
             if top:
@@ -897,9 +959,13 @@ def answer_business_question(
                 )
             return "\n".join(lines)
         lines = [
-            f"Dépenses enregistrées {label} : {format_fcfa(totals['expenses'] + totals['stock'] + totals['supplier_payments'])}.",
-            f"• Dépenses courantes : {format_fcfa(totals['expenses'])}",
+            f"Sorties professionnelles enregistrées {label} : {format_fcfa(totals['sorties_professionnelles'])}.",
+            f"• Dépenses de fonctionnement : {format_fcfa(totals['operating_expenses'])}",
+            f"• Frais Mobile Money : {format_fcfa(totals['mobile_money_fees'])}",
             f"• Achats de stock : {format_fcfa(totals['stock'])}",
+            f"• Paiements fournisseurs : {format_fcfa(totals['supplier_payments'])}",
+            f"• Remboursements sortants (hors retours) : {format_fcfa(totals['outgoing_refunds'])}",
+            f"• Retours acceptés : {format_fcfa(totals['accepted_returns'])}",
             f"• Retraits personnels : {format_fcfa(totals['withdrawals'])}",
         ]
         if top:
@@ -953,7 +1019,9 @@ def answer_business_question(
         return (
             f"Marge brute estimée aujourd'hui : {format_fcfa(margin)}.\n"
             f"Chiffre d'affaires : {format_fcfa(report.financial.revenue)} ; "
-            f"dépenses : {format_fcfa(report.financial.expenses)}.\n"
+            # FinancialReport.expenses (legacy) = expense_total + frais +
+            # stock + fournisseurs ; le libellé nomme sa composition.
+            f"dépenses, frais, stock et fournisseurs : {format_fcfa(report.financial.expenses)}.\n"
             "Ce n'est pas le bénéfice net : les charges fixes, impôts et amortissements ne sont pas inclus."
         )
 
@@ -1181,21 +1249,32 @@ async def answer_general_question_with_ai(
     }
 
     try:
-        response = await _ai_gateway.execute_http_call(
-            method="POST",
-            url=endpoint,
-            headers={
-                "Authorization": f"Bearer {settings.rodium_api_key}",
-                "Content-Type": "application/json",
-            },
-            json_payload=payload,
-            timeout_seconds=20.0,
-            transport=None,
-            provider="rodium",
-            model=model,
+        # Liaison quota/usage/budget : le marchand est le ``business_id`` déjà
+        # présent ici. L'identifiant utilisateur n'est pas un paramètre de
+        # cette fonction et reste donc non renseigné (quota marchand et
+        # global s'appliquent néanmoins via la passerelle).
+        with _bound_ai_call(
+            db,
             feature="understand_message",
             call_type="llm",
-        )
+            merchant_id=business_id,
+            correlation_id=conversation_id,
+        ):
+            response = await _ai_gateway.execute_http_call(
+                method="POST",
+                url=endpoint,
+                headers={
+                    "Authorization": f"Bearer {settings.rodium_api_key}",
+                    "Content-Type": "application/json",
+                },
+                json_payload=payload,
+                timeout_seconds=20.0,
+                transport=None,
+                provider="rodium",
+                model=model,
+                feature="understand_message",
+                call_type="llm",
+            )
     except Exception:
         return (
             "Je ne peux pas te répondre en détail pour le moment. "

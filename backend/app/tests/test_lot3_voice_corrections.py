@@ -272,11 +272,18 @@ def test_stock_purchase_explicit_total_label_resolves_amounts():
 
 
 def test_transcription_language_hint_keeps_african_locales():
+    # Contrat unique fr/en : mina/ewe restent une préférence enregistrée,
+    # mais l'indice STT effectif retombe sur le français pour tous les
+    # fournisseurs (aucun code mina/ewe n'est jamais envoyé).
+    from app.ai.assistant_language import transcription_language_hint
     from app.services.message_processor import _transcription_language_hint
 
     assert _transcription_language_hint("fr") == "fr"
     assert _transcription_language_hint("en") == "en"
-    assert _transcription_language_hint("ewe") == "ewe"
-    assert _transcription_language_hint("mina") == "mina"
+    assert _transcription_language_hint("ewe") == "fr"
+    assert _transcription_language_hint("mina") == "fr"
     assert _transcription_language_hint("xx") == "fr"
     assert _transcription_language_hint(None) == "fr"
+    assert transcription_language_hint("mina") == "fr"
+    assert transcription_language_hint("ewe") == "fr"
+    assert transcription_language_hint("en") == "en"

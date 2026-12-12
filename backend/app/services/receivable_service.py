@@ -101,6 +101,7 @@ def list_customers(
 def get_receivable(db: Session, *, business_id: str, receivable_id: str, for_update: bool = False) -> CustomerReceivable:
     stmt = (
         select(CustomerReceivable)
+        .options(joinedload(CustomerReceivable.customer))
         .where(
             CustomerReceivable.id == receivable_id,
             CustomerReceivable.business_id == business_id,
@@ -108,6 +109,9 @@ def get_receivable(db: Session, *, business_id: str, receivable_id: str, for_upd
     )
     bind = db.get_bind()
     if for_update and bind is not None and bind.dialect.name == "postgresql":
+        # `joinedload(Customer)` produit une jointure externe : PostgreSQL
+        # refuse un FOR UPDATE global sur le côté nullable. On ne verrouille
+        # que la créance (OF ...), sans perdre la garantie de concurrence.
         stmt = stmt.with_for_update(of=CustomerReceivable)
     receivable = db.execute(stmt).scalars().first()
     if receivable is None:

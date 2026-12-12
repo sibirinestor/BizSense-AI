@@ -246,6 +246,30 @@ export function createAdminApi({
     })
   }
 
+  function aiReadiness(options = {}) {
+    return get('/api/admin/ai-readiness', options)
+  }
+
+  // Coût réellement facturé (facture/export fournisseur) : idempotent côté
+  // backend sur billing_reference. Réservé au SUPER_ADMIN.
+  function recordAiActualCost(payload, options = {}) {
+    return authenticatedRequest('/api/admin/ai-billing/actual-costs', {
+      ...options,
+      method: 'POST',
+      body: payload,
+    })
+  }
+
+  // Réconciliation des réservations orphelines + archivage logique des
+  // anciennes périodes de quota (aucune suppression). SUPER_ADMIN uniquement.
+  function reconcileAiMaintenance(options = {}) {
+    return authenticatedRequest('/api/admin/ai-maintenance/reconcile', {
+      ...options,
+      method: 'POST',
+      body: {},
+    })
+  }
+
   function aiBudgets(options = {}) {
     return get('/api/admin/ai-budgets', options)
   }
@@ -613,6 +637,9 @@ export function createAdminApi({
     aiUsage,
     aiQuotas,
     updateAiQuota,
+    aiReadiness,
+    recordAiActualCost,
+    reconcileAiMaintenance,
     aiBudgets,
     updateAiBudget,
     languageAnalytics,

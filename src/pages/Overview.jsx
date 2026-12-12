@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { Icon } from '../components/Icon.jsx'
 import { MoneyChart } from '../components/MoneyChart.jsx'
 import ShopPhoto from '../components/ShopPhoto.jsx'
@@ -93,10 +93,26 @@ export default function Overview() {
     dataStatus,
     dataError,
     financeError,
+    transactionsPartial,
+    fetchWeeklySummary,
     refresh,
     notify,
   } = store
   const [period, setPeriod] = useState('week')
+
+  // L6-4 : les totaux monétaires de la semaine affichée viennent du résumé
+  // backend quand il est disponible (repli local signalé si tronqué).
+  useEffect(() => {
+    if (!isLive) return undefined
+    let cancelled = false
+    fetchWeeklySummary(week.start).catch(() => {
+      if (cancelled) return
+    })
+    return () => {
+      cancelled = true
+    }
+  }, [isLive, fetchWeeklySummary, week.start])
+
   const credits = creditsStats(store)
   const { navigate } = useRouter()
   const { openAddTransaction } = useUI()
@@ -232,6 +248,16 @@ export default function Overview() {
           <button type="button" className="btn btn--soft" onClick={refresh}>
             Réessayer
           </button>
+        </div>
+      )}
+
+      {isLive && (period === 'week' ? stats.partial : transactionsPartial) && (
+        <div className="mode-banner" role="status">
+          <span className="badge badge--warn">Totaux partiels</span>
+          <p>
+            Plus de 200 opérations sont chargées : sans agrégats backend pour cette période,
+            les totaux affichés peuvent être incomplets.
+          </p>
         </div>
       )}
 

@@ -138,7 +138,10 @@ def patch_sale(
     sale = _get_sale_or_404(db, current_user, sale_id)
     result = update_pending_sale(db, sale=sale, payload=payload)
     if not result.ok:
-        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=result.error or "Invalid sale update")
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT if result.conflict else status.HTTP_400_BAD_REQUEST,
+            detail=result.error or "Invalid sale update",
+        )
     record_audit(
         db,
         action="sale.update",
@@ -164,7 +167,10 @@ def confirm_sale_endpoint(
     sale = _get_sale_or_404(db, current_user, sale_id)
     result = confirm_sale(db, sale=sale, payment_method=payload.payment_method if payload else None)
     if not result.ok:
-        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=result.error or "Sale cannot be confirmed")
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT if result.conflict else status.HTTP_400_BAD_REQUEST,
+            detail=result.error or "Sale cannot be confirmed",
+        )
     record_audit(
         db,
         action="sale.confirm",
@@ -194,7 +200,10 @@ def cancel_sale_endpoint(
     sale = _get_sale_or_404(db, current_user, sale_id)
     result = cancel_sale(db, sale=sale)
     if not result.ok:
-        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=result.error or "Sale cannot be cancelled")
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT if result.conflict else status.HTTP_400_BAD_REQUEST,
+            detail=result.error or "Sale cannot be cancelled",
+        )
     record_audit(
         db,
         action="sale.cancel",

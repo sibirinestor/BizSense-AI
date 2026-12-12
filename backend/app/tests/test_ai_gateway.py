@@ -355,6 +355,30 @@ def test_resolve_model_returns_only_verified_and_allowed_models(monkeypatch):
     assert registry.model_is_verified("google/gemini-9.9-unverified") is False
 
 
+def test_gateway_refuses_model_for_undeclared_feature_before_network(usage_sink):
+    # ``google/gemini-3.8-flash`` est autorisé (liste blanche) mais son
+    # registre ne déclare pas ``transcribe_audio`` : refus avant réseau,
+    # aucune réservation de quota, aucun usage.
+    transport, calls = _transport(
+        lambda request: pytest.fail("network call after feature refusal")
+    )
+    with pytest.raises(AIRequestRejected):
+        asyncio.run(
+            gateway.execute_http_call(
+                transport=transport,
+                **_call(
+                    feature="transcribe_audio",
+                    call_type="stt",
+                    model="google/gemini-3.8-flash",
+                ),
+            )
+        )
+
+    assert calls == []
+    assert usage_sink.records == []
+    assert usage_sink.reserved == []
+
+
 def test_gateway_sends_only_the_headers_given_by_the_caller(usage_sink):
     transport, calls = _transport(lambda request: _completion())
     asyncio.run(gateway.execute_http_call(transport=transport, **_call()))
@@ -600,7 +624,13 @@ def test_execute_http_call_uses_feature_timeout_when_not_provided(monkeypatch, u
         gateway, "get_settings", lambda: _settings(transcription_timeout_seconds=77.0)
     )
     transport, calls = _transport(lambda request: _completion())
-    kwargs = _call(feature="transcribe_audio")
+    # Modèle STT déclaré pour ``transcribe_audio`` dans le registre.
+    kwargs = _call(
+        feature="transcribe_audio",
+        call_type="stt",
+        model="google/gemini-3.5-transcribe",
+        json_payload=None,
+    )
     kwargs.pop("timeout_seconds")
     asyncio.run(gateway.execute_http_call(transport=transport, **kwargs))
     assert calls[0].extensions["timeout"]["read"] == 77.0
@@ -608,7 +638,14 @@ def test_execute_http_call_uses_feature_timeout_when_not_provided(monkeypatch, u
     transport, calls = _transport(lambda request: _completion())
     asyncio.run(
         gateway.execute_http_call(
-            transport=transport, **_call(feature="transcribe_audio", timeout_seconds=5.0)
+            transport=transport,
+            **_call(
+                feature="transcribe_audio",
+                call_type="stt",
+                model="google/gemini-3.5-transcribe",
+                json_payload=None,
+                timeout_seconds=5.0,
+            ),
         )
     )
     assert calls[0].extensions["timeout"]["read"] == 5.0

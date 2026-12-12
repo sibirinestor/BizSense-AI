@@ -49,13 +49,48 @@ async function assertVisible(page, text, label = text) {
   assert(await locator.count(), `texte introuvable : ${label}`)
 }
 
+async function ensureCurrentWeek(page) {
+  // Le dashboard peut s'ouvrir sur la dernière semaine avec des opérations
+  // (archivée) : les parcours E2E et le solde disponible attendent la semaine
+  // courante, donc on la sélectionne explicitement quand le bouton est là.
+  const currentWeek = page.getByRole('button', { name: 'Semaine en cours', exact: true }).first()
+  const appeared = await page
+    .waitForFunction(
+      () =>
+        [...document.querySelectorAll('button')].some(
+          (button) => button.textContent.trim() === 'Semaine en cours',
+        ),
+      undefined,
+      { timeout: 8000 },
+    )
+    .then(() => true)
+    .catch(() => false)
+  if (appeared) {
+    const visible = await currentWeek
+      .waitFor({ state: 'visible', timeout: 3000 })
+      .then(() => true)
+      .catch(() => false)
+    if (visible) {
+      await currentWeek.click({ timeout: 3000 }).catch(() => {})
+      await page.waitForTimeout(900)
+    }
+  }
+}
+
 async function loginMerchant(page) {
+  // Le produit démarre par défaut en mode vocal ; ce helper cible le tableau
+  // de bord classique, donc il choisit explicitement ce mode avant connexion.
+  await page.goto(BASE + '/#/', { waitUntil: 'domcontentloaded' })
+  await page.evaluate(() => {
+    localStorage.setItem('bizsense.interface-mode.v1', 'classic')
+  })
   await page.goto(BASE + '/#connexion', { waitUntil: 'domcontentloaded' })
   await page.getByText('E-mail', { exact: true }).last().click()
   await page.locator('#auth-email').fill(USER.email)
   await page.locator('#auth-password').fill(USER.password)
   await page.getByRole('button', { name: 'Se connecter' }).last().click()
   await page.getByText('Vue d’ensemble', { exact: false }).first().waitFor({ timeout: 15000 })
+  await ensureCurrentWeek(page)
 }
 
 async function gotoSection(page, name) {
@@ -64,7 +99,7 @@ async function gotoSection(page, name) {
 }
 
 async function addOperation(page, { tab, amount, description, date, customer }) {
-  await page.getByRole('button', { name: 'Ajouter une opération' }).first().click()
+  await page.getByRole('button', { name: /Ajouter une opération|Enregistrer une opération/ }).first().click()
   const dialog = page.locator('[role="dialog"]').first()
   await dialog.waitFor({ timeout: 8000 })
   await dialog.getByRole('button', { name: tab, exact: true }).first().click()
@@ -142,6 +177,7 @@ function formatXof(value) {
 async function readBalance(page) {
   await page.goto(BASE + '/#/', { waitUntil: 'domcontentloaded' })
   await page.waitForTimeout(1300)
+  await ensureCurrentWeek(page)
   const text = await page.locator('body').innerText()
   const match = text.match(/SOLDE DISPONIBLE\s*\n?\s*([\d\s\u00a0\u202f]+)\s*\n?\s*FCFA/)
   assert(match, 'solde disponible introuvable dans la vue d’ensemble')
@@ -209,7 +245,7 @@ async function readReceivables(page) {
 await test('M8 — remboursement d’une créance client et solde restant dû', async () => {
   const due = await readReceivables(page)
   assert(due >= 1000, `aucune créance à rembourser (${due} FCFA)`)
-  await page.getByRole('button', { name: 'Recevoir', exact: true }).first().click()
+  await page.getByRole('button', { name: 'Enregistrer un paiement', exact: true }).first().click()
   const dialog = page.locator('[role="dialog"]').first()
   await dialog.waitFor({ timeout: 8000 })
   await dialog.locator('#repay-amount').fill('1000')
@@ -463,8 +499,10 @@ await test('V2 — enregistrement réel, transcription et aperçu à confirmer',
     'transcription affichée inattendue : ' + transcriptText,
   )
 
-  await card.getByText('Dépense').first().waitFor({ timeout: 10000 })
+  await card.getByText(/Transport/).first().waitFor({ timeout: 10000 })
   await card.getByText(/5\s000\sFCFA/).first().waitFor({ timeout: 10000 })
+  await card.getByRole('button', { name: 'Confirmer' }).first().waitFor({ timeout: 10000 })
+  await card.getByRole('button', { name: 'Annuler' }).first().waitFor({ timeout: 10000 })
   assert(
     await card.getByRole('button', { name: 'Confirmer' }).count(),
     'bouton Confirmer absent de la carte',
@@ -474,6 +512,14 @@ await test('V2 — enregistrement réel, transcription et aperçu à confirmer',
     'bouton Annuler absent de la carte',
   )
 
+  // La synthèse peut attendre brièvement les voix du navigateur (jusqu'à
+  // 400 ms) avant d'appeler SpeechSynthesis.speak() : on attend cette
+  // transmission sans changer les assertions ci-dessous.
+  await modes.waitForFunction(
+    () => (window.__spoken || []).join(' ').trim().length > 5,
+    undefined,
+    { timeout: 3000 },
+  )
   const spoken = await modes.evaluate(() => window.__spoken || [])
   assert(spoken.length >= 1, 'la réponse n’a pas été confiée à la synthèse vocale')
   assert(spoken.join(' ').length > 5, 'texte lu vide')
@@ -560,6 +606,13 @@ await test('V7 — rechargement en mode vocal : session et historique conservés
     'le rechargement a renvoyé à la landing',
   )
   await assertVisible(modes, 'Historique')
+  await modes
+    .waitForFunction(
+      (expected) => document.querySelectorAll('.voice-history__item').length === expected,
+      voiceHistoryCount + 1,
+      { timeout: 8000 },
+    )
+    .catch(() => {})
   assert(
     (await historyItemCount(modes)) === voiceHistoryCount + 1,
     'le rechargement a modifié l’historique affiché',
@@ -617,8 +670,10 @@ await test('V11 — erreurs backend lisibles, sans renvoi automatique', async ()
   await openVoiceMode(p)
 
   let hits = 0
+  const keys = []
   await p.route('**/api/assistant/voice/turn', async (route) => {
     hits += 1
+    keys.push(route.request().headers()['idempotency-key'])
     const detail = hits === 1 ? 'turn_in_progress' : 'transcription_unavailable'
     await route.fulfill({
       status: hits === 1 ? 409 : 503,
@@ -637,10 +692,20 @@ await test('V11 — erreurs backend lisibles, sans renvoi automatique', async ()
 
   await recordTurn(p)
   await p.getByText(/momentanément indisponible/).first().waitFor({ timeout: 12000 })
-  assert(hits === 2, `le tour a été envoyé ${hits} fois au lieu de 2`)
+  assert(hits === 2, `le tour a été envoyé ${hits} fois au lieu de 2 avant le clic de renvoi`)
+  // Contrat retenu pour transcription_unavailable : aucun renvoi automatique,
+  // mais un renvoi manuel explicite est proposé avec une clé fraîche
+  // (keyReusable=false), car le backend a rejeté le tour avant toute écriture.
+  const retry = p.getByRole('button', { name: 'Renvoyer ce message' })
+  assert(await retry.count(), 'renvoi manuel absent pour une transcription indisponible')
+  await retry.click()
+  for (let attempt = 0; attempt < 48 && hits < 3; attempt += 1) {
+    await p.waitForTimeout(250)
+  }
+  assert(hits === 3, `le renvoi explicite a été envoyé ${hits} fois au lieu de 3`)
   assert(
-    !(await p.getByRole('button', { name: 'Renvoyer ce message' }).count()),
-    'un renvoi est proposé pour une transcription indisponible',
+    Boolean(keys[1] && keys[2] && keys[2] !== keys[1]),
+    'le renvoi après transcription indisponible doit utiliser une clé fraîche',
   )
   await p.screenshot({ path: ART + 'voice-error-1440.png', fullPage: false })
   await ctx.close()

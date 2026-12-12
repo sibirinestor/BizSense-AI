@@ -114,7 +114,7 @@ def test_voice_expenses_analysis_reports_backend_figures(client, voice, db_sessi
     response = post_turn(client, key="voice-expenses-0001")
     assert response.status_code == 200, response.text
     body = response.json()
-    assert "Dépenses enregistrées" in body["reply"]
+    assert "Sorties professionnelles enregistrées" in body["reply"]
     assert "4 500 FCFA" in body["reply"]
     assert _reply_matches_messages(body)
 
@@ -193,7 +193,7 @@ def test_voice_followup_expenses_switches_metric(client, voice, db_session, auth
     assert second.status_code == 200, second.text
     body = second.json()
     assert body["conversation_id"] == first.json()["conversation_id"]
-    assert "Dépenses enregistrées" in body["reply"]
+    assert "Sorties professionnelles enregistrées" in body["reply"]
     assert "2 500 FCFA" in body["reply"]
     assert _reply_matches_messages(body)
 
