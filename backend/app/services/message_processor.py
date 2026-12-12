@@ -1281,11 +1281,29 @@ _CUSTOMER_CEST_RE = re.compile(
 )
 
 
+_GARBAGE_CLIENT_SUBSTRINGS = (
+    "sous-titrage",
+    "sous-titre",
+    "radio-canada",
+    "société radio",
+    "societe radio",
+)
+
+
 def _is_generic_client_answer(name: str) -> bool:
     """Pronom ou désignation générique (« lui », « le même client », « cash ») :
-    jamais un nom de client inventé (sinon « Meme » devient un client)."""
-    words = re.findall(r"[A-Za-zÀ-ÿ'’\-]+", (name or "").lower())
-    return not words or all(word in _GENERIC_CLIENT_WORDS for word in words)
+    jamais un nom de client inventé (sinon « Meme » devient un client).
+
+    Rejette aussi les artefacts de transcription/caption trop longs ou
+    caractéristiques (« Sous-titrage Société Radio-Canada » entendu en fond
+    sonore) : mieux vaut redemander le nom que créer un client fantôme."""
+    lowered = (name or "").lower().strip()
+    if len(lowered) > 32:
+        return True
+    if any(fragment in lowered for fragment in _GARBAGE_CLIENT_SUBSTRINGS):
+        return True
+    words = re.findall(r"[A-Za-zÀ-ÿ'’\-]+", lowered)
+    return not words or len(words) > 4 or all(word in _GENERIC_CLIENT_WORDS for word in words)
 
 
 def _customer_name_from_answer(clean: str) -> str | None:
@@ -1378,7 +1396,7 @@ _CONSULTATION_ANYWHERE_RE = re.compile(
 # débuts d'opération. Sans ponctuation ni mot interrogatif, ils doivent
 # quand même ouvrir une consultation.
 _BARE_CONSULTATION_RE = re.compile(
-    r"^\W*(bilan(\s+du\s+jour|\s+de\s+la\s+journ[ée]e)?|journ[ée]e|mon\s+solde|solde)\W*$",
+    r"^\W*((?:mon\s+)?bilan(\s+du\s+jours?|\s+de\s+la\s+journ[ée]e)?|journ[ée]e|mon\s+solde|solde)\W*$",
     re.IGNORECASE,
 )
 
@@ -2085,6 +2103,19 @@ async def _handle_new_sale_attempt(
         get_settings().default_timezone
     ).extract(text)
     if len(_deterministic_preview.operations) > 1:
+        return None
+    # (Les erreurs d'ambiguïté déterministes restent gérées par les questions
+    # du brouillon de vente : price_basis, paiement, client…)
+    # Filet supplémentaire : une opération non-vente détectée par les règles
+    # (achat, crédit tiers, remboursement...) ne doit jamais être absorbée
+    # par le brouillon de vente, qui ne prévisualiserait qu'une partie du message.
+    _preview_types = {
+        getattr(op.transaction_type, "value", str(op.transaction_type))
+        for op in _deterministic_preview.operations
+    }
+    if _preview_types and not _preview_types.issubset(
+        {"cash_sale", "mobile_money_sale", "credit_sale"}
+    ):
         return None
     if has_negative_amount(text):
         msg = await _reply(db, provider, conversation, wa_id, INVALID_AMOUNT_MESSAGE)

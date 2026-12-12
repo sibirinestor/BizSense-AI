@@ -457,12 +457,28 @@ def _customer_name_from_answer(text: str) -> str | None:
         "liquide", "en liquide", "momo", "mobile money", "en mobile money",
     }:
         return None
+    def _looks_like_real_name(candidate: str) -> bool:
+        # Artefacts de fond sonore/UI transcrits (« Sous-titrage Société
+        # Radio-Canada ») : trop longs ou caractéristiques — jamais un client.
+        lowered = candidate.lower()
+        if len(candidate) > 32:
+            return False
+        return not any(
+            fragment in lowered
+            for fragment in ("sous-titrage", "sous-titre", "radio-canada", "société radio", "societe radio")
+        )
+
     name = _clean_customer_answer(text)
-    if name and not re.search(r"\d", name) and len(name.split()) <= 5:
+    if name and not re.search(r"\d", name) and len(name.split()) <= 5 and _looks_like_real_name(name):
         return name
     first_segment = re.split(r"\s+et\s+|[,;]", text or "", maxsplit=1)[0]
     candidate = _clean_customer_answer(first_segment)
-    if candidate and not re.search(r"\d", candidate) and 1 <= len(candidate.split()) <= 3:
+    if (
+        candidate
+        and not re.search(r"\d", candidate)
+        and 1 <= len(candidate.split()) <= 3
+        and _looks_like_real_name(candidate)
+    ):
         return candidate
     return None
 

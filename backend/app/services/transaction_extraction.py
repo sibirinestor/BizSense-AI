@@ -1006,7 +1006,42 @@ def _estimated_total_for_fragment(fragment: str) -> int | None:
 
 
 def _split_operations(text: str) -> list[str]:
-    raw_parts = [p.strip(" .,!?:;\n\t") for p in SPLIT_RE.split(text) if p.strip(" .,!?:;\n\t")]
+    # Dictée vocale : les phrases s'enchaînent sans « et » ni point de ponctuation
+    # fiable (« …en espèces j'ai acheté… »). On coupe aussi sur les frontières
+    # de phrases et sur la répétition d'un verbe d'opération après un moyen
+    # de paiement, sinon tout le message devient une seule opération fausse.
+    _sentence_parts = re.split(
+        r"(?<=[.!?])\s+(?=(?:j['’]ai|je|il|elle|on)\s+(?:ai\s+|a\s+|ont\s+)?"
+        r"(?:vendu|achet[ée]|pay[ée]|pris|rembours\w*|d[ée]pense|retir[ée]|transf[ée]r[ée]|envoy[ée])\b"
+        r"|(?:transport|loyer|electricite|fournisseur|stock|marchandise)\b)",
+        text,
+        flags=re.IGNORECASE,
+    )
+    _verb_parts: list[str] = []
+    _verb_start_re = re.compile(
+        r"(?:j['’]ai|je)\s+(?:ai\s+)?(?:vendu|achet[ée]|pay[ée])\b", re.IGNORECASE
+    )
+    for _part in _sentence_parts:
+        _starts = [
+            _m.start()
+            for _m in _verb_start_re.finditer(_part)
+            if _m.start() > 0
+            and re.search(
+                r"(?:espèces|cash|mobile money|fcfa|francs)\W{0,3}$",
+                _part[max(0, _m.start() - 30) : _m.start()],
+                re.IGNORECASE,
+            )
+        ]
+        _prev = 0
+        for _start in _starts:
+            _verb_parts.append(_part[_prev:_start])
+            _prev = _start
+        _verb_parts.append(_part[_prev:])
+    raw_parts: list[str] = []
+    for _part in _verb_parts:
+        raw_parts.extend(
+            p.strip(" .,!?:;\n\t") for p in SPLIT_RE.split(_part) if p.strip(" .,!?:;\n\t")
+        )
     if len(raw_parts) <= 1:
         raw_parts = [text.strip()]
     # Virgules parlées (« vendu 2 sacs à 1500, transport 500 cash ») : un nouveau

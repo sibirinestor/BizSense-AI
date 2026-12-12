@@ -381,6 +381,20 @@ def _confirmation_summary(transactions: list[Transaction]) -> str:
     return "\n".join(lines)
 
 
+def _clean_preview_description(description: str) -> str:
+    """Description lisible : retire les segments « Précision: … » accumulés
+    par les fusions de clarifications (montant et moyen sont déjà affichés
+    sur leurs propres lignes de l'aperçu)."""
+    cleaned = re.sub(
+        r"\s*Précision(?:\s*\([^)]*\))?\s*:\s*[^.]*",
+        "",
+        description or "",
+    )
+    cleaned = re.sub(r"\s{2,}", " ", cleaned)
+    cleaned = re.sub(r"\s+([.,;:])", r"\1", cleaned).strip(" .")
+    return cleaned.strip()
+
+
 def build_preview_message(payload: PendingConfirmationPayload, intro: str | None = None) -> str:
     lines: list[str] = []
     if intro:
@@ -406,8 +420,9 @@ def build_preview_message(payload: PendingConfirmationPayload, intro: str | None
                 "   Ce transfert déplace de l'argent entre tes comptes. "
                 "Il ne constitue ni une vente ni une dépense."
             )
-        if op.description:
-            lines.append(f"   Description : {op.description}")
+        _description = _clean_preview_description(op.description) if op.description else ""
+        if _description:
+            lines.append(f"   Description : {_description}")
     lines.append("")
     lines.append("Réponds avec :")
     lines.append("1. Confirmer")

@@ -810,7 +810,7 @@ def answer_business_question(
         # de consultation évidentes, sans ponctuation interrogative.
         or bool(
             re.fullmatch(
-                r"(bilan(\s+du\s+jour|\s+de\s+la\s+journ[ée]e)?|journ[ée]e|mon\s+solde|solde)",
+                r"((?:mon\s+)?bilan(\s+du\s+jours?|\s+de\s+la\s+journ[ée]e)?|journ[ée]e|mon\s+solde|solde)",
                 cleaned.strip(" ?.!\n").lower(),
             )
         )
@@ -1025,7 +1025,7 @@ def answer_business_question(
             "Ce n'est pas le bénéfice net : les charges fixes, impôts et amortissements ne sont pas inclus."
         )
 
-    if not english and _DAY_SUMMARY.search(cleaned) is None and cleaned.strip(" ?.!\n").lower() in {"bilan", "bilan du jour", "bilan aujourd'hui", "journée", "journee"}:
+    if not english and _DAY_SUMMARY.search(cleaned) is None and cleaned.strip(" ?.!\n").lower() in {"bilan", "bilan du jour", "bilan du jours", "mon bilan", "mon bilan du jour", "bilan aujourd'hui", "journée", "journee"}:
         report = build_daily_report(db, business_id=business_id, report_date=today)
         return report.text
 
