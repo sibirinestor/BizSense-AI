@@ -11,7 +11,7 @@ nouvelle ligne ; l'historique des compteurs et des usages est conservé.
 
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from decimal import Decimal
 from typing import Any
 
@@ -19,6 +19,7 @@ from sqlalchemy import case, or_, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
+from app.core.config import get_settings
 from app.models.ai_usage import AIQuota, AIPrice, AIUsageRecord, quota_period_bounds
 
 
@@ -29,6 +30,13 @@ class AIQuotaExceeded(RuntimeError):
 # Plafond global de l'application, distinct des quotas par marchand et par
 # fonctionnalité. Il est réservable avec ``merchant_id=None`` (clé ``""``).
 GLOBAL_QUOTA_FEATURE = "__all__"
+
+PRICING_UNIT_PER_MILLION_TOKENS = "per_million_tokens"
+PRICING_UNIT_PER_MINUTE_AUDIO = "per_minute_audio"
+PRICING_UNIT_PER_CALL = "per_call"
+PRICING_UNITS = frozenset(
+    {PRICING_UNIT_PER_MILLION_TOKENS, PRICING_UNIT_PER_MINUTE_AUDIO, PRICING_UNIT_PER_CALL}
+)
 
 
 def utcnow() -> datetime:
@@ -55,15 +63,42 @@ def _as_decimal(value: Any) -> Decimal:
     return Decimal(str(value))
 
 
-def _carried_limit(
-    db: Session, *, merchant_id: str, feature: str, current_start: datetime
-) -> int | None:
-    """Plafond de la période précédente, pour le report mensuel.
+def _settings_value(name: str, default: Any) -> Any:
+    """Lecture défensive des réglages (stubs de test partiels tolérés)."""
+    try:
+        return getattr(get_settings(), name, default)
+    except Exception:  # pragma: no cover - configuration illisible
+        return default
 
-    ``None`` couvre deux cas distincts : aucune période antérieure (quota
-    illimité historique) et plafond explicitement illimité. Dans les deux cas
-    la nouvelle période reste illimitée, sans jamais réinitialiser ``used``.
+
+def _default_quota_limit() -> int | None:
+    """Plafond des lignes créées implicitement, ou ``None`` si illimité.
+
+    ``ai_quota_default_limit`` (0 par défaut) borne les nouvelles lignes
+    uniquement quand aucun plafond n'a été ni reporté ni défini par un admin :
+    un plafond explicitement illimité (``limit=None`` sur une période passée)
+    reste illimité.
     """
+    try:
+        value = int(_settings_value("ai_quota_default_limit", 0) or 0)
+    except (TypeError, ValueError):
+        return None
+    return value if value > 0 else None
+
+
+def _retention_months(retention_months: int | None = None) -> int:
+    if retention_months is not None:
+        return max(0, int(retention_months))
+    try:
+        return max(0, int(_settings_value("ai_quota_retention_months", 0) or 0))
+    except (TypeError, ValueError):
+        return 0
+
+
+def _previous_quota(
+    db: Session, *, merchant_id: str, feature: str, current_start: datetime
+) -> tuple[bool, int | None]:
+    """``(trouvée, plafond)`` de la période précédente, pour le report mensuel."""
     previous = db.execute(
         select(AIQuota)
         .where(
@@ -74,7 +109,20 @@ def _carried_limit(
         .order_by(AIQuota.period_start.desc())
         .limit(1)
     ).scalar_one_or_none()
-    return None if previous is None else previous.limit
+    if previous is None:
+        return False, None
+    return True, previous.limit
+
+
+def _carried_limit(
+    db: Session, *, merchant_id: str, feature: str, current_start: datetime
+) -> int | None:
+    found, limit = _previous_quota(
+        db, merchant_id=merchant_id, feature=feature, current_start=current_start
+    )
+    if found:
+        return limit
+    return _default_quota_limit()
 
 
 def reserve_quota(
@@ -288,7 +336,7 @@ def upsert_price(
     cached_price_per_million: Any = None,
     currency: str = "USD",
     effective_from: datetime | None = None,
-    pricing_unit: str | None = None,
+    pricing_unit: str = PRICING_UNIT_PER_MILLION_TOKENS,
     unit_price: Any = None,
 ) -> AIPrice:
     """Publie un nouveau tarif versionné et clôt le précédent.
@@ -304,12 +352,6 @@ def upsert_price(
     currency_key = (currency or "USD").strip().upper()
     if not currency_key or len(currency_key) > 8:
         raise ValueError("invalid currency")
-    unit_key = (pricing_unit or "per_million_tokens").strip() or "per_million_tokens"
-    if unit_key not in {"per_million_tokens", "per_minute_audio", "per_call"}:
-        raise ValueError(f"unsupported pricing_unit: {unit_key!r}")
-    unit_amount = None if unit_price is None else _as_decimal(unit_price)
-    if unit_amount is not None and unit_amount < 0:
-        raise ValueError("prices must be non-negative")
 
     start = effective_from or utcnow()
     input_price = _as_decimal(input_price_per_million)
@@ -322,6 +364,12 @@ def upsert_price(
     for value in (input_price, output_price, cached_price):
         if value is not None and value < 0:
             raise ValueError("prices must be non-negative")
+    unit = (pricing_unit or PRICING_UNIT_PER_MILLION_TOKENS).strip()
+    if unit not in PRICING_UNITS:
+        raise ValueError(f"unsupported pricing_unit: {unit!r}")
+    unit_amount = None if unit_price is None else _as_decimal(unit_price)
+    if unit_amount is not None and unit_amount < 0:
+        raise ValueError("prices must be non-negative")
 
     db.flush()
     previous = db.execute(
@@ -351,9 +399,8 @@ def upsert_price(
         existing.output_price_per_million = output_price
         existing.cached_price_per_million = cached_price
         existing.currency = currency_key
-        if hasattr(existing, "pricing_unit"):
-            existing.pricing_unit = unit_key
-            existing.unit_price = unit_amount
+        existing.pricing_unit = unit
+        existing.unit_price = unit_amount
         existing.is_active = True
         existing.effective_to = None
         db.flush()
@@ -366,7 +413,7 @@ def upsert_price(
         output_price_per_million=output_price,
         cached_price_per_million=cached_price,
         currency=currency_key,
-        pricing_unit=unit_key,
+        pricing_unit=unit,
         unit_price=unit_amount,
         is_active=True,
         effective_from=start,
@@ -385,14 +432,20 @@ def estimate_cost(
     input_tokens: int | None,
     output_tokens: int | None,
     cached_tokens: int | None = None,
+    duration_seconds: Any = None,
 ) -> tuple[Decimal | None, str | None]:
     """Renvoie ``(coût estimé, devise)`` d'après le tarif actif le plus récent.
 
-    Les prix sont exprimés pour un million de tokens. Les tokens en cache sont
-    facturés au tarif cache dédié (ou au tarif input s'il n'y en a pas), et sont
-    soustraits de l'input facturé afin de ne jamais les compter deux fois. Sans
-    tarif actif, renvoie ``(None, None)`` : l'appel est tracé sans coût plutôt
-    que de bloquer la fonctionnalité.
+    Par défaut, les prix sont exprimés pour un million de tokens. Les tokens
+    en cache sont facturés au tarif cache dédié (ou au tarif input s'il n'y en
+    a pas), et sont soustraits de l'input facturé afin de ne jamais les
+    compter deux fois.
+
+    Pour un tarif ``per_minute_audio`` (STT), le coût est ``unit_price``
+    multiplié par les minutes transcrites ; sans durée mesurée, le coût reste
+    indisponible plutôt qu'estimé. Pour ``per_call``, ``unit_price`` s'applique
+    une fois par appel. Sans tarif actif, renvoie ``(None, None)`` : l'appel
+    est tracé sans coût plutôt que de bloquer la fonctionnalité.
     """
     db.flush()
     now = utcnow()
@@ -410,6 +463,23 @@ def estimate_cost(
     ).scalar_one_or_none()
     if price is None:
         return None, None
+
+    pricing_unit = str(getattr(price, "pricing_unit", "") or PRICING_UNIT_PER_MILLION_TOKENS)
+    if pricing_unit in (PRICING_UNIT_PER_MINUTE_AUDIO, PRICING_UNIT_PER_CALL):
+        unit_price = getattr(price, "unit_price", None)
+        if unit_price is None:
+            return None, None
+        if pricing_unit == PRICING_UNIT_PER_CALL:
+            return _as_decimal(unit_price), price.currency
+        if duration_seconds is None:
+            return None, None
+        try:
+            seconds = Decimal(str(duration_seconds))
+        except (ValueError, TypeError):
+            return None, None
+        if not seconds.is_finite() or seconds < 0:
+            return None, None
+        return _as_decimal(unit_price) * (seconds / Decimal("60")), price.currency
 
     input_count = max(0, int(input_tokens or 0))
     output_count = max(0, int(output_tokens or 0))
@@ -455,6 +525,8 @@ def record_usage(
     token_measurement: str = "unavailable",
     cost_kind: str = "unavailable",
     actual_cost=None,
+    actual_currency: str | None = None,
+    audio_duration_seconds=None,
     billing_reference: str | None = None,
     provider_request_id: str | None = None,
     correlation_id: str | None = None,
@@ -494,6 +566,8 @@ def record_usage(
         token_measurement=token_measurement,
         cost_kind=cost_kind,
         actual_cost=actual_cost,
+        actual_currency=actual_currency,
+        audio_duration_seconds=audio_duration_seconds,
         billing_reference=billing_reference,
         provider_request_id=provider_request_id,
         correlation_id=correlation_id,
@@ -503,15 +577,238 @@ def record_usage(
     return record
 
 
+_UPDATABLE_USAGE_FIELDS = frozenset(
+    {
+        "access_provider",
+        "model_provider",
+        "input_tokens",
+        "output_tokens",
+        "total_tokens",
+        "cached_tokens",
+        "estimated_cost",
+        "currency",
+        "latency_ms",
+        "status",
+        "measurement",
+        "token_measurement",
+        "cost_kind",
+        "actual_cost",
+        "actual_currency",
+        "audio_duration_seconds",
+        "billing_reference",
+        "provider_request_id",
+    }
+)
+
+
+def update_usage_record(db: Session, record_id: str, **fields: Any) -> AIUsageRecord | None:
+    """Complète une ligne créée en ``reserved`` avant l'appel fournisseur.
+
+    La réservation est persistée (et commitée avec les quotas) avant le réseau ;
+    son issue est ensuite écrite sur la **même** ligne. Si le processus meurt
+    entre-temps, la ligne reste ``reserved`` et sera réconciliée, au lieu de
+    disparaître sans trace. ``measurement`` reste le miroir de ``cost_kind``.
+    """
+    if not record_id:
+        return None
+    record = db.get(AIUsageRecord, record_id)
+    if record is None:
+        return None
+    for name, value in fields.items():
+        if name in _UPDATABLE_USAGE_FIELDS:
+            setattr(record, name, value)
+    if "cost_kind" in fields and "measurement" not in fields:
+        record.measurement = fields["cost_kind"]
+    db.flush()
+    return record
+
+
+def apply_actual_cost(
+    db: Session,
+    *,
+    provider: str,
+    amount: Any,
+    currency: str,
+    billing_reference: str,
+    provider_request_id: str | None = None,
+    correlation_id: str | None = None,
+) -> AIUsageRecord:
+    """Applique un coût réellement facturé à l'appel correspondant.
+
+    Source fiable exigée : un montant transmis (facture/export fournisseur ou
+    ingestion admin auditée), jamais une estimation. Idempotent sur
+    ``billing_reference`` : un second appel avec la même référence et le même
+    appel renvoie la ligne existante ; la même référence sur un autre appel,
+    ou un montant différent, lève ``ValueError``. L'estimation d'origine est
+    conservée intacte dans ``estimated_cost``/``currency``.
+    """
+    reference = (billing_reference or "").strip()
+    if not reference:
+        raise ValueError("billing_reference is required")
+    amount_value = _as_decimal(amount)
+    if amount_value < 0:
+        raise ValueError("actual cost must be non-negative")
+    currency_key = (currency or "").strip().upper()
+    if not currency_key or len(currency_key) > 8:
+        raise ValueError("invalid currency")
+
+    db.flush()
+    by_reference = db.execute(
+        select(AIUsageRecord).where(AIUsageRecord.billing_reference == reference)
+    ).scalar_one_or_none()
+    if by_reference is not None:
+        if (
+            _as_decimal(by_reference.actual_cost) == amount_value
+            and str(by_reference.actual_currency or "").upper() == currency_key
+        ):
+            return by_reference
+        raise ValueError("billing_reference already recorded with different values")
+
+    stmt = select(AIUsageRecord).order_by(AIUsageRecord.created_at.desc())
+    if provider_request_id:
+        stmt = stmt.where(AIUsageRecord.provider_request_id == provider_request_id)
+        if provider:
+            stmt = stmt.where(AIUsageRecord.provider == provider)
+    elif correlation_id:
+        stmt = stmt.where(AIUsageRecord.correlation_id == correlation_id)
+    else:
+        raise ValueError("provider_request_id or correlation_id is required")
+    record = db.execute(stmt.limit(1)).scalar_one_or_none()
+    if record is None:
+        raise LookupError("no usage record matches the billing reference")
+    record.actual_cost = amount_value
+    record.actual_currency = currency_key
+    record.billing_reference = reference
+    record.cost_kind = "actual"
+    record.measurement = "actual"
+    db.flush()
+    return record
+
+
+def _as_aware(value: datetime) -> datetime:
+    return value.replace(tzinfo=timezone.utc) if value.tzinfo is None else value
+
+
+def reconcile_stale_reservations(
+    db: Session,
+    *,
+    stale_minutes: int | None = None,
+    now: datetime | None = None,
+) -> int:
+    """Passe en ``unknown_after_call`` les réservations restées sans issue.
+
+    Une ligne ``reserved`` plus vieille que le seuil signifie que le processus
+    a disparu avant la fin de l'appel : l'issue est incertaine, le quota est
+    conservé (aucun remboursement aveugle) et aucune répétition n'est tentée.
+    Les lignes récentes, encore susceptibles d'être en cours, ne sont pas
+    touchées. Renvoie le nombre de lignes réconciliées.
+    """
+    if stale_minutes is None:
+        try:
+            stale_minutes = int(_settings_value("ai_reservation_stale_minutes", 15) or 15)
+        except (TypeError, ValueError):
+            stale_minutes = 15
+    current = _as_aware(now) if now is not None else utcnow()
+    cutoff = current - timedelta(minutes=max(0, int(stale_minutes)))
+    db.flush()
+    rows = db.execute(
+        select(AIUsageRecord).where(AIUsageRecord.status == "reserved")
+    ).scalars().all()
+    count = 0
+    for row in rows:
+        created = getattr(row, "created_at", None)
+        if created is None or _as_aware(created) > cutoff:
+            continue
+        row.status = "unknown_after_call"
+        count += 1
+    if count:
+        db.flush()
+    return count
+
+
+def _shift_months(start: datetime, months: int) -> datetime:
+    index = (start.year * 12 + (start.month - 1)) - months
+    year, month_zero = divmod(index, 12)
+    return start.replace(year=year, month=month_zero + 1)
+
+
+def archive_expired_quota_periods(
+    db: Session,
+    *,
+    retention_months: int | None = None,
+    now: datetime | None = None,
+) -> int:
+    """Marque les périodes anciennes comme archivées, sans rien supprimer.
+
+    ``retention_months`` (configuration ``ai_quota_retention_months``, 0 =
+    désactivé) définit l'âge à partir duquel une période terminée est
+    archivée. Les lignes ``ai_quotas`` et ``ai_usage_records`` restent en
+    base : seul ``archived_at`` est posé. Renvoie le nombre nouvellement
+    archivé.
+    """
+    retention = _retention_months(retention_months)
+    if retention <= 0:
+        return 0
+    start, _end, _name = quota_period(now=now)
+    cutoff = _shift_months(_as_aware(start), retention)
+    db.flush()
+    rows = db.execute(
+        select(AIQuota).where(
+            AIQuota.period_end <= cutoff,
+            AIQuota.archived_at.is_(None),
+        )
+    ).scalars().all()
+    moment = utcnow()
+    for row in rows:
+        row.archived_at = moment
+    if rows:
+        db.flush()
+    return len(rows)
+
+
+def quota_retention_report(db: Session) -> dict[str, Any]:
+    """État de rétention des périodes, sans aucune suppression."""
+    retention = _retention_months()
+    total = db.execute(select(AIQuota)).scalars().all()
+    archived = sum(1 for row in total if getattr(row, "archived_at", None) is not None)
+    cutoff = None
+    archivable = 0
+    if retention > 0:
+        start, _end, _name = quota_period()
+        cutoff_dt = _shift_months(_as_aware(start), retention)
+        cutoff = cutoff_dt.isoformat()
+        archivable = sum(
+            1
+            for row in total
+            if getattr(row, "archived_at", None) is None
+            and _as_aware(row.period_end) <= cutoff_dt
+        )
+    return {
+        "retention_months": retention,
+        "periods_total": len(total),
+        "periods_archived": archived,
+        "periods_archivable": archivable,
+        "retention_cutoff": cutoff,
+    }
+
+
 __all__ = [
     "AIQuotaExceeded",
     "GLOBAL_QUOTA_FEATURE",
+    "PRICING_UNIT_PER_CALL",
+    "PRICING_UNIT_PER_MINUTE_AUDIO",
+    "PRICING_UNIT_PER_MILLION_TOKENS",
+    "apply_actual_cost",
+    "archive_expired_quota_periods",
     "estimate_cost",
     "list_prices",
     "quota_period",
+    "quota_retention_report",
     "record_usage",
+    "reconcile_stale_reservations",
     "release_quota",
     "reserve_quota",
     "set_quota_limit",
+    "update_usage_record",
     "upsert_price",
 ]

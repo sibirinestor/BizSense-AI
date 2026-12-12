@@ -20,6 +20,7 @@ from typing import Any
 from sqlalchemy import func, literal, select
 from sqlalchemy.orm import Session
 
+from app.core.config import get_settings
 from app.models.ai_usage import AIQuota, AIUsageRecord
 from app.services import ai_usage_service as usage_service
 
@@ -206,7 +207,9 @@ class _Bucket:
             )
             self.priced_calls += 1
         if actual_cost is not None:
-            bucket_currency = str(record.get("actual_currency") or "").upper() or currency or "UNKNOWN"
+            bucket_currency = (
+                str(record.get("actual_currency") or "").upper() or currency or "UNKNOWN"
+            )
             self.actual_costs[bucket_currency] = (
                 self.actual_costs.get(bucket_currency, Decimal("0"))
                 + _as_decimal(actual_cost)
@@ -323,7 +326,12 @@ def _quota_alert(quota: AIQuota) -> dict[str, Any] | None:
 
 
 def _unlimited_global_alert(quota: AIQuota) -> dict[str, Any] | None:
-    """Alerte quand le plafond application ``__all__`` est illimite."""
+    """Alerte quand le plafond application ``__all__`` est illimité.
+
+    Un quota marchand illimité est un choix de configuration visible dans la
+    liste ; un plafond global illimité signifie qu'aucun frein ne borne la
+    dépense totale de la plateforme sur la période.
+    """
     if str(quota.feature or "") != _global_feature() or quota.limit is not None:
         return None
     period_start, period_end, period_timezone = _quota_period(quota)
@@ -470,6 +478,9 @@ def get_ai_quotas(db: Session, days: int = 30) -> dict[str, Any]:
         alert = _quota_alert(quota)
         if alert is not None:
             alerts.append(alert)
+        global_alert = _unlimited_global_alert(quota)
+        if global_alert is not None:
+            alerts.append(global_alert)
 
     return {
         "period_days": max(1, days),
@@ -483,4 +494,121 @@ def get_ai_quotas(db: Session, days: int = 30) -> dict[str, Any]:
     }
 
 
-__all__ = ["get_ai_quotas", "get_ai_usage_summary"]
+def get_ai_readiness(db: Session) -> dict[str, Any]:
+    """Diagnostic de configuration IA, sans appel réseau ni secret.
+
+    Vérifie uniquement ce qui est connaissable localement : liste blanche
+    configurée, tarifs actifs publiés, plafond global borné, réservations en
+    attente, timeouts effectifs et rétention. Les formats réellement renvoyés
+    par les fournisseurs ne peuvent être confirmés que par des fixtures
+    contractuelles (couvertes par les tests) ou un appel réel autorisé.
+    """
+    try:
+        from app.services.ai_gateway import registry as ai_registry
+
+        allowlist = ai_registry.get_allowlist()
+    except Exception:  # pragma: no cover - registre indisponible
+        allowlist = ()
+
+    try:
+        active_prices = usage_service.list_prices(db, active_only=True, limit=500)
+    except Exception:  # pragma: no cover - schéma dégradé
+        active_prices = []
+    pricing_units = sorted(
+        {str(getattr(row, "pricing_unit", "") or "per_million_tokens") for row in active_prices}
+    )
+
+    global_quota = None
+    for quota in _current_quotas(db):
+        if str(quota.feature or "") == _global_feature() and not (quota.merchant_id or ""):
+            global_quota = quota
+            break
+    global_limited = global_quota is not None and global_quota.limit is not None
+
+    try:
+        stale_minutes = int(getattr(get_settings(), "ai_reservation_stale_minutes", 15) or 15)
+    except (TypeError, ValueError):
+        stale_minutes = 15
+    cutoff = datetime.now(timezone.utc) - timedelta(minutes=max(0, stale_minutes))
+    reserved_rows = db.execute(
+        select(AIUsageRecord).where(AIUsageRecord.status == "reserved")
+    ).scalars().all()
+    stale_reserved = sum(
+        1 for row in reserved_rows if _as_utc(getattr(row, "created_at", None)) is not None and _as_utc(row.created_at) <= cutoff  # type: ignore[arg-type]
+    )
+
+    connect_timeout = None
+    connect_fn = getattr(ai_gateway, "connect_timeout_seconds", None) if ai_gateway else None
+    if callable(connect_fn):
+        try:
+            connect_timeout = float(connect_fn())
+        except Exception:  # pragma: no cover - configuration invalide
+            connect_timeout = None
+
+    report_fn = getattr(usage_service, "quota_retention_report", None)
+    retention = report_fn(db) if callable(report_fn) else {}
+
+    checks = [
+        {
+            "key": "allowlist",
+            "status": "ok" if allowlist else "missing",
+            "detail": (
+                f"{len(allowlist)} paire(s) fournisseur/modèle autorisée(s)"
+                if allowlist
+                else "Liste blanche vide : aucun routage automatique, seuls les identifiants explicitement configurés sont appelés."
+            ),
+        },
+        {
+            "key": "global_quota",
+            "status": "ok" if global_limited else "warning",
+            "detail": (
+                f"Plafond global : {global_quota.limit} appels ({global_quota.used} utilisés)."
+                if global_limited
+                else "Plafond global illimité ou absent sur la période courante."
+            ),
+        },
+        {
+            "key": "active_prices",
+            "status": "ok" if active_prices else "missing",
+            "detail": (
+                f"{len(active_prices)} tarif(s) actif(s) : {', '.join(pricing_units) or 'per_million_tokens'}."
+                if active_prices
+                else "Aucun tarif actif : les coûts restent indisponibles, jamais inventés."
+            ),
+        },
+        {
+            "key": "stale_reservations",
+            "status": "ok" if stale_reserved == 0 else "warning",
+            "detail": (
+                "Aucune réservation orpheline."
+                if stale_reserved == 0
+                else f"{stale_reserved} réservation(s) sans issue depuis plus de {stale_minutes} minutes : lancer la réconciliation."
+            ),
+        },
+    ]
+
+    return {
+        "allowlist_configured": bool(allowlist),
+        "allowed_models_count": len(allowlist),
+        "active_prices_count": len(active_prices),
+        "pricing_units": pricing_units,
+        "global_quota": {
+            "configured": global_quota is not None,
+            "limited": global_limited,
+            "limit": None if global_quota is None else global_quota.limit,
+            "used": 0 if global_quota is None else int(global_quota.used),
+        },
+        "stale_reservations": stale_reserved,
+        "reserved_total": len(reserved_rows),
+        "timeouts": _timeouts(),
+        "connect_timeout_seconds": connect_timeout,
+        "retention": retention,
+        "checks": checks,
+        "note": (
+            "Diagnostic local sans appel réseau : aucun format fournisseur n'est confirmé "
+            "en production par ce contrôle. Aucun secret n'est exposé."
+        ),
+    }
+
+
+__all__ = ["get_ai_quotas", "get_ai_readiness", "get_ai_usage_summary"]

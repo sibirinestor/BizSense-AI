@@ -61,6 +61,9 @@ class UsageMetadata:
     tokens_are_estimated: bool = False
     reported_cost: Decimal | None = None
     reported_cost_currency: str | None = None
+    # Durée audio déclarée par le fournisseur STT (secondes), utilisée par les
+    # tarifs ``per_minute_audio``. ``None`` = non déclarée, jamais inventée.
+    audio_duration_seconds: float | None = None
 
 
 def _as_token_count(value: object) -> int | None:
@@ -83,6 +86,18 @@ def _as_money(value: object) -> Decimal | None:
     if not amount.is_finite() or amount < 0:
         return None
     return amount
+
+
+def _as_duration(value: object) -> float | None:
+    if isinstance(value, bool) or value is None:
+        return None
+    try:
+        seconds = float(value)  # type: ignore[arg-type]
+    except (TypeError, ValueError):
+        return None
+    if seconds != seconds or seconds in (float("inf"), float("-inf")) or seconds < 0:
+        return None
+    return seconds
 
 
 def _nested_dict(container: dict, key: str) -> dict:
@@ -171,6 +186,30 @@ def _usage_dict(data: Any) -> dict | None:
     return None
 
 
+def extract_audio_duration(response: httpx.Response, *, extract_usage: bool = True) -> float | None:
+    """Durée audio déclarée par le fournisseur STT, si elle est présente.
+
+    Lue au niveau racine (``duration``) ou dans le bloc ``usage`` : certains
+    fournisseurs de transcription la renvoient à l'un ou l'autre endroit.
+    ``None`` quand elle est absente — la durée n'est jamais déduite du contenu.
+    """
+    if not extract_usage:
+        return None
+    try:
+        data = response.json()
+    except (ValueError, TypeError):
+        return None
+    if not isinstance(data, dict):
+        return None
+    duration = _as_duration(data.get("duration"))
+    if duration is not None:
+        return duration
+    usage = _usage_dict(data)
+    if isinstance(usage, dict):
+        return _as_duration(usage.get("duration"))
+    return None
+
+
 def extract_usage_metadata(response: httpx.Response, *, extract_usage: bool = True) -> UsageMetadata:
     """Extrait uniquement le bloc ``usage`` d'une réponse fournisseur."""
     if not extract_usage:
@@ -180,9 +219,11 @@ def extract_usage_metadata(response: httpx.Response, *, extract_usage: bool = Tr
     except (ValueError, TypeError):
         return UsageMetadata()
     usage = _usage_dict(data)
-    if usage is None:
-        return UsageMetadata()
-    return parse_usage_payload(usage)
+    parsed = parse_usage_payload(usage) if usage is not None else UsageMetadata()
+    duration = extract_audio_duration(response, extract_usage=True)
+    if duration is None:
+        return parsed
+    return replace(parsed, audio_duration_seconds=duration)
 
 
 def _content_text(data: Any) -> str:
@@ -267,12 +308,15 @@ def estimate_tokens_from_response(response: httpx.Response, *, extract_usage: bo
         return UsageMetadata()
     content = _content_text(data)
     if not content:
-        return UsageMetadata()
+        # STT sans compteurs mais avec durée déclarée : la durée seule permet
+        # un coût par minute, sans inventer de tokens.
+        return UsageMetadata(audio_duration_seconds=reported.audio_duration_seconds)
     output_tokens = max(1, (len(content) + _CHARS_PER_TOKEN - 1) // _CHARS_PER_TOKEN)
     return UsageMetadata(
         output_tokens=output_tokens,
         total_tokens=output_tokens,
         tokens_are_estimated=True,
+        audio_duration_seconds=reported.audio_duration_seconds,
     )
 
 
@@ -330,8 +374,16 @@ def complete_usage_metadata(
 
 
 def extract_request_id(response: httpx.Response) -> str | None:
-    """Retourne l'identifiant fournisseur ``X-Request-Id`` s'il est présent."""
-    value = response.headers.get("x-request-id")
+    """Retourne l'identifiant fournisseur s'il est présent.
+
+    Variantes connues des passerelles compatibles : ``X-Request-Id``
+    (cas mixte insensible via httpx), ``x-requestid`` et ``request-id``.
+    """
+    value = None
+    for header in ("x-request-id", "x-requestid", "request-id"):
+        value = response.headers.get(header)
+        if value:
+            break
     if not value:
         return None
     # Valeur scalaire courte : jamais un corps ni un en-tête sensible.
@@ -342,6 +394,7 @@ __all__ = [
     "UsageMetadata",
     "complete_usage_metadata",
     "estimate_input_tokens",
+    "extract_audio_duration",
     "estimate_tokens_from_response",
     "extract_request_id",
     "extract_usage_metadata",
