@@ -369,8 +369,18 @@ def test_attached_quantity_and_unit_price_phrase_parsed():
     assert "riz" in line.product_text.lower()
 
 
-def test_create_product_with_initial_stock_and_patch_quantity(client):
-    """Stock initial à la création + correction de quantité via PATCH."""
+def test_create_product_with_initial_stock_and_patch_quantity(client, db_session):
+    """Stock initial tracé à la création ; PATCH quantité nu refusé (RC1).
+
+    Changement justifié : l'ancien PATCH ``quantity`` écrivait le stock
+    sans mouvement ni audit. Il est désormais refusé en 422 avec un
+    message guidé vers le mouvement tracé, et la quantité initiale de
+    création laisse un mouvement IN « Stock initial ».
+    """
+    from sqlalchemy import select
+
+    from app.models.stock import STOCK_MOVEMENT_IN, StockMovement
+
     response = client.post(
         "/api/products",
         json={
@@ -385,9 +395,20 @@ def test_create_product_with_initial_stock_and_patch_quantity(client):
     assert body["track_stock"] is True
     assert float(body["quantity"]) == 25
 
+    db_session.expire_all()
+    movements = db_session.execute(
+        select(StockMovement).where(StockMovement.product_id == body["id"])
+    ).scalars().all()
+    assert len(movements) == 1
+    assert movements[0].movement_type == STOCK_MOVEMENT_IN
+    assert float(movements[0].quantity) == 25
+    assert movements[0].reference_type == "initial"
+
     patched = client.patch(f"/api/products/{body['id']}", json={"quantity": 30})
-    assert patched.status_code == 200, patched.text
-    assert float(patched.json()["quantity"]) == 30
+    assert patched.status_code == 422, patched.text
+    assert "mouvement tracé" in patched.text
+    current = client.get(f"/api/products/{body['id']}")
+    assert float(current.json()["quantity"]) == 25
 
 
 def test_technical_failure_messages_are_plain_for_merchants():

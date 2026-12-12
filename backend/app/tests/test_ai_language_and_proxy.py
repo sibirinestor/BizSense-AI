@@ -131,7 +131,7 @@ def test_english_read_only_consultation_uses_backend_totals(client):
 
     expenses = _sim(client, number, "How much did I spend today?")
     expenses_body = expenses.json()["outbound_messages"][0]["body_text"]
-    assert "Expenses recorded today" in expenses_body
+    assert "Professional outflows recorded today" in expenses_body
     assert "Operating expenses" in expenses_body
 
     balance = _sim(client, number, "What is my balance?")

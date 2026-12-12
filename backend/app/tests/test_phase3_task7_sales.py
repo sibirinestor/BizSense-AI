@@ -397,8 +397,8 @@ def test_no_double_counting_when_confirming_twice(client, auth_context, db_sessi
 
     assert client.post(f"/api/sales/{sale['id']}/confirm").status_code == 200
     second = client.post(f"/api/sales/{sale['id']}/confirm")
-    assert second.status_code == 400
-    assert "already confirmed" in second.json()["detail"].lower()
+    assert second.status_code == 409
+    assert "déjà confirmée" in second.json()["detail"].lower()
 
     assert len(_sale_transactions(db_session, sale["id"])) == 1
     assert _cash_account(db_session, auth_context["business_id"]).current_balance == 45000
@@ -481,8 +481,8 @@ def test_patch_only_pending_sale(client, auth_context, db_session):
     client.patch(f"/api/sales/{sale['id']}", json={"amount_paid": 2000})
     assert client.post(f"/api/sales/{sale['id']}/confirm").status_code == 200
     locked = client.patch(f"/api/sales/{sale['id']}", json={"notes": "après confirmation"})
-    assert locked.status_code == 400
-    assert "pending" in locked.json()["detail"].lower()
+    assert locked.status_code == 409
+    assert "déjà confirmée" in locked.json()["detail"].lower()
 
 
 # 19. Migration on a legacy DB preserves data and adds Task 7 structures
