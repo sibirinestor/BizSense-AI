@@ -3,10 +3,12 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.api.deps import get_current_verified_user, get_db
+from app.core.rbac import Permission
 from app.models.catalog import Category
 from app.models.merchant import User
 from app.schemas.catalog import CategoryCreate, CategoryRead, CategoryUpdate
 from app.services.authorization_service import (
+    require_membership_permission,
     require_resource_business_access,
     resolve_business_id,
     scope_to_authorized_businesses,
@@ -42,6 +44,8 @@ def create_category(
     current_user: User = Depends(get_current_verified_user),
 ) -> CategoryRead:
     target_business_id = resolve_business_id(db, current_user, business_id)
+    # REG-C2 : un viewer membre ne doit pas écrire, même sans garde globale ici.
+    require_membership_permission(db, current_user, target_business_id, Permission.FINANCE_WRITE)
     category = Category(business_id=target_business_id, name=payload.name)
     db.add(category)
     db.commit()
@@ -60,6 +64,7 @@ def update_category(
     if category is None:
         raise HTTPException(status_code=404, detail="Category not found")
     require_resource_business_access(db, current_user, category.business_id)
+    require_membership_permission(db, current_user, category.business_id, Permission.FINANCE_WRITE)
 
     if payload.name is not None:
         category.name = payload.name
@@ -80,6 +85,7 @@ def deactivate_category(
     if category is None:
         raise HTTPException(status_code=404, detail="Category not found")
     require_resource_business_access(db, current_user, category.business_id)
+    require_membership_permission(db, current_user, category.business_id, Permission.FINANCE_WRITE)
     category.is_active = False
     db.commit()
     db.refresh(category)

@@ -6,7 +6,7 @@ from app.api.pagination import page_limit, page_offset
 from app.core.rbac import Permission
 from app.models.merchant import User
 from app.schemas.receivable import CustomerCreate, CustomerRead
-from app.services.authorization_service import resolve_business_id
+from app.services.authorization_service import require_membership_permission, resolve_business_id
 from app.services.receivable_service import (
     ReceivableServiceError,
     create_customer,
@@ -47,6 +47,7 @@ def create_customer_endpoint(
     current_user: User = Depends(require_permission(Permission.FINANCE_WRITE)),
 ) -> CustomerRead:
     resolved = resolve_business_id(db, current_user, business_id)
+    require_membership_permission(db, current_user, resolved, Permission.FINANCE_WRITE)
     try:
         customer = create_customer(
             db, business_id=resolved, payload=payload, actor=current_user, request=request

@@ -146,6 +146,8 @@ test('adapte produit et catégorie avec leurs champs backend', () => {
     unit: 'litre',
     purchase_price: 900,
     sale_price: 1200,
+    track_stock: false,
+    quantity: 0,
     is_active: true,
     updated_at: '2026-11-23T08:00:00',
   })
@@ -157,6 +159,8 @@ test('adapte produit et catégorie avec leurs champs backend', () => {
     purchasePrice: 900,
     salePrice: 1200,
     imageUrl: null,
+    trackStock: false,
+    quantity: 0,
     isActive: true,
     updatedAt: '2026-11-23T08:00:00',
   })
@@ -166,6 +170,26 @@ test('adapte produit et catégorie avec leurs champs backend', () => {
     name: 'Épicerie',
     isActive: true,
   })
+})
+
+test('REG-H6 : un produit suivi garde trackStock et quantity (édition sans perte)', () => {
+  const product = adaptProduct({
+    id: 'p-suivi',
+    name: 'Riz local 25 kg',
+    category_id: 'c-1',
+    unit: 'sac',
+    purchase_price: 32000,
+    sale_price: 36000,
+    image_url: null,
+    track_stock: true,
+    quantity: 14,
+    is_active: true,
+    updated_at: '2026-11-23T08:00:00',
+  })
+  assert.equal(product.trackStock, true)
+  assert.equal(product.quantity, 14)
+  // Le formulaire d'édition dérive track_stock de trackStock : jamais false à tort.
+  assert.equal(Boolean(product.trackStock), true)
 })
 
 test('adapte une créance réelle avec son reste dû backend', () => {

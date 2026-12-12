@@ -574,14 +574,17 @@ def test_replayed_voice_turn_does_not_call_groq_twice(client, voice_turn):
     assert transcriber.calls == 1
 
 
-def test_replayed_transcription_failure_does_not_call_groq_again(client, voice_turn):
+def test_transcription_failure_key_is_reusable_and_retries_provider(client, voice_turn):
+    # REG-M22 : un 502 STT (avant toute écriture) ne brûle plus la clé 24 h
+    # comme un tour complété. Un retry explicite avec la même clé rappelle
+    # le fournisseur (ici toujours en panne -> second 502, sans replay).
     transcriber = voice_turn(error=TranscriptionError("provider down"))
     first = _post_turn(client, "groq-failure-replay-01")
     assert first.status_code == 502, first.text
     second = _post_turn(client, "groq-failure-replay-01")
     assert second.status_code == 502, second.text
-    assert second.headers.get("X-Idempotent-Replay") == "true"
-    assert transcriber.calls == 1
+    assert second.headers.get("X-Idempotent-Replay") is None
+    assert transcriber.calls == 2
 
 
 # ---------------------------------------------------------------------------

@@ -277,6 +277,10 @@ export function adaptProduct(product) {
     purchasePrice: product.purchase_price,
     salePrice: product.sale_price,
     imageUrl: product.image_url || null,
+    // REG-H6: sans ces champs, l'édition catalogue envoyait track_stock:false
+    // et désactivait silencieusement le suivi d'un produit suivi.
+    trackStock: Boolean(product.track_stock),
+    quantity: product.quantity ?? null,
     isActive: product.is_active,
     updatedAt: product.updated_at,
   }

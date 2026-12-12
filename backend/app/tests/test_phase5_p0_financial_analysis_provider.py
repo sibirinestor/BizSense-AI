@@ -26,6 +26,12 @@ def _allow_analysis_model(monkeypatch):
     monkeypatch.setattr(
         "app.services.ai_gateway.gateway.model_is_allowed", lambda provider, model: True
     )
+    # REG-M32 : contrôle par fonctionnalité fail-closed ; ici on isole le
+    # contrat du provider, pas la politique du registre.
+    monkeypatch.setattr(
+        "app.services.ai_gateway.gateway.model_allowed_for_feature",
+        lambda model, feature: True,
+    )
 
 
 from app.services.financial_analysis_provider import (

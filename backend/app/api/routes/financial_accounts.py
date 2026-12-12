@@ -13,7 +13,11 @@ from app.schemas.financial_account import (
     FinancialAccountUpdate,
     account_read,
 )
-from app.services.authorization_service import require_business_access, resolve_business_id
+from app.services.authorization_service import (
+    require_business_access,
+    require_membership_permission,
+    resolve_business_id,
+)
 from app.services.financial_account_service import (
     AccountServiceError,
     create_account,
@@ -59,6 +63,7 @@ def create_financial_account(
     current_user: User = Depends(require_permission(Permission.FINANCE_WRITE)),
 ) -> FinancialAccountRead:
     resolved = resolve_business_id(db, current_user, business_id)
+    require_membership_permission(db, current_user, resolved, Permission.FINANCE_WRITE)
     try:
         account = create_account(
             db, business_id=resolved, payload=payload, actor=current_user, request=request
@@ -92,6 +97,7 @@ def patch_financial_account(
     current_user: User = Depends(require_permission(Permission.FINANCE_WRITE)),
 ) -> FinancialAccountRead:
     account = _account_or_404(db, current_user, account_id)
+    require_membership_permission(db, current_user, account.business_id, Permission.FINANCE_WRITE)
     update_account(db, account=account, payload=payload, actor=current_user, request=request)
     db.commit()
     db.refresh(account)
@@ -124,6 +130,7 @@ def declare_account_balance(
     current_user: User = Depends(require_permission(Permission.FINANCE_WRITE)),
 ) -> BalanceDeclarationRead:
     account = _account_or_404(db, current_user, account_id)
+    require_membership_permission(db, current_user, account.business_id, Permission.FINANCE_WRITE)
     try:
         declaration, created = create_balance_declaration(
             db,

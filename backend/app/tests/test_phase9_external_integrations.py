@@ -19,6 +19,12 @@ def _allow_transcription_models(monkeypatch):
     monkeypatch.setattr(
         "app.services.ai_gateway.gateway.model_is_allowed", lambda provider, model: True
     )
+    # REG-M32 : le contrôle par fonctionnalité est fail-closed ; ce fichier
+    # teste le transport, pas la politique du registre.
+    monkeypatch.setattr(
+        "app.services.ai_gateway.gateway.model_allowed_for_feature",
+        lambda model, feature: True,
+    )
 
 
 def _provider(handler, *, api_key: str = "test-transcription-key") -> OpenAITranscriptionProvider:

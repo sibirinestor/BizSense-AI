@@ -553,6 +553,11 @@ def create_manual_transaction(
             )
             db.add(tx)
             db.flush()
+            # REG-H5 (voie manuelle) : lier le mouvement de stock de l'achat
+            # à la transaction créée, sinon son annulation reste impossible.
+            if applied.stock_movement is not None:
+                applied.stock_movement.reference_id = tx.id
+                db.flush()
 
             record_audit(
                 db,

@@ -307,6 +307,20 @@ def test_voice_turn_reports_transcription_failure(client, voice, db_session):
     assert db_session.query(Transaction).count() == 0
 
 
+def test_voice_turn_stt_502_key_reusable_after_recovery(client, voice):
+    """REG-M22 : un 502 STT ne brûle pas la clé 24 h ; le même tour peut repartir."""
+    _settings, use, _ = voice
+    use(error=RuntimeError("provider down"))
+    failed = post_turn(client, key="voice-stt-retry-01")
+    assert failed.status_code == 502
+    assert failed.json()["detail"] == "transcription_failed"
+
+    use(["Bonjour"])
+    retried = post_turn(client, key="voice-stt-retry-01")
+    assert retried.status_code == 200, retried.text
+    assert retried.json().get("transcript") == "Bonjour"
+
+
 def test_voice_turn_reports_transcription_timeout(client, voice):
     _settings, use, _ = voice
     use(error=httpx.ReadTimeout("timeout"))

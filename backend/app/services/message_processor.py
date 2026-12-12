@@ -26,6 +26,7 @@ from app.ai.sale_extraction import (
     SaleExtractionInvalidResponse,
     SaleExtractionProvider,
     SaleExtractionUnavailable,
+    apply_ambiguous_amount_guard,
     apply_payment_semantics,
     apply_unit_price_semantics,
     compute_ambiguity,
@@ -69,6 +70,7 @@ from app.services.confirmation_service import (
     create_pending_confirmation,
     get_active_pending_confirmation,
     load_payload,
+    save_payload,
 )
 from app.services.db_locking import lock_instance
 from app.services.interactive_buttons import (
@@ -1334,6 +1336,48 @@ def _customer_name_from_answer(clean: str) -> str | None:
     return name
 
 
+def _payload_asks_customer(payload: PendingConfirmationPayload) -> bool:
+    """Vrai si la clarification en attente demande le nom du client."""
+
+    return any(
+        op.needs_clarification
+        and op.clarification_question
+        and "client" in op.clarification_question.lower()
+        for op in payload.operations
+    )
+
+
+def _rejected_customer_candidate(clean: str) -> str | None:
+    """Nom tenté dans une réponse, rejeté par les gardes génériques (REG-H1).
+
+    Réutilise les motifs de ``_customer_name_from_answer`` : si un candidat
+    nom est détecté mais que ``_is_generic_client_answer`` le rejette
+    (artefact de transcription « Sous-titrage Société Radio-Canada », pronom,
+    « cash »…), on retourne ce candidat. L'appelant redemande alors le nom
+    au lieu de fusionner la réponse verbatim (« Précision: … »), que la
+    ré-extraction transformerait en client poubelle confirmable.
+    """
+
+    text = (clean or "").strip().rstrip(".")
+    if not text or re.search(r"\d", text):
+        return None
+    candidates: list[str] = []
+    for pattern in (_CUSTOMER_BUNDLED_PAYMENT_RE, _CUSTOMER_CEST_RE):
+        match = pattern.match(text)
+        if match:
+            candidates.append(match.group(1))
+    match = _CUSTOMER_SENTENCE_RE.search(text)
+    if match:
+        candidates.append(match.group(1))
+    if _NAME_ANSWER_RE.fullmatch(text):
+        candidates.append(text)
+    for candidate in candidates:
+        name = candidate.strip(" .,!?:;")
+        if name and _is_generic_client_answer(name):
+            return name
+    return None
+
+
 def _merge_clarification_answer(source_text: str, answer: str, payload: PendingConfirmationPayload) -> str:
     """Merge a short answer into the original message without losing its context.
 
@@ -1343,12 +1387,7 @@ def _merge_clarification_answer(source_text: str, answer: str, payload: PendingC
     Si la correction est incertaine (aucun indice explicite), on conserve le
     comportement précédent, qui peut déclencher une demande de clarification
     plutôt que de choisir arbitrairement.\n    """
-    asks_customer = any(
-        op.needs_clarification
-        and op.clarification_question
-        and "client" in op.clarification_question.lower()
-        for op in payload.operations
-    )
+    asks_customer = _payload_asks_customer(payload)
     clean = answer.strip()
     if asks_customer and clean:
         customer_name = _customer_name_from_answer(clean)
@@ -1863,6 +1902,62 @@ def _clarification_retry_message(pending: PendingConfirmation | None) -> str:
     return "Je n'ai pas bien entendu ta réponse. Peux-tu répéter ?"
 
 
+# REG-M2 : nombre maximal de réessais de clarification par clarification en
+# attente. Le compteur est stocké dans le payload existant
+# (``related_note`` de la première opération, champ déjà prévu au schéma) :
+# aucun nouveau champ, aucun changement de contrat API. Le 4e échec
+# (``rounds + 1 > MAX``) annule la clarification au lieu de reboucler.
+MAX_CLARIFICATION_ROUNDS = 3
+_CLARIFICATION_ROUNDS_RE = re.compile(r"clarification_rounds=(\d+)")
+CLARIFICATION_EXHAUSTED_MESSAGE = (
+    "J'abandonne cette opération : je n'ai pas pu obtenir les précisions "
+    "nécessaires après plusieurs tentatives. Rien n'a été enregistré. "
+    "Renvoie-moi l'opération quand tu veux, en une seule fois si possible."
+)
+
+
+def _clarification_rounds(pending: PendingConfirmation | None) -> int:
+    """Rounds de clarification déjà échoués, lus dans le payload du pending."""
+
+    if pending is None:
+        return 0
+    try:
+        payload = load_payload(pending)
+    except Exception:  # pragma: no cover - payload illisible : compteur à zéro
+        return 0
+    for op in payload.operations:
+        match = _CLARIFICATION_ROUNDS_RE.search(op.related_note or "")
+        if match:
+            return int(match.group(1))
+    return 0
+
+
+def _set_clarification_rounds(db: Session, pending: PendingConfirmation, rounds: int) -> None:
+    """Persiste le compteur de rounds sur la première opération du payload."""
+
+    try:
+        payload = load_payload(pending)
+    except Exception:  # pragma: no cover - payload illisible : rien à stocker
+        return
+    if not payload.operations:
+        return
+    first = payload.operations[0]
+    note = _CLARIFICATION_ROUNDS_RE.sub("", first.related_note or "").strip(" ;")
+    marker = f"clarification_rounds={rounds}"
+    first.related_note = f"{note}; {marker}" if note else marker
+    save_payload(pending, payload)
+    db.flush()
+
+
+def _extraction_still_needs_clarification(extraction) -> bool:
+    """Vrai si le résultat d'extraction rouvrirait une clarification."""
+
+    if getattr(extraction, "needs_clarification", False):
+        return True
+    operations = getattr(extraction, "operations", None) or []
+    return bool(operations) and _missing_information_question(operations) is not None
+
+
 async def _handle_clarification(
     db: Session,
     provider: MessagingProvider,
@@ -1914,6 +2009,17 @@ async def _handle_clarification(
     # même question à l'infini.
     if not _MEANINGFUL_TEXT_RE.search(text or ""):
         if pending is not None:
+            # REG-M2 : une transcription vide compte comme un round
+            # échoué ; au-delà du plafond, on annule au lieu de redemander
+            # indéfiniment la même question.
+            rounds = _clarification_rounds(pending)
+            if rounds + 1 > MAX_CLARIFICATION_ROUNDS:
+                cancel_pending(db, pending=pending)
+                msg = await _reply(
+                    db, provider, conversation, wa_id, CLARIFICATION_EXHAUSTED_MESSAGE
+                )
+                return [msg], ConversationState.IDLE
+            _set_clarification_rounds(db, pending, rounds + 1)
             msg = await _reply(
                 db, provider, conversation, wa_id, _clarification_retry_message(pending)
             )
@@ -1950,19 +2056,72 @@ async def _handle_clarification(
 
     merged_text = text
     if pending is not None:
+        clarification_rounds = _clarification_rounds(pending)
         # Une nouvelle opération complète abandonne la clarification précédente
         # au lieu d'être fusionnée avec elle (ce qui produisait des montants ambigus).
         if looks_like_new_transaction(text):
             cancel_pending(db, pending=pending)
             merged_text = text
         else:
+            payload = None
             try:
                 payload = load_payload(pending)
-                payload_source = payload.source_text or ""
-                merged_text = _merge_clarification_answer(payload_source, text, payload)
-            except Exception:
+            except Exception:  # pragma: no cover - payload illisible : repli texte seul
+                payload = None
+            # REG-H1 : la question porte sur le client et le nom détecté dans
+            # la réponse est rejeté comme garbage. On redemande le nom sans
+            # fusionner la réponse verbatim (la ré-extraction en ferait un
+            # client poubelle confirmable), pending conservé intact.
+            if (
+                payload is not None
+                and _payload_asks_customer(payload)
+                and _rejected_customer_candidate(text) is not None
+            ):
+                if clarification_rounds + 1 > MAX_CLARIFICATION_ROUNDS:
+                    cancel_pending(db, pending=pending)
+                    msg = await _reply(
+                        db, provider, conversation, wa_id, CLARIFICATION_EXHAUSTED_MESSAGE
+                    )
+                    return [msg], ConversationState.IDLE
+                _set_clarification_rounds(db, pending, clarification_rounds + 1)
+                msg = await _reply(
+                    db,
+                    provider,
+                    conversation,
+                    wa_id,
+                    _clarification_retry_message(pending),
+                )
+                return [msg], ConversationState.AWAITING_CLARIFICATION
+            if payload is not None:
+                merged_text = _merge_clarification_answer(
+                    payload.source_text or "", text, payload
+                )
+            else:  # pragma: no cover - payload illisible : comportement précédent
                 merged_text = text
             cancel_pending(db, pending=pending)
+            extraction = extractor.extract(merged_text)
+            # REG-M2 : si cette réponse ne résout toujours pas la
+            # clarification et que le plafond de rounds est atteint, on
+            # annule au lieu de créer un nouveau pending et de reboucler.
+            if clarification_rounds + 1 > MAX_CLARIFICATION_ROUNDS and (
+                _extraction_still_needs_clarification(extraction)
+            ):
+                msg = await _reply(
+                    db, provider, conversation, wa_id, CLARIFICATION_EXHAUSTED_MESSAGE
+                )
+                return [msg], ConversationState.IDLE
+            result_messages, result_state = await _handle_extraction_result(
+                db, provider, conversation, wa_id, extraction, inbound
+            )
+            if result_state == ConversationState.AWAITING_CLARIFICATION:
+                # Reporter le compteur sur le nouveau pending créé par la
+                # ré-extraction (s'il existe) pour borner la chaîne entière.
+                new_pending = get_active_pending_confirmation(db, conversation.id)
+                if new_pending is not None:
+                    _set_clarification_rounds(
+                        db, new_pending, clarification_rounds + 1
+                    )
+            return result_messages, result_state
     elif source_text:
         merged_text = _append_precision(source_text, text.strip())
 
@@ -2156,6 +2315,9 @@ async def _handle_new_sale_attempt(
     # Idem pour le prix unitaire explicite (« l'unité est à 4000 »).
     extraction = apply_unit_price_semantics(text, extraction)
     extraction = apply_payment_semantics(text, extraction)
+    # REG-C1 (garde minimale) : « 1m » / « 1,5 million » sur la voie vente
+    # sont marqués ambigus (clarification) plutôt que lus 1 / 15 FCFA.
+    extraction = apply_ambiguous_amount_guard(text, extraction)
     # Dates explicites seulement, décidées côté backend (jamais inventées) ;
     # un marqueur explicite dans le texte prime sur la date du modèle.
     # Champs manquants/ambiguïtés recalculés ici, pas lus du modèle.

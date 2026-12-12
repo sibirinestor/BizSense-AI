@@ -9,7 +9,11 @@ from app.core.config import get_settings
 from app.core.rbac import Permission
 from app.models.merchant import User
 from app.services.ai_gateway.registry import model_is_verified
-from app.services.authorization_service import get_user_business_ids, require_business_access
+from app.services.authorization_service import (
+    get_user_business_ids,
+    require_business_access,
+    require_membership_permission,
+)
 from app.services.whatsapp_link_service import (
     WhatsAppLinkError,
     create_link_code,
@@ -119,6 +123,9 @@ def create_whatsapp_link_code(
             raise HTTPException(status_code=404, detail="Business not found")
         target_business_id = business_ids[0]
 
+    require_membership_permission(
+        db, current_user, target_business_id, Permission.FINANCE_WRITE
+    )
     try:
         result = create_link_code(
             db, user=current_user, business_id=target_business_id
@@ -146,5 +153,12 @@ def unlink_whatsapp(
     current_user: User = Depends(require_permission(Permission.FINANCE_WRITE)),
     db: Session = Depends(get_db),
 ) -> dict:
-    """Délie tous les numéros WhatsApp réels du compte (téléphone perdu, etc.)."""
+    """Délie tous les numéros WhatsApp réels du compte (téléphone perdu, etc.).
+
+    REG-C2, volontairement sans ``require_membership_permission`` : cette
+    opération n'a pas de commerce cible (ni paramètre ni entité chargée) et
+    ne supprime que les identités du compte lui-même —
+    ``unlink_numbers`` filtre par ``user.id``. Ce n'est pas une écriture
+    financière de tenant ; le garde global ``require_permission`` reste.
+    """
     return {"unlinked": unlink_numbers(db, user=current_user)}

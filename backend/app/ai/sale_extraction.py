@@ -484,6 +484,23 @@ _CREDIT_DUE_RE = re.compile(
     r"\b(?:doit|doivent|devra|devrait|reste|restent)\b[^\d]{0,25}(\d[\d\s.,\u00a0]*)"
 )
 
+# REG-C1 (garde minimale, voie vente) : formes ambiguës que le parseur de
+# vente lit silencieusement faux (« 1m » → 1, « 1,5 million » → 15). Le
+# parseur canonique complet est un lot ultérieur : ici on clarifie au lieu
+# de deviner. « 1m » = suffixe « m » seul ;
+# « 1,5 million » / « 2 millions » = nombre suivi du mot million(s).
+_AMBIGUOUS_AMOUNT_RE = re.compile(
+    r"\d+(?:[.,]\d+)?\s*millions?\b"
+    r"|\d+(?:[.,]\d+)?m(?![a-zà-ÿ0-9])",
+    re.IGNORECASE,
+)
+
+
+def has_ambiguous_amount_pattern(text: str | None) -> bool:
+    """Vrai si le texte contient une forme de montant ambiguë REG-C1."""
+
+    return bool(_AMBIGUOUS_AMOUNT_RE.search(normalize_text(text or "")))
+
 
 def _credit_due_amount(normalized: str) -> int | None:
     match = _CREDIT_DUE_RE.search(normalized)
@@ -539,6 +556,18 @@ def apply_payment_semantics(text: str, draft: SaleExtractionDraft) -> SaleExtrac
             due = _credit_due_amount(normalized)
             total = _known_lines_total(draft.lines)
             if due is not None and total is not None and 0 < due < total:
+                # REG-H3 : ne jamais dériver « encaissé = total − dû » quand
+                # la base de prix est ambiguë (« 2 sacs à 15 000, il doit
+                # 10 000 » : 15 000 est peut-être le total, pas l'unité) ou
+                # quand le dû a été lu dans une forme ambiguë (« 1m »,
+                # « 1,5 million »). On laisse amount_paid à None :
+                # price_basis/missing-fields déclenchent la clarification,
+                # rien n'est inventé. Sans dérivation en jeu (pas de dû
+                # exploitable), le comportement existant est inchangé.
+                if any(line.price_ambiguous for line in draft.lines) or (
+                    has_ambiguous_amount_pattern(normalized)
+                ):
+                    return draft
                 # « vendu 2 sacs à 5 000, le client doit 4 000 » : 6 000 encaissés.
                 draft.amount_paid = total - due
             else:
@@ -681,6 +710,36 @@ def compute_ambiguity(draft: SaleExtractionDraft) -> list[str]:
     if draft.payment_method == "unknown":
         ambiguity.append("payment_method")
     return ambiguity
+
+
+def apply_ambiguous_amount_guard(
+    text: str, draft: SaleExtractionDraft
+) -> SaleExtractionDraft:
+    """REG-C1 (tranche minimale) : clarifier au lieu de deviner sur la vente.
+
+    Si le texte contient « 1m » (suffixe « m » seul) ou une forme
+    « 1,5 million » / « 2 millions », le parseur de vente produit des
+    montants silencieusement faux (1, 15…). On retire les prix lus et tout
+    montant encaissé, on marque les lignes ambiguës : ``missing_fields``
+    contient alors ``unit_price`` et le brouillon de vente demande le prix
+    au lieu d'afficher un total inventé. Le parseur canonique complet
+    (qui lirait 1 500 000) reste un lot ultérieur ; la voie générique,
+    déjà correcte, n'est pas modifiée.
+    """
+
+    if not draft.is_sale or not draft.lines:
+        return draft
+    if not has_ambiguous_amount_pattern(text):
+        return draft
+    for line in draft.lines:
+        line.unit_price = None
+        line.line_total = None
+        line.price_ambiguous = True
+    draft.amount_paid = None
+    draft.payment_received = None
+    draft.missing_fields = compute_missing_fields(draft)
+    draft.ambiguity = compute_ambiguity(draft)
+    return draft
 
 
 class SimulatedSaleExtractionProvider:

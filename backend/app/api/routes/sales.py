@@ -10,6 +10,7 @@ from app.models.merchant import User
 from app.models.sales import Sale
 from app.schemas.sale import SaleConfirm, SaleCreate, SaleRead, SaleUpdate
 from app.services.authorization_service import (
+    require_membership_permission,
     require_resource_business_access,
     resolve_business_id,
     scope_to_authorized_businesses,
@@ -42,6 +43,9 @@ def create_sale_endpoint(
     current_user: User = Depends(require_permission(Permission.FINANCE_WRITE)),
 ) -> SaleRead:
     resolved_business_id = resolve_business_id(db, current_user, business_id)
+    require_membership_permission(
+        db, current_user, resolved_business_id, Permission.FINANCE_WRITE
+    )
 
     # Rejeu d'une même requête : renvoyer la vente déjà créée plutôt que d'en
     # créer une seconde (double clic, retry réseau, proxy).
@@ -136,6 +140,7 @@ def patch_sale(
     current_user: User = Depends(require_permission(Permission.FINANCE_WRITE)),
 ) -> SaleRead:
     sale = _get_sale_or_404(db, current_user, sale_id)
+    require_membership_permission(db, current_user, sale.business_id, Permission.FINANCE_WRITE)
     result = update_pending_sale(db, sale=sale, payload=payload)
     if not result.ok:
         raise HTTPException(
@@ -165,6 +170,7 @@ def confirm_sale_endpoint(
     current_user: User = Depends(require_permission(Permission.FINANCE_WRITE)),
 ) -> SaleRead:
     sale = _get_sale_or_404(db, current_user, sale_id)
+    require_membership_permission(db, current_user, sale.business_id, Permission.FINANCE_WRITE)
     result = confirm_sale(db, sale=sale, payment_method=payload.payment_method if payload else None)
     if not result.ok:
         raise HTTPException(
@@ -198,6 +204,7 @@ def cancel_sale_endpoint(
     current_user: User = Depends(require_permission(Permission.FINANCE_WRITE)),
 ) -> SaleRead:
     sale = _get_sale_or_404(db, current_user, sale_id)
+    require_membership_permission(db, current_user, sale.business_id, Permission.FINANCE_WRITE)
     result = cancel_sale(db, sale=sale)
     if not result.ok:
         raise HTTPException(

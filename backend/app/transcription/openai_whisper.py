@@ -7,6 +7,7 @@ import httpx
 from app.ai.assistant_language import transcription_language_hint
 from app.services.ai_gateway import gateway as _ai_gateway
 from app.services.ai_gateway.errors import AIGatewayError
+from app.services.ai_usage_service import AIQuotaExceeded as CanonicalQuotaExceeded
 from app.transcription.base import AudioTranscriptionProvider, TranscriptionError, TranscriptionResult
 
 logger = logging.getLogger(__name__)
@@ -124,14 +125,26 @@ class OpenAITranscriptionProvider(AudioTranscriptionProvider):
                 call_type="stt",
             )
         except httpx.TimeoutException as e:
+            # REG-M26 : la passerelle enregistre un timeout en
+            # `unknown_after_call` (requête possiblement traitée/facturée
+            # chez le fournisseur). Rejouer chez un secours = double
+            # facturation possible : jamais de fallback sur timeout.
             raise TranscriptionError(
                 "Transcription service timed out",
-                fallback_allowed=True,
+                fallback_allowed=False,
             ) from e
         except httpx.HTTPError as e:
             raise TranscriptionError(
                 "Transcription service unavailable",
                 fallback_allowed=True,
+            ) from e
+        except CanonicalQuotaExceeded as e:
+            # REG-M25 : la classe canonique (ai_usage_service) est distincte
+            # de la classe passerelle ; sans cette capture elle remontait
+            # brute et contournait la taxonomie (fallback/counting).
+            raise TranscriptionError(
+                "Transcription service not authorized",
+                fallback_allowed=False,
             ) from e
         except AIGatewayError as e:
             # C1 : modèle non autorisé ou quota atteint -> aucun appel réseau.
