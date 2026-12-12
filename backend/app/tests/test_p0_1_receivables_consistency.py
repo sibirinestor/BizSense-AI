@@ -425,3 +425,22 @@ def test_reporting_reads_do_not_write_receivables(
         for row in _all_receivables(db_session, business_id)
     }
     assert after == before
+
+
+def test_get_receivable_customer_name_survives_expunge(client, db_session, auth_context):
+    # Sans eager-load, l'accès paresseux à `customer` après expunge lève
+    # DetachedInstanceError ; le nom doit rester lisible hors session.
+    from app.services.receivable_service import get_receivable
+
+    customer = _api_customer(client, name="Expunge Test")
+    sale = _confirmed_credit(client, customer["id"], total=10000, paid=0)
+    receivable = _receivable_for_sale(db_session, sale["id"])
+
+    loaded = get_receivable(
+        db_session,
+        business_id=auth_context["business_id"],
+        receivable_id=receivable.id,
+    )
+    db_session.expunge_all()
+
+    assert loaded.customer_name == "Expunge Test"
