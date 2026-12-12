@@ -152,6 +152,28 @@ def model_is_allowed(provider: str, model: str) -> bool:
     return pair in allowlist
 
 
+def model_features(model: str) -> frozenset[str] | None:
+    """Fonctionnalités déclarées pour un modèle, ``None`` si non déclaré."""
+    info = _VERIFIED_MODELS.get((model or "").strip())
+    if info is None or "features" not in info:
+        return None
+    declared = info.get("features") or frozenset()
+    return frozenset(str(item) for item in declared)
+
+
+def model_allowed_for_feature(model: str, feature: str | None) -> bool:
+    """Contrôle par fonctionnalité, seulement si le registre en déclare.
+
+    Sans déclaration ``features`` pour le modèle, le comportement historique
+    est préservé (``True``) ; la liste blanche vérifiée reste appliquée
+    séparément par :func:`model_is_allowed`.
+    """
+    declared = model_features(model)
+    if declared is None:
+        return True
+    return (feature or "").strip() in declared
+
+
 def model_publisher(model: str) -> str | None:
     """Éditeur du modèle vérifié, ou ``None`` si le modèle n'est pas connu."""
     info = _VERIFIED_MODELS.get((model or "").strip())

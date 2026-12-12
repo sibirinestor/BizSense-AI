@@ -39,7 +39,11 @@ from app.services.ai_gateway.errors import (
     AIQuotaExceeded,  # noqa: F401 - réexporté pour les appelants
     AIRequestRejected,
 )
-from app.services.ai_gateway.registry import model_is_allowed, model_publisher
+from app.services.ai_gateway.registry import (
+    model_allowed_for_feature,
+    model_is_allowed,
+    model_publisher,
+)
 
 try:
     from app.services.ai_usage_service import GLOBAL_QUOTA_FEATURE
@@ -536,6 +540,13 @@ async def execute_http_call(
     if not model_is_allowed(provider, model):
         # Aucun appel réseau, aucune réservation : refus de politique locale.
         raise AIRequestRejected("AI model is not allowed by the gateway configuration")
+    if not model_allowed_for_feature(model, effective_feature):
+        # Le registre déclare les fonctionnalités du modèle : refus avant
+        # toute réservation et tout appel réseau (comportement inchangé
+        # quand aucune fonctionnalité n'est déclarée).
+        raise AIRequestRejected(
+            "AI model is not allowed for the requested feature"
+        )
     _enforce_input_limit(json_payload, data, files)
 
     estimated_max_cost = None

@@ -95,6 +95,19 @@ def normalize_locale(value: str | None) -> str | None:
     return _LOCALE_ALIASES.get(cleaned)
 
 
+# Contrat unique d'indice de langue pour la transcription (STT) : seuls
+# ``fr``/``en`` sont envoyés aux fournisseurs. ``mina``/``ewe`` restent une
+# préférence utilisateur enregistrée, jamais un code STT : ils retombent
+# sur le français, comme toute locale inconnue.
+TRANSCRIPTION_LANGUAGE_HINTS = frozenset({FRENCH, ENGLISH})
+
+
+def transcription_language_hint(value: str | None) -> str:
+    """Indice STT effectif pour un fournisseur : ``fr`` ou ``en`` uniquement."""
+    normalized = normalize_locale(value)
+    return normalized if normalized in TRANSCRIPTION_LANGUAGE_HINTS else FRENCH
+
+
 def normalize_preferred_locale(value: str | None) -> str | None:
     """Normalise une préférence API en code court, sans accepter l'inconnu."""
     normalized = normalize_locale(value)

@@ -13,7 +13,11 @@ import httpx
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.ai.assistant_language import handle_language_command, normalize_locale
+from app.ai.assistant_language import (
+    handle_language_command,
+    normalize_locale,
+    transcription_language_hint,
+)
 from app.ai.conversation_context import expand_followup_query
 from app.ai.intent_classifier import AssistantIntent, classify_intent
 from app.ai.message_rewriter import build_message_rewriter, may_contain_amount
@@ -2411,11 +2415,8 @@ async def _get_audio_bytes(payload: SimulatedInboundMessage, provider: AudioTran
 
 
 def _transcription_language_hint(locale: str | None) -> str:
-    """Indice de langue STT : fr/en historiquement, ewe/mina passent tels quels
-    quand la locale utilisateur les déclare (le fournisseur filtre mina pour
-    Groq/Whisper, qui ne liste pas cette langue). Locale inconnue → français."""
-    normalized = normalize_locale(locale) if locale else None
-    return normalized if normalized in {"fr", "en", "ewe", "mina"} else "fr"
+    """Indice de langue STT : contrat unique fr/en (mina/ewe → fr)."""
+    return transcription_language_hint(locale)
 
 
 async def _transcribe_audio_message(
@@ -2458,9 +2459,14 @@ async def _transcribe_audio_message(
         return None, AUDIO_TRANSCRIPTION_ERROR_MESSAGE
 
     try:
-        # Indice de langue : uniquement fr/en, car le Mina n'est pas validé.
+        # Indice de langue : uniquement fr/en (contrat unique, mina/ewe → fr).
         # Le provider reste libre d'ignorer cet indice.
-        hint = language if language in {"fr", "en"} else "fr"
+        hint = _transcription_language_hint(language)
+        logger.debug(
+            "transcription language hint provider=%s language=%s",
+            getattr(transcription_provider, "name", "unknown"),
+            hint,
+        )
         with _bound_ai_call(
             db,
             feature="transcribe_audio",
