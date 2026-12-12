@@ -647,16 +647,17 @@ _CREDIT_DUE_RE = re.compile(
 # vente lisait silencieusement faux (« 1m » → 1, « 1,5 million » → 15).
 # Le parseur canonique (``_parse_amount``, lot REG-C1 complet) lit
 # désormais correctement les formes « million »/« k » et rejette « 1m » ;
-# cette garde, appliquée dans ``message_processor`` (hors périmètre du lot
-# parseur), est conservée comme filet : elle clarifie toujours au lieu
-# d'écrire. Son retrait relève du lot message_processor.
+# cette garde, appliquée dans ``message_processor``, est conservée comme
+# filet pour le suffixe « m » nu uniquement (voir ci-dessous).
 # MEDIUM-2 : le « m » seul n'est ambigu qu'en contexte monétaire — espacé
 # (« à 1 m », « à 1,5 m ») il l'est aussi, mais « 3m de satin » (mètres,
 # quantité) et « 15h30m » (heure) ne sont pas des montants : les exclure
 # évite de détruire un prix correct (« 3m de satin à 5000 » garde 5000).
+# Lot 1 : « million(s) » et « k » sont désormais parsés canoniquement
+# (1,5 million -> 1 500 000) : plus d'alternative million dans la garde.
+# Seul le « m » suffixe nu (1m / 1 m) reste ambigu -> clarification.
 _AMBIGUOUS_AMOUNT_RE = re.compile(
-    r"(?<![0-9h])\d+(?:[.,]\d+)?\s*millions?\b"
-    r"|(?<![0-9h])\d+(?:[.,]\d+)?\s*m(?!\s+de\b)(?![a-zà-ÿ0-9])",
+    r"(?<![0-9h])\d+(?:[.,]\d+)?\s*m(?!\s+de\b)(?![a-zà-ÿ0-9])",
     re.IGNORECASE,
 )
 

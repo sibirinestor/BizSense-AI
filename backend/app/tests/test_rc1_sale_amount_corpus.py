@@ -298,11 +298,12 @@ def test_reg_h3_ambiguous_price_basis_still_never_derives_amount_paid():
 
 
 def test_reg_h3_million_text_still_never_derives_amount_paid():
-    # Le parseur lit maintenant 1 500 000 et le dû 500 000, mais la garde
-    # REG-C1 (pattern « million ») interdit toujours la dérivation
-    # total − dû dans ce lot : amount_paid reste None, rien n'est inventé.
+    # Le parseur lit 1 500 000, mais « à 1,5 million » sans « l'unité » reste
+    # price_ambiguous en pipeline réel : REG-H3 interdit alors la dérivation
+    # total − dû. amount_paid reste None, rien n'est inventé. (La garde
+    # « million » retirée ne change rien : c'est le flag d'ambiguïté qui bloque.)
     text = "J'ai vendu 1 sac de riz à 1,5 million, le client doit encore 500 000"
-    draft = _draft(quantity=1, unit_price=1500000, ambiguous=False)
+    draft = _draft(quantity=1, unit_price=1500000, ambiguous=True)
     result = apply_payment_semantics(text, draft)
     assert result.amount_paid is None
     assert result.amount_paid != 1000000

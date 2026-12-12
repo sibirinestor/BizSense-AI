@@ -836,6 +836,49 @@ def _looks_like_expense(text: str) -> bool:
     return _contains_any(text, ["depense", "depense", "paye", "payer", "achete", "achat", "frais", "facture"])
 
 
+# REG-M4 : « acheté + nom singulier inconnu » (« acheté un ticket à 1000 »)
+# ne doit jamais être classé silencieusement en dépense : le nom peut être
+# une marchandise (stock) comme une fourniture consommée (dépense). Aucun
+# lexique du nom précis (« ticket »…) n'est codé en dur : seuls les noms
+# déjà connus des lexiques dépense/stock existants excluent la clarification.
+_AMBIGUOUS_PURCHASE_RE = re.compile(
+    r"\b(?:achete|acheter|achat)\b\s+(?:un|une|le|la)\s+([a-z][a-z\-']+)\b"
+)
+_KNOWN_EXPENSE_NOUNS = {
+    "transport", "taxi", "moto", "carburant", "essence", "gasoil", "loyer",
+    "electricite", "courant", "internet", "forfait", "telephone", "salaire",
+    "eau", "facture", "frais", "depense",
+}
+_KNOWN_STOCK_NOUNS = {
+    "sac", "paquet", "carton", "bidon", "bouteille", "kilo", "kg", "litre",
+    "sachet", "marchandise", "stock", "inventaire", "piece", "denree",
+}
+_NON_ITEM_NOUNS = {"cash", "momo", "mobile", "argent", "compte", "minute"}
+
+
+def _looks_like_ambiguous_purchase(text: str) -> bool:
+    """Achat d'un nom singulier inconnu, sans lexique dépense/stock (texte normalisé)."""
+
+    if _looks_like_stock_purchase(text):
+        return False
+    match = _AMBIGUOUS_PURCHASE_RE.search(text)
+    if not match:
+        return False
+    noun = match.group(1).strip("'")
+    # Nom singulier uniquement : « acheté 3 000 de tomates » garde son
+    # classement dépense historique (pas d'article indéfini + nom, pluriel).
+    if len(noun) < 3 or noun.endswith("s"):
+        return False
+    if noun in _KNOWN_EXPENSE_NOUNS or noun in _KNOWN_STOCK_NOUNS or noun in _NON_ITEM_NOUNS:
+        return False
+    # Lexique dépense explicite quelque part dans le fragment : pas d'ambiguïté.
+    if _contains_any(text, ["depense", "frais", "facture"]):
+        return False
+    if _contains_word(text, sorted(_KNOWN_EXPENSE_NOUNS)):
+        return False
+    return True
+
+
 def _detect_transaction_type(text: str, payment_method: PaymentMethod) -> TransactionType | None:
     if _looks_like_transfer(text):
         return TransactionType.INTERNAL_TRANSFER
@@ -963,6 +1006,10 @@ def _needs_clarification_for_type(text: str, tx_type: TransactionType, payment_m
         return True, "Ce paiement fournisseur a été fait en cash ou en mobile money ?"
     if tx_type == TransactionType.STOCK_PURCHASE and payment_method == PaymentMethod.UNKNOWN:
         return True, "Cet achat de stock a été payé en cash ou en mobile money ?"
+    if tx_type == TransactionType.EXPENSE and _looks_like_ambiguous_purchase(text):
+        # REG-M4 : nature inconnue — dépense ou achat de stock ? Jamais de
+        # classement silencieux en dépense pour un nom singulier inconnu.
+        return True, "S'agit-il d'une dépense ou d'un achat de stock ? Dis-moi la nature de cet achat."
     if tx_type == TransactionType.EXPENSE and payment_method == PaymentMethod.UNKNOWN and _looks_like_expense(text):
         # For expenses, payment method matters for cash impact; ask when not explicit.
         return True, "Cette dépense a été payée en cash ou en mobile money ?"
@@ -1371,6 +1418,21 @@ class DeterministicTransactionExtractor:
         blocking_errors: set[str] = set()
 
         whole_payment = _detect_payment_method(normalized)
+        # REG-M4 (suite) : une réponse de clarification fusionnée en fin de
+        # message (« Précision: dépense » / « Précision: achat de stock »)
+        # se rattache syntaxiquement à la dernière jambe, pas à l'achat
+        # ambigu. Sans propagation, la question de nature se repose en
+        # boucle. On résout la nature depuis cette précision explicite.
+        nature_precision: TransactionType | None = None
+        _prec = re.search(r"precision[^a-z0-9]{0,3}([a-z ]*)", normalized)
+        if _prec:
+            _tail = _prec.group(1)
+            _has_depense = "depense" in _tail
+            _has_stock = "stock" in _tail
+            if _has_depense and not _has_stock:
+                nature_precision = TransactionType.EXPENSE
+            elif _has_stock and not _has_depense:
+                nature_precision = TransactionType.STOCK_PURCHASE
         for idx, fragment in enumerate(fragments, start=1):
             amounts = _extract_amounts(fragment)
             normalized_fragment = _normalize_for_match(fragment)
@@ -1423,6 +1485,15 @@ class DeterministicTransactionExtractor:
                 ),
                 occurred_at_override=shared_occurred_at,
             )
+            if (
+                nature_precision is not None
+                and op.needs_clarification
+                and op.clarification_question
+                and "nature de cet achat" in op.clarification_question
+            ):
+                op.transaction_type = nature_precision
+                op.needs_clarification = False
+                op.clarification_question = None
             operations.append(op)
             if op.needs_clarification and op.clarification_question:
                 questions.append(op.clarification_question)

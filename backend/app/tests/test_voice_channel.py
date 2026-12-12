@@ -741,24 +741,33 @@ def test_voice_clarification_question_is_answered_without_writing(
 
 
 def test_voice_question_during_confirmation_writes_nothing(client, voice, db_session):
-    """Un aperçu en attente ne doit jamais être confirmé par une question."""
+    """Un aperçu en attente ne doit jamais être confirmé par une question.
+
+    REG-M3 (lot 2) : la consultation répond SANS détruire l'aperçu — l'état
+    reste en attente de confirmation et le pending reste confirmable.
+    """
     _settings, use, _ = voice
     use(["J'ai vendu 5000 cash"])
     preview = post_turn(client, key="voice-confirm-question-1")
     assert preview.json()["requires_confirmation"] is True
     assert db_session.query(PendingConfirmation).count() == 1
 
-    use(["Quel est mon solde ?"])
+    use(["Quel est mon solde ?", "oui"])
     answer = post_turn(client, key="voice-confirm-question-2")
     assert answer.status_code == 200, answer.text
     body = answer.json()
-    assert body["state"] == "idle"
-    assert body["pending_confirmation_id"] is None
+    assert body["state"] == "awaiting_transaction_confirmation"
+    assert body["pending_confirmation_id"] is not None
     assert db_session.query(Transaction).count() == 0
 
     db_session.expire_all()
     pending = db_session.query(PendingConfirmation).one()
-    assert pending.status.value != "pending"
+    assert pending.status.value == "pending"
+
+    # L'aperçu préservé peut ensuite être confirmé normalement (une écriture).
+    confirmed = post_turn(client, key="voice-confirm-question-3")
+    assert confirmed.status_code == 200, confirmed.text
+    assert db_session.query(Transaction).count() == 1
 
 
 def test_voice_multi_turn_sale_draft_is_written_once(client, voice, db_session):

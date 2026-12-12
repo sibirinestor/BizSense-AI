@@ -38,11 +38,18 @@ def test_dictated_multi_operation_is_not_swallowed_into_one_credit_sale(client):
     )
     assert response.status_code == 200
     body = _body(response)
-    # Le bot demande d'abord le client de la jambe crédit (jamais un seul
-    # crédit de 25 900 au nom d'un client inventé).
-    assert "client" in body.lower()
+    # REG-M4 (lot 2) : « acheté un ticket » demande d'abord la nature
+    # (dépense ou achat de stock) — jamais un classement silencieux, et
+    # jamais un seul crédit de 25 900 au nom d'un client inventé.
+    assert "dépense" in body.lower()
+    assert "stock" in body.lower()
     assert "Sous-titrage" not in body
     assert client.get("/api/transactions").json() == []
+
+    nature = _sim(client, number, "dépense")
+    assert nature.status_code == 200
+    # La nature répondue, le bot demande ensuite le client de la jambe crédit.
+    assert "client" in _body(nature).lower()
 
     answered = _sim(client, number, "Stéphane")
     assert answered.status_code == 200

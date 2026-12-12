@@ -282,7 +282,8 @@ def test_bare_consultation_words_are_understood(client, auth_context, db_session
     client.post("/api/simulate/whatsapp", json={"from_number": number, "text": "Bonjour"})
 
     for word, expected in (
-        ("Bilan", "ta semaine du"),
+        # REG-M5 (lot 2) : « Bilan » nu = bilan du jour (plus de collision semaine).
+        ("Bilan", "Bilan du"),
         ("Journée", "Bilan du"),
         ("Solde", "argent attendu"),
     ):

@@ -1337,14 +1337,19 @@ def _customer_name_from_answer(clean: str) -> str | None:
 
 
 def _payload_asks_customer(payload: PendingConfirmationPayload) -> bool:
-    """Vrai si la clarification en attente demande le nom du client."""
+    """Vrai si la clarification *effectivement posée* demande le client.
 
-    return any(
-        op.needs_clarification
-        and op.clarification_question
-        and "client" in op.clarification_question.lower()
-        for op in payload.operations
-    )
+    Une seule question est posée à la fois : la première des opérations en
+    clarification (ordre du payload). Viser « toute opération » confondait
+    les réponses : sur une dictée multi-op dont la première question porte
+    sur la nature d'un achat, « dépense » était fusionné comme nom de
+    client (« pour le client Dépense ») au lieu de résoudre la nature.
+    """
+
+    for op in payload.operations:
+        if op.needs_clarification and op.clarification_question:
+            return "client" in op.clarification_question.lower()
+    return False
 
 
 def _rejected_customer_candidate(clean: str) -> str | None:
@@ -1434,8 +1439,12 @@ _CONSULTATION_ANYWHERE_RE = re.compile(
 # « Solde ») : ce sont des demandes de consultation évidentes, pas des
 # débuts d'opération. Sans ponctuation ni mot interrogatif, ils doivent
 # quand même ouvrir une consultation.
+# REG-M5 : variantes bilan jour/semaine/mois incluses (« Bilan du mois »,
+# « Bilan de la semaine », « Bilan de ce mois »…).
 _BARE_CONSULTATION_RE = re.compile(
-    r"^\W*((?:mon\s+)?bilan(\s+du\s+jours?|\s+de\s+la\s+journ[ée]e)?|journ[ée]e|mon\s+solde|solde)\W*$",
+    r"^\W*((?:mon\s+)?bilan(?:\s+(?:du\s+jours?|de\s+la\s+journ[ée]e|d['’]aujourd'hui|"
+    r"de\s+la\s+semaine|de\s+cette\s+semaine|du\s+mois|de\s+ce\s+mois(?:-ci)?|"
+    r"mensuelle?|hebdomadaire))?|journ[ée]e|mon\s+solde|solde)\W*$",
     re.IGNORECASE,
 )
 
@@ -1527,6 +1536,24 @@ def _is_confirmation(text: str) -> bool:
 
 def _is_correction(text: str) -> bool:
     return _short_answer_token(text) in {"2", "modifier", "modifie", "modify"}
+
+
+# REG-M1 : prompts de modification du flux générique au-delà du seul
+# « modifier »/« 2 » : « corriger », « change le client », « corriger le
+# client »… ouvrent le même état de correction. La réponse suivante peut
+# alors être un nom nu (« Stéphane »), traité dans ``_handle_correction``.
+_MODIFIER_CLIENT_PROMPT_RE = re.compile(
+    r"^(?:change|changer|modifie|modifier|corrige|corriger)\s+(?:le\s+)?client\b",
+)
+
+
+def _is_modifier_prompt(text: str) -> bool:
+    if _is_correction(text):
+        return True
+    token = _short_answer_token(text)
+    if token in {"corriger", "corrige", "correct"}:
+        return True
+    return bool(_MODIFIER_CLIENT_PROMPT_RE.match(token))
 
 
 def _is_cancellation(text: str) -> bool:
@@ -1743,13 +1770,13 @@ async def _handle_awaiting_confirmation(
         msg = await _reply(db, provider, conversation, wa_id, body)
         return [msg], result.new_state
 
-    if _is_correction(text):
+    if _is_modifier_prompt(text):
         msg = await _reply(
             db,
             provider,
             conversation,
             wa_id,
-            "D'accord. Dis-moi ce qu'il faut modifier (ex: \"montant 3000\", \"catégorie transport\", \"type dépense\", \"moyen cash\").",
+            "D'accord. Dis-moi ce qu'il faut modifier (ex: \"montant 3000\", \"catégorie transport\", \"type dépense\", \"moyen cash\", ou le nom du client).",
         )
         return [msg], ConversationState.AWAITING_TRANSACTION_CORRECTION
 
@@ -1781,21 +1808,20 @@ async def _handle_awaiting_confirmation(
     if any(keyword in _lower for keyword in _correction_keywords) or _lower.startswith("client "):
         return await _handle_correction(db, provider, conversation, wa_id, text)
 
-    # Une question de consultation reste une question, même si une opération
-    # attend une confirmation : on l'annule et on répond aux chiffres, sans
-    # jamais écrire l'opération en attente.
+    # REG-M3 : une consultation pendant un aperçu complet ne détruit plus
+    # l'aperçu. On répond aux chiffres, on conserve le pending intact et on
+    # le rappelle : l'utilisateur peut confirmer l'opération juste après.
     if _looks_like_consultation(text):
-        cancel_pending(db, pending=pending)
         answer = _consultation_answer(
             db, business_id=conversation.business_id, text=text, locale=locale
         )
-        body = (
-            f"J'ai annulé l'opération en attente pour répondre à ta question.\n\n{answer}"
-            if answer
-            else "J'ai annulé l'opération en attente. Reprécise-la si tu veux l'enregistrer."
+        reminder = (
+            "Ton aperçu est toujours en attente : réponds 1 pour confirmer, "
+            "2 pour modifier ou 3 pour annuler."
         )
+        body = f"{answer}\n\n{reminder}" if answer else reminder
         msg = await _reply(db, provider, conversation, wa_id, body)
-        return [msg], ConversationState.IDLE
+        return [msg], ConversationState.AWAITING_TRANSACTION_CONFIRMATION
 
     # If the user sent a new financial-looking message while a confirmation is pending,
     # do not create a parallel pending operation silently. Ask them to resolve current first.
@@ -1822,6 +1848,46 @@ async def _handle_awaiting_confirmation(
     return [msg], ConversationState.AWAITING_TRANSACTION_CONFIRMATION
 
 
+def _bare_customer_correction_text(pending: PendingConfirmation, text: str) -> str | None:
+    """REG-M1 : traduit un nom nu en correction « client … » explicite.
+
+    Après un prompt de modification (« modifier », « change le client »…),
+    « Stéphane » seul doit valoir comme correction du client sur le chemin
+    générique, à parité avec le flux vente. Confirmation_service (hors
+    périmètre) ne comprend que « client <nom> » : la traduction se fait ici,
+    dans message_processor, et seulement si l'opération ciblée est une
+    vente à crédit ou un remboursement — les types qui portent un client.
+    Cible : première opération crédit/remboursement sans client, sinon la
+    première (remplacement après « change le client »)."""
+
+    clean = (text or "").strip()
+    if not clean or re.search(r"\d", clean) or _is_modifier_prompt(clean):
+        return None
+    stripped = clean.rstrip(".")
+    if not (_NAME_ANSWER_RE.fullmatch(stripped) or _CUSTOMER_CEST_RE.match(stripped)):
+        return None
+    name = _customer_name_from_answer(stripped)
+    if not name or name.lower().startswith(("change", "modifier", "corriger", "corrige")):
+        return None
+    try:
+        payload = load_payload(pending)
+    except Exception:  # pragma: no cover - payload illisible : pas de traduction
+        return None
+    candidates = [
+        (index + 1, op)
+        for index, op in enumerate(payload.operations)
+        if getattr(op.transaction_type, "value", str(op.transaction_type))
+        in {"credit_sale", "customer_repayment"}
+    ]
+    if not candidates:
+        return None
+    index, _op = next(
+        ((i, o) for i, o in candidates if not (o.customer_name or "").strip()),
+        candidates[0],
+    )
+    return f"opération {index} client {name}" if index > 1 else f"client {name}"
+
+
 async def _handle_correction(
     db: Session, provider: MessagingProvider, conversation: Conversation, wa_id: str, text: str
 ) -> tuple[list[Message], ConversationState]:
@@ -1843,7 +1909,22 @@ async def _handle_correction(
         msg = await _reply(db, provider, conversation, wa_id, body)
         return [msg], result.new_state
 
-    result = apply_correction(db, pending=pending, text=text)
+    # REG-M1 : un nouveau prompt (« change le client ») reçu en état de
+    # correction redemande simplement quoi modifier, sans perdre l'aperçu.
+    if _is_modifier_prompt(text):
+        msg = await _reply(
+            db,
+            provider,
+            conversation,
+            wa_id,
+            "D'accord. Dis-moi ce qu'il faut modifier (ex: \"montant 3000\", \"catégorie transport\", \"type dépense\", \"moyen cash\", ou le nom du client).",
+        )
+        return [msg], ConversationState.AWAITING_TRANSACTION_CORRECTION
+
+    # REG-M1 : nom nu (« Stéphane ») après le prompt de modification →
+    # correction client explicite pour apply_correction (inchangé).
+    correction_text = _bare_customer_correction_text(pending, text) or text
+    result = apply_correction(db, pending=pending, text=correction_text)
     msg = await _reply(db, provider, conversation, wa_id, result.message)
     return [msg], result.new_state
 
@@ -1949,6 +2030,46 @@ def _set_clarification_rounds(db: Session, pending: PendingConfirmation, rounds:
     db.flush()
 
 
+def _no_pending_clarification_token_streak(
+    db: Session, conversation: Conversation
+) -> int:
+    """MEDIUM-3 #3 : compteur sans pending, lu dans l'historique persistant.
+
+    Sans ``PendingConfirmation`` (clarification sans opération extraite),
+    aucun champ du payload ne peut porter le compteur REG-M2. Les messages
+    entrants déjà persistés font foi : on compte la série consécutive de
+    réponses-jetons (« 1 », « modifier »…) en tête de l'historique entrant.
+    Aucun stockage nouveau, aucun schéma modifié. Les réponses textuelles
+    qui fusionnent puis échouent restent hors de ce comptage (voir rapport).
+    """
+
+    rows = (
+        db.execute(
+            select(Message)
+            .where(
+                Message.conversation_id == conversation.id,
+                Message.direction == MessageDirection.INBOUND,
+            )
+            .order_by(Message.created_at.desc())
+            .limit(MAX_CLARIFICATION_ROUNDS + 2)
+        )
+        .scalars()
+        .all()
+    )
+    streak = 0
+    for row in rows:
+        token_text = row.transcription_text or row.body_text or ""
+        if (
+            _is_confirmation(token_text)
+            or _is_correction(token_text)
+            or _is_modifier_prompt(token_text)
+        ):
+            streak += 1
+        else:
+            break
+    return streak
+
+
 def _extraction_still_needs_clarification(extraction) -> bool:
     """Vrai si le résultat d'extraction rouvrirait une clarification."""
 
@@ -1985,22 +2106,34 @@ async def _handle_clarification(
                 "D'accord, j'abandonne cette opération. Rien n'a été enregistré.",
             )
             return [msg], ConversationState.IDLE
-        if _is_confirmation(text):
+        # MEDIUM-3 #1 : « 1 » / « modifier » répétés en clarification comptent
+        # dans le plafond REG-M2 comme les autres rounds échoués, au lieu de
+        # reboucler. Contrepartie sans pending (#3) : historique persistant.
+        is_confirmation_token = _is_confirmation(text)
+        is_correction_token = _is_correction(text)
+        if is_confirmation_token or is_correction_token:
+            if pending is not None:
+                rounds = _clarification_rounds(pending)
+                if rounds + 1 > MAX_CLARIFICATION_ROUNDS:
+                    cancel_pending(db, pending=pending)
+                    msg = await _reply(
+                        db, provider, conversation, wa_id, CLARIFICATION_EXHAUSTED_MESSAGE
+                    )
+                    return [msg], ConversationState.IDLE
+                _set_clarification_rounds(db, pending, rounds + 1)
+            elif _no_pending_clarification_token_streak(db, conversation) > MAX_CLARIFICATION_ROUNDS:
+                msg = await _reply(
+                    db, provider, conversation, wa_id, CLARIFICATION_EXHAUSTED_MESSAGE
+                )
+                return [msg], ConversationState.IDLE
             msg = await _reply(
                 db,
                 provider,
                 conversation,
                 wa_id,
-                "Je ne peux pas confirmer tant que les informations manquantes ne sont pas précisées.",
-            )
-            return [msg], ConversationState.AWAITING_CLARIFICATION
-        if _is_correction(text):
-            msg = await _reply(
-                db,
-                provider,
-                conversation,
-                wa_id,
-                "Précise simplement l'information manquante (par exemple: cash, mobile money, nom du client).",
+                "Je ne peux pas confirmer tant que les informations manquantes ne sont pas précisées."
+                if is_confirmation_token
+                else "Précise simplement l'information manquante (par exemple: cash, mobile money, nom du client).",
             )
             return [msg], ConversationState.AWAITING_CLARIFICATION
 
@@ -2059,9 +2192,33 @@ async def _handle_clarification(
         clarification_rounds = _clarification_rounds(pending)
         # Une nouvelle opération complète abandonne la clarification précédente
         # au lieu d'être fusionnée avec elle (ce qui produisait des montants ambigus).
+        # REG-H2 (announce-only) : l'abandon des opérations en attente est
+        # annoncé explicitement avec leur nombre avant la bascule, au lieu
+        # d'une perte silencieuse. La mise en file des anciennes opérations
+        # reste hors périmètre de ce lot.
         if looks_like_new_transaction(text):
+            try:
+                abandoned_count = len(load_payload(pending).operations)
+            except Exception:  # pragma: no cover - payload illisible : annonce sans nombre
+                abandoned_count = 0
             cancel_pending(db, pending=pending)
-            merged_text = text
+            if abandoned_count:
+                announcement = (
+                    f"Attention : tu m'envoies une nouvelle opération, j'abandonne "
+                    f"les {abandoned_count} opération(s) en attente de précision. "
+                    "Rien n'a été enregistré pour elles."
+                )
+            else:
+                announcement = (
+                    "Attention : tu m'envoies une nouvelle opération, j'abandonne "
+                    "l'opération en attente de précision. Rien n'a été enregistré pour elle."
+                )
+            announcement_msg = await _reply(db, provider, conversation, wa_id, announcement)
+            new_extraction = extractor.extract(text)
+            result_messages, result_state = await _handle_extraction_result(
+                db, provider, conversation, wa_id, new_extraction, inbound
+            )
+            return [announcement_msg, *result_messages], result_state
         else:
             payload = None
             try:

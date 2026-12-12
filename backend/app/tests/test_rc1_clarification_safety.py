@@ -175,9 +175,13 @@ def test_c1_sale_1m_is_ambiguous_not_one_franc():
 
 
 def test_c1_sale_decimal_million_is_ambiguous_not_fifteen():
+    # Lot 1 : le parseur canonique lit 1,5 million -> 1 500 000 (plus jamais
+    # 15) ; la garde million est retirée. La BASE reste ambiguë sans
+    # « l'unité » explicite (« à 1,5 million » : unitaire ou total ?) :
+    # valeur juste, total non dérivé, clarification de base conservée.
     draft = _sale_guard_result("J'ai vendu 2 sacs de riz à 1,5 million en cash")
     assert draft.is_sale and draft.lines
-    assert draft.lines[0].unit_price is None
+    assert draft.lines[0].unit_price == Decimal("1500000")
     assert draft.lines[0].line_total is None
     assert draft.lines[0].price_ambiguous is True
 
@@ -193,12 +197,14 @@ def test_c1_sale_ambiguous_amount_asks_price_and_writes_nothing(client):
 
 
 def test_c1_sale_decimal_million_asks_price_and_writes_nothing(client):
+    # Lot 1 : « 1,5 million » est parsé canoniquement (1 500 000) et arrive
+    # en aperçu chiffré — jamais 15 FCFA, jamais d'écriture sans confirmation.
     number = "+22876110005"
     _sim(client, number, "Bonjour")
     response = _sim(client, number, "J'ai vendu 2 sacs de riz à 1,5 million en cash")
     assert response.status_code == 200
     body = _body(response).lower()
-    assert "prix unitaire" in body
+    assert "1 500 000" in body or "1500000" in body
     assert "15 fcfa" not in body
     assert client.get("/api/transactions").json() == []
 
