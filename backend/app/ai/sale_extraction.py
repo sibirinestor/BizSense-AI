@@ -29,6 +29,7 @@ from app.schemas.sale_extraction import ExtractedSaleLine, SaleExtractionDraft
 from app.services.ai_gateway import gateway as _ai_gateway
 from app.services.french_numbers import (
     first_amount as first_french_amount,
+    parse_french_number,
     parse_leading_french_number,
 )
 from app.services.ai_gateway.errors import (
@@ -116,8 +117,19 @@ _MEASURES: dict[str, str] = {
     "caisses": "caisse",
 }
 
+# Queue d'échelle accolée à un montant : « k » (« 2,5k »), « m » seul
+# (« 1m », ambigu — consommé pour être rejeté par ``_parse_amount``), ou
+# mot d'échelle (« 1,5 million », « 30 mille »), éventuellement suivie d'un
+# second tronçon chiffré (« 1 million 500 mille »). Sans cette queue, les
+# regex de prix ne capturaient que « 1,5 » ou « 30 » et lisaient 15 / 30.
+_SCALE_WORD = r"(?:millions?|milliards?|mille|milliers?)"
+_AMOUNT_TAIL = (
+    rf"(?:\s*(?:k(?![a-zà-ÿ0-9])|{_SCALE_WORD}\b|m(?![a-zà-ÿ0-9]))"
+    rf"|\s+{_SCALE_WORD}\b(?:\s+(?:et\s+)?\d[\d \u00a0.,]*)?)*"
+)
 _AMOUNT_RE = re.compile(
-    r"(?<!\d)(\d{1,3}(?:[ \u00a0.,]\d{3})+|\d+(?:[.,]\d+)?k?)(?:\s*(?:fcfa|f\s*cfa|cfa|francs?|xof|f))?(?!\d)",
+    rf"(?<!\d)(\d{{1,3}}(?:[ \u00a0.,]\d{{3}})+|\d+(?:[.,]\d+)?{_AMOUNT_TAIL})"
+    r"(?:\s*(?:fcfa|f\s*cfa|cfa|francs?|xof|f))?(?!\d)",
     re.IGNORECASE,
 )
 _PREFIX_RE = re.compile(
@@ -128,7 +140,7 @@ _PREFIX_RE = re.compile(
 # Pattern court des commerçants : « 3 sacs de riz 1500 cash » — montant nu en
 # fin de ligne, lu comme prix unitaire (ambigu : à confirmer dans l'aperçu).
 _SHORTHAND_PRICE_SUFFIX_RE = re.compile(
-    r"\s+(?P<amount>\d[\d \u00a0.,]*)(?:\s*(?:fcfa|f\s*cfa|cfa|francs?|xof|f))?"
+    rf"\s+(?P<amount>\d[\d \u00a0.,]*{_AMOUNT_TAIL})(?:\s*(?:fcfa|f\s*cfa|cfa|francs?|xof|f))?"
     r"(?:\s+(?:cash|momo|flooz|t-?money|especes?|mobile\s+money))?\s*$",
     re.IGNORECASE,
 )
@@ -137,20 +149,20 @@ _QTY_AT_START_RE = re.compile(
     r"^(\d+(?:[.,]\d+)?|" + "|".join(_QTY_WORDS) + r")\b\s+(.+)$", re.IGNORECASE
 )
 _PRICE_SUFFIX_RE = re.compile(
-    r"\s+(?:a|à)\s+(\d[\d \u00a0.,]*)(?:\s*(?:fcfa|f\s*cfa|cfa|francs?|xof|f))?.*$",
+    rf"\s+(?:a|à)\s+(\d[\d \u00a0.,]*{_AMOUNT_TAIL})(?:\s*(?:fcfa|f\s*cfa|cfa|francs?|xof|f))?.*$",
     re.IGNORECASE,
 )
 # Total explicite de la ligne : « pour 8 000 », « 8 000 au total ».
 _PAYMENT_SUFFIX = r"(?:\s+(?:cash|momo|flooz|t-?money|especes?|mobile\s+money))?"
 _TOTAL_SUFFIX_RE = re.compile(
     r"\s+(?:pour|au\s+total|en\s+tout|total)\s+"
-    r"(?P<amount>\d[\d \u00a0.,]*)(?:\s*(?:fcfa|f\s*cfa|cfa|francs?|xof|f))?"
+    rf"(?P<amount>\d[\d \u00a0.,]*{_AMOUNT_TAIL})(?:\s*(?:fcfa|f\s*cfa|cfa|francs?|xof|f))?"
     + _PAYMENT_SUFFIX
     + r"\s*[.!?]*\s*$",
     re.IGNORECASE,
 )
 _TOTAL_AFTER_RE = re.compile(
-    r"\s+(?P<amount>\d[\d \u00a0.,]*)(?:\s*(?:fcfa|f\s*cfa|cfa|francs?|xof|f))?"
+    rf"\s+(?P<amount>\d[\d \u00a0.,]*{_AMOUNT_TAIL})(?:\s*(?:fcfa|f\s*cfa|cfa|francs?|xof|f))?"
     r"\s+(?:au\s+total|en\s+tout)"
     + _PAYMENT_SUFFIX
     + r"\s*[.!?]*\s*$",
@@ -277,21 +289,153 @@ def _normalize_name_token(token: str) -> str:
     return token
 
 
-def _parse_amount(raw: str) -> int | None:
-    text = (raw or "").strip()
-    # Suffixe « k » des commerçants : « 5k » = 5 000, « 2,5k » = 2 500.
-    if text.lower().endswith("k"):
-        compact = re.sub(r"[\s\u00a0]", "", text[:-1]).replace(",", ".")
-        try:
-            value = int(round(float(compact) * 1000))
-        except ValueError:
-            return None
-        return value if value > 0 else None
-    cleaned = re.sub(r"[.,\s\u00a0]", "", text)
-    if not cleaned.isdigit():
+# ---------------------------------------------------------------------------
+# Parseur canonique de montant (REG-C1, voie vente)
+# ---------------------------------------------------------------------------
+# Sémantique alignée sur la voie générique (``transaction_extraction`` +
+# ``french_numbers``) quand elle est sûre, plus stricte sinon : zéro
+# montant silencieusement faux. Toute forme non validée vaut ``None``
+# (clarification). En particulier :
+# - groupes de milliers : « 25 500 », « 25.500 », « 1,500 », « 1.500.000 » ;
+# - décimale (virgule/point) seulement multipliée par « k » ou une échelle,
+#   avec résultat entier exact (« 2,5k », « 1,5 million », « 2,5 mille ») ;
+# - décimale nue (« 30000,5 », « 1,5 ») -> ``None`` : jamais recollée
+#   en « 300005 » / « 15 » comme l'ancien parseur ;
+# - forme « milliers » suivie de « k »/échelle (« 1,500k ») -> ``None`` ;
+# - « 1m » (suffixe « m » seul) -> ``None`` ;
+# - séparateurs mixtes / groupes irréguliers -> ``None``.
+
+_THOUSANDS_SPACE_RE = re.compile(r"^\d{1,3}(?: \d{3})+$")
+_THOUSANDS_SEP_RE = re.compile(r"^\d{1,3}([.,])\d{3}(?:\1\d{3})*$")
+_DECIMAL_CORE_RE = re.compile(r"^\d+[.,]\d+$")
+_PLAIN_INT_RE = re.compile(r"^\d+$")
+_CURRENCY_TAIL_RE = re.compile(r"(?:\s*(?:fcfa|f\s*cfa|cfa|francs?|xof|f))+\s*$")
+_SINGLE_M_RE = re.compile(r"^\d+(?:[.,]\d+)?\s*m$")
+_SCALE_FACTORS = {
+    "mille": 1000,
+    "millier": 1000,
+    "milliers": 1000,
+    "million": 1000000,
+    "millions": 1000000,
+    "milliard": 1000000000,
+    "milliards": 1000000000,
+}
+_SCALE_GROUPS = {
+    "mille": "mille",
+    "millier": "mille",
+    "milliers": "mille",
+    "million": "million",
+    "millions": "million",
+    "milliard": "milliard",
+    "milliards": "milliard",
+}
+
+
+def _pure_digit_value(text: str) -> int | None:
+    """Entier ou groupes de milliers uniquement ; décimale nue -> ``None``."""
+
+    if _PLAIN_INT_RE.match(text):
+        value = int(text)
+    elif _THOUSANDS_SPACE_RE.match(text):
+        value = int(text.replace(" ", ""))
+    elif _THOUSANDS_SEP_RE.match(text):
+        value = int(re.sub(r"[.,]", "", text))
+    else:
         return None
-    value = int(cleaned)
     return value if value > 0 else None
+
+
+def _scaled_decimal_value(core: str, multiplier: int) -> int | None:
+    """``core`` (plain, décimal ou milliers par espaces) × ``multiplier``.
+
+    Exige un entier exact. La forme « milliers » à virgule/point (« 1,500 »)
+    est exclue : multiplier une décimale (« 1,5k ») ou des milliers
+    (« 1500k ») est ambigu, on clarifie au lieu de deviner.
+    """
+
+    if _THOUSANDS_SEP_RE.match(core):
+        return None
+    if _THOUSANDS_SPACE_RE.match(core):
+        value = Decimal(int(core.replace(" ", ""))) * multiplier
+    elif _PLAIN_INT_RE.match(core):
+        value = Decimal(int(core)) * multiplier
+    elif _DECIMAL_CORE_RE.match(core):
+        value = Decimal(core.replace(",", ".")) * multiplier
+    else:
+        return None
+    if value <= 0 or value != value.to_integral_value():
+        return None
+    return int(value)
+
+
+def _parse_mixed_amount(text: str) -> int | None:
+    """Montant mêlant chiffres et échelles (« 1,5 million », « 30 mille »)."""
+
+    m_single = re.fullmatch(
+        r"(?P<core>.+?)\s+(?P<scale>millions?|milliards?|mille|milliers?)", text
+    )
+    if m_single and not any(
+        token in _SCALE_FACTORS for token in m_single.group("core").split()
+    ):
+        factor = _SCALE_FACTORS[m_single.group("scale")]
+        core = m_single.group("core").strip()
+        if re.fullmatch(r"[\d \t.,]+", core):
+            return _scaled_decimal_value(core, factor)
+        word_value = parse_french_number(core)
+        if word_value is not None:
+            return word_value * factor if word_value > 0 else None
+
+    # Délégation à french_numbers (rejette échelles répétées, inconnus et
+    # résultats non entiers), après garde-fous sur les jetons numériques :
+    # un jeton « 1,500 » y vaudrait 1,5 et deux jetons chiffrés adjacents
+    # (« 1 500 mille » hors cas simple ci-dessus) y seraient additionnés.
+    tokens = text.split()
+    numeric = [bool(re.fullmatch(r"\d+(?:[.,]\d+)?", token)) for token in tokens]
+    if any(flag and _THOUSANDS_SEP_RE.match(token) for flag, token in zip(numeric, tokens)):
+        return None
+    if any(left and right for left, right in zip(numeric, numeric[1:])):
+        return None
+    return parse_french_number(text)
+
+
+def _parse_amount(raw: str) -> int | None:
+    """Lecture canonique d'un montant de la voie vente (voir bloc ci-dessus)."""
+
+    text = normalize_text(raw or "").strip().rstrip(" .,!?:;").strip()
+    while True:
+        stripped = _CURRENCY_TAIL_RE.sub("", text).strip()
+        if stripped == text:
+            break
+        text = stripped
+    if not text:
+        return None
+    # « 1m » / « 1 m » : suffixe « m » seul, jamais converti en silence.
+    if _SINGLE_M_RE.match(text):
+        return None
+    # Suffixe « k » des commerçants : « 5k » = 5 000, « 2,5k » = 2 500.
+    if text.endswith("k"):
+        return _scaled_decimal_value(text[:-1].strip(), 1000)
+    if not any(ch.isdigit() for ch in text):
+        # En toutes lettres (« quinze mille », « un million ») ou invalide
+        # (« mille mille ») : french_numbers tranche, sans deviner.
+        return parse_french_number(text)
+    if any(ch.isalpha() for ch in text):
+        return _parse_mixed_amount(text)
+    return _pure_digit_value(text)
+
+
+def _has_repeated_scale(tail: str) -> bool:
+    """Vrai si la queue contient deux échelles du même groupe (« mille mille »)."""
+
+    tokens = [
+        token.strip(".,!?:;")
+        for token in normalize_text(tail).split()
+        if token and token != "et"
+    ]
+    return any(
+        _SCALE_GROUPS.get(left) is not None and _SCALE_GROUPS[left] == _SCALE_GROUPS.get(right)
+        for left, right in zip(tokens, tokens[1:])
+    )
 
 
 def _parse_quantity(token: str) -> Decimal | None:
@@ -306,10 +450,16 @@ def _parse_quantity(token: str) -> Decimal | None:
 
 
 def _split_clauses(text: str) -> list[str]:
-    # Keep decimal commas ("1,5 kg") inside their clause.
+    # Keep decimal commas ("1,5 kg") and thousands dots ("25.500") inside
+    # their clause instead of splitting the amount in two.
     protected = re.sub(r"(?<=\d),(?=\d)", "\x01", text)
+    protected = re.sub(r"(?<=\d)\.(?=\d)", "\x02", protected)
     parts = re.split(r"[.;\n]|\s*,\s*|\s+et\s+|\s+puis\s+|\s+ensuite\s+", protected, flags=re.IGNORECASE)
-    return [p.replace("\x01", ",").strip(" .,!?:;") for p in parts if p.strip(" .,!?:;")]
+    return [
+        p.replace("\x01", ",").replace("\x02", ".").strip(" .,!?:;")
+        for p in parts
+        if p.strip(" .,!?:;")
+    ]
 
 
 def _clean_product_text(value: str) -> str:
@@ -409,7 +559,12 @@ def parse_product_phrase(raw_clause: str) -> ExtractedSaleLine | None:
             m_word_price = _WORD_PRICE_SUFFIX_RE.search(remainder)
             if m_word_price:
                 word_price = parse_leading_french_number(m_word_price.group("price"))
-                if word_price is not None:
+                # Une échelle répétée (« mille mille ») est un prix tenté
+                # mais invalide : on consomme la queue (produit propre) avec
+                # un prix ``None`` — clarification, jamais de devinette.
+                if word_price is not None or _has_repeated_scale(
+                    m_word_price.group("price")
+                ):
                     documented_price = word_price
                     remainder = remainder[: m_word_price.start()].strip()
 
@@ -480,18 +635,28 @@ _CREDIT_SIGNAL_RE = re.compile(
 
 
 # Montant annoncé comme encore dû : « le client me doit encore 10 000 ».
+# La queue d'échelle/« k » est capturée avec le montant pour que le parseur
+# canonique le lise (« doit 1,5 million » -> dû 1 500 000 lu, puis la garde
+# REG-H3 ci-dessous refuse toujours d'en dériver un encaissé).
 _CREDIT_DUE_RE = re.compile(
-    r"\b(?:doit|doivent|devra|devrait|reste|restent)\b[^\d]{0,25}(\d[\d\s.,\u00a0]*)"
+    r"\b(?:doit|doivent|devra|devrait|reste|restent)\b[^\d]{0,25}"
+    r"(\d[\d\s.,\u00a0]*(?:\s*(?:k|millions?|milliards?|mille|milliers?|m(?![a-z0-9])))?)"
 )
 
-# REG-C1 (garde minimale, voie vente) : formes ambiguës que le parseur de
-# vente lit silencieusement faux (« 1m » → 1, « 1,5 million » → 15). Le
-# parseur canonique complet est un lot ultérieur : ici on clarifie au lieu
-# de deviner. « 1m » = suffixe « m » seul ;
-# « 1,5 million » / « 2 millions » = nombre suivi du mot million(s).
+# REG-C1 (garde minimale, voie vente) : formes que l'ancien parseur de
+# vente lisait silencieusement faux (« 1m » → 1, « 1,5 million » → 15).
+# Le parseur canonique (``_parse_amount``, lot REG-C1 complet) lit
+# désormais correctement les formes « million »/« k » et rejette « 1m » ;
+# cette garde, appliquée dans ``message_processor`` (hors périmètre du lot
+# parseur), est conservée comme filet : elle clarifie toujours au lieu
+# d'écrire. Son retrait relève du lot message_processor.
+# MEDIUM-2 : le « m » seul n'est ambigu qu'en contexte monétaire — espacé
+# (« à 1 m », « à 1,5 m ») il l'est aussi, mais « 3m de satin » (mètres,
+# quantité) et « 15h30m » (heure) ne sont pas des montants : les exclure
+# évite de détruire un prix correct (« 3m de satin à 5000 » garde 5000).
 _AMBIGUOUS_AMOUNT_RE = re.compile(
-    r"\d+(?:[.,]\d+)?\s*millions?\b"
-    r"|\d+(?:[.,]\d+)?m(?![a-zà-ÿ0-9])",
+    r"(?<![0-9h])\d+(?:[.,]\d+)?\s*millions?\b"
+    r"|(?<![0-9h])\d+(?:[.,]\d+)?\s*m(?!\s+de\b)(?![a-zà-ÿ0-9])",
     re.IGNORECASE,
 )
 
@@ -718,13 +883,13 @@ def apply_ambiguous_amount_guard(
     """REG-C1 (tranche minimale) : clarifier au lieu de deviner sur la vente.
 
     Si le texte contient « 1m » (suffixe « m » seul) ou une forme
-    « 1,5 million » / « 2 millions », le parseur de vente produit des
-    montants silencieusement faux (1, 15…). On retire les prix lus et tout
+    « 1,5 million » / « 2 millions », on retire les prix lus et tout
     montant encaissé, on marque les lignes ambiguës : ``missing_fields``
     contient alors ``unit_price`` et le brouillon de vente demande le prix
-    au lieu d'afficher un total inventé. Le parseur canonique complet
-    (qui lirait 1 500 000) reste un lot ultérieur ; la voie générique,
-    déjà correcte, n'est pas modifiée.
+    au lieu d'afficher un total inventé. Garde conservée intacte dans le
+    lot parseur canonique (qui lit désormais 1 500 000 correctement) :
+    filet de sécurité tant que son application dans
+    ``message_processor`` n'est pas retrécie par son propre lot.
     """
 
     if not draft.is_sale or not draft.lines:
@@ -1057,6 +1222,10 @@ def parse_amount_value(text: str) -> int | None:
     normalized = normalize_text(text)
     match = _AMOUNT_RE.search(normalized)
     if match:
+        # Lettre collée juste après le montant (« 15h30m », « 5kg ») : ce
+        # n'est pas un montant lu partiellement, on clarifie (``None``).
+        if match.end() < len(normalized) and normalized[match.end()].isalpha():
+            return None
         return _parse_amount(match.group(1))
     return first_french_amount(normalized) or parse_leading_french_number(normalized)
 

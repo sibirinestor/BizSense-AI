@@ -23,6 +23,7 @@ from app.models.catalog import Product
 from app.models.finance import Customer, CustomerReceivable, PendingConfirmation, Transaction
 from app.models.merchant import FinancialAccount
 from app.models.sales import Sale
+from app.models.suppliers import Supplier
 from app.models.stock import STOCK_MOVEMENT_IN, StockMovement
 from app.schemas.transaction import PendingConfirmationPayload, TransactionOperationDraft
 from app.services.db_locking import lock_instance
@@ -111,6 +112,34 @@ def get_or_create_customer(db: Session, *, business_id: str, customer_name: str)
     db.add(customer)
     db.flush()
     return customer
+
+
+def get_or_create_supplier(db: Session, *, business_id: str, supplier_name: str) -> Supplier | None:
+    """REG-M19 : persiste le fournisseur extrait, comme le client l'est.
+
+    Même patron que ``get_or_create_customer`` (nom normalisé, scopé
+    business, unicité ``uq_suppliers_business_name``). ``Transaction`` n'a
+    pas de colonne ``supplier_id`` et le périmètre interdit toute
+    migration : la ligne ``Supplier`` est persistée (réutilisable par la
+    voie structurée dettes), sans lien transaction et sans créer de
+    ``SupplierDebt`` — un achat/paiement comptant ne doit pas inventer
+    une dette. Retourne ``None`` si le nom est vide après normalisation.
+    """
+    cleaned = (supplier_name or "").strip()
+    normalized = _normalize_name(cleaned)
+    if not normalized:
+        return None
+    supplier = db.execute(
+        select(Supplier).where(
+            Supplier.business_id == business_id, Supplier.normalized_name == normalized
+        )
+    ).scalars().first()
+    if supplier:
+        return supplier
+    supplier = Supplier(business_id=business_id, name=cleaned, normalized_name=normalized)
+    db.add(supplier)
+    db.flush()
+    return supplier
 
 
 def get_open_receivable(db: Session, *, business_id: str, customer_id: str) -> CustomerReceivable | None:
@@ -479,6 +508,9 @@ class AppliedOperation:
     counter_account: FinancialAccount | None = None
     receivable: CustomerReceivable | None = None
     customer: Customer | None = None
+    # REG-M19 : fournisseur persisté (ligne Supplier), sans colonne de
+    # liaison sur Transaction dans le schéma actuel.
+    supplier: Supplier | None = None
     # REG-H5 : mouvement d'entrée créé par un achat de stock, en attente du
     # ``reference_id`` de la transaction (créée par l'appelant après coup).
     stock_movement: StockMovement | None = None
@@ -645,6 +677,20 @@ def apply_operation_to_accounts(
     elif op.transaction_type == TransactionType.STOCK_PURCHASE:
         applied.stock_movement = _apply_stock_purchase_increase(
             db, business_id=business_id, op=op
+        )
+
+    # REG-M19 : le fournisseur extrait (vu dans l'aperçu) ne doit pas être
+    # perdu à la confirmation. L'extraction pose supplier_name (et
+    # counterparty_name en repli) sur achat de stock / paiement fournisseur.
+    supplier_label = op.supplier_name
+    if not supplier_label and op.transaction_type in {
+        TransactionType.STOCK_PURCHASE,
+        TransactionType.SUPPLIER_PAYMENT,
+    }:
+        supplier_label = op.counterparty_name
+    if supplier_label:
+        applied.supplier = get_or_create_supplier(
+            db, business_id=business_id, supplier_name=supplier_label
         )
     return applied
 

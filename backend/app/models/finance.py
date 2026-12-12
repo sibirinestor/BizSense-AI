@@ -66,12 +66,17 @@ class CustomerReceivable(Base):
 
     @property
     def is_overdue(self) -> bool:
+        # REG-M17 : même règle date que les compteurs backend
+        # (receivable_rules.receivable_due_date / is_overdue_receivable) :
+        # convertie en UTC si aware, date calendaire sinon, puis comparée
+        # en dates — dû aujourd'hui = pas en retard, dû hier = en retard.
+        # L'ancienne comparaison à l'instant marquait « en retard » dès le
+        # matin du jour d'échéance.
         if self.due_date is None or self.outstanding_amount <= 0:
             return False
         due = self.due_date
-        if due.tzinfo is None:
-            due = due.replace(tzinfo=timezone.utc)
-        return due < utcnow()
+        due_date = due.astimezone(timezone.utc).date() if due.tzinfo is not None else due.date()
+        return due_date < utcnow().date()
 
 
 class Transaction(Base):
