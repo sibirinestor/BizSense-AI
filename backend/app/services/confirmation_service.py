@@ -118,12 +118,12 @@ def get_or_create_supplier(db: Session, *, business_id: str, supplier_name: str)
     """REG-M19 : persiste le fournisseur extrait, comme le client l'est.
 
     Même patron que ``get_or_create_customer`` (nom normalisé, scopé
-    business, unicité ``uq_suppliers_business_name``). ``Transaction`` n'a
-    pas de colonne ``supplier_id`` et le périmètre interdit toute
-    migration : la ligne ``Supplier`` est persistée (réutilisable par la
-    voie structurée dettes), sans lien transaction et sans créer de
-    ``SupplierDebt`` — un achat/paiement comptant ne doit pas inventer
-    une dette. Retourne ``None`` si le nom est vide après normalisation.
+    business, unicité ``uq_suppliers_business_name``). La ligne ``Supplier``
+    est persistée puis liée à la transaction par les appelants via
+    ``Transaction.supplier_id`` (Lot 4b, posé après flush comme le
+    mouvement de stock), sans créer de ``SupplierDebt`` — un
+    achat/paiement comptant ne doit pas inventer une dette. Retourne
+    ``None`` si le nom est vide après normalisation.
     """
     cleaned = (supplier_name or "").strip()
     normalized = _normalize_name(cleaned)
@@ -508,8 +508,8 @@ class AppliedOperation:
     counter_account: FinancialAccount | None = None
     receivable: CustomerReceivable | None = None
     customer: Customer | None = None
-    # REG-M19 : fournisseur persisté (ligne Supplier), sans colonne de
-    # liaison sur Transaction dans le schéma actuel.
+    # REG-M19 : fournisseur persisté (ligne Supplier), lié à la transaction
+    # créée par l'appelant via ``tx.supplier_id`` après flush (Lot 4b).
     supplier: Supplier | None = None
     # REG-H5 : mouvement d'entrée créé par un achat de stock, en attente du
     # ``reference_id`` de la transaction (créée par l'appelant après coup).
@@ -784,6 +784,12 @@ def confirm_pending(db: Session, *, pending: PendingConfirmation, now: datetime 
                 )
                 db.add(tx)
                 db.flush()
+                if applied.supplier is not None:
+                    # Lot 4b : même patron que le mouvement de stock ci-dessous —
+                    # la liaison est posée après flush de la transaction, dans
+                    # le même savepoint (rollback annule les deux ensemble).
+                    tx.supplier_id = applied.supplier.id
+                    db.flush()
                 if applied.stock_movement is not None:
                     # REG-H5 : la transaction vient d'exister (flush) dans le
                     # même savepoint que le mouvement d'entrée de stock créé

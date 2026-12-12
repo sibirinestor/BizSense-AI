@@ -95,6 +95,12 @@ class Transaction(Base):
         ForeignKey("financial_accounts.id"), nullable=True, index=True
     )
     customer_id: Mapped[str | None] = mapped_column(ForeignKey("customers.id"), nullable=True, index=True)
+    # Lot 4b : fournisseur de l'achat/paiement (ligne Supplier persistée à la
+    # confirmation). Nullable : la plupart des opérations n'ont pas de
+    # fournisseur ; aucun backfill des écritures historiques.
+    supplier_id: Mapped[str | None] = mapped_column(
+        ForeignKey("suppliers.id", ondelete="SET NULL"), nullable=True, index=True
+    )
     related_receivable_id: Mapped[str | None] = mapped_column(
         ForeignKey("customer_receivables.id"), nullable=True, index=True
     )
