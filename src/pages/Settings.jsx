@@ -440,7 +440,9 @@ export default function Settings() {
                   </span>
                   <div>
                     <p className="toggle-row__title">{user.name}</p>
-                    <p className="toggle-row__text">Propriétaire · accès complet</p>
+                    <p className="toggle-row__text">
+                      {user.role === 'Propriétaire' ? 'Propriétaire · accès complet' : user.role}
+                    </p>
                   </div>
                 </div>
                 <span className="badge badge--ok">Vous</span>

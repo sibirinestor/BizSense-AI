@@ -142,7 +142,15 @@ export function adaptReceivable(receivable) {
     customerId: receivable.customer_id,
     saleId: receivable.sale_id || null,
     name: receivable.customer_name || 'Client',
-    phone: '·',
+    // L6-7 : le backend expose le numéro du client (`phone_number`) ; on le
+    // mappe vers `phone` (forme des vues). Sans numéro transmis, on garde
+    // le repli neutre historique plutôt qu'un numéro inventé.
+    phone:
+      receivable.phone_number ||
+      receivable.customer_phone_number ||
+      receivable.customer_phone ||
+      receivable.phone ||
+      '·',
     neighborhood: '·',
     balance: outstanding,
     originalAmount: toInt(receivable.original_amount),
@@ -159,6 +167,75 @@ export function adaptReceivable(receivable) {
     reminded: false,
     activity: [{ date: createdAt, label: 'Vente à crédit', amount: toInt(receivable.original_amount) }],
   }
+}
+
+/* ---------------- Identité réelle (L6-9) ----------------
+ * Le nom du commerce et le rôle viennent du payload backend quand il les
+ * expose (objet business / adhésion). Jamais le préfixe de l'e-mail comme
+ * nom de commerce, jamais « Propriétaire » déduit du rôle plateforme global
+ * (`user.role`, qui ne dit rien du rôle dans CE commerce). Replis neutres :
+ * « Mon commerce » et « Membre ». */
+
+export const MEMBERSHIP_ROLE_LABELS = {
+  owner: 'Propriétaire',
+  admin: 'Administrateur',
+  manager: 'Manager',
+  collaborator: 'Collaborateur',
+  viewer: 'Lecture seule',
+}
+
+function cleanText(value) {
+  const text = String(value ?? '').trim()
+  return text || null
+}
+
+function pickBusiness(source) {
+  const list = Array.isArray(source?.businesses) ? source.businesses : []
+  const businessId = source?.businessId || source?.businessIds?.[0] || null
+  const byId = businessId ? list.find((b) => b?.id === businessId) : null
+  return byId || source?.business || source?.current_business || list[0] || null
+}
+
+function pickMembershipRole(source, business) {
+  const businessId = business?.id || source?.businessId || source?.businessIds?.[0] || null
+  const memberships = source?.memberships || source?.business_memberships || null
+  if (Array.isArray(memberships)) {
+    const match = businessId
+      ? memberships.find((m) => (m?.business_id || m?.businessId) === businessId)
+      : memberships[0]
+    if (cleanText(match?.role)) return cleanText(match.role)
+  }
+  return (
+    cleanText(source?.your_role) ||
+    cleanText(source?.business_role) ||
+    cleanText(source?.membership?.role) ||
+    cleanText(business?.membership?.role) ||
+    cleanText(business?.your_role) ||
+    null
+  )
+}
+
+/**
+ * Dérive { businessName, userName, roleLabel, business } d'une session
+ * backend (`/auth/me` ou forme équivalente), sans rien inventer :
+ * - businessName : nom de l'objet business exposé, sinon « Mon commerce » ;
+ * - roleLabel : rôle d'adhésion au commerce, ou « Propriétaire » seulement
+ *   si cet utilisateur est le propriétaire déclaré du commerce exposé,
+ *   sinon « Membre » ;
+ * - userName : `display_name` s'il existe, sinon le nom du commerce neutre.
+ */
+export function resolveLiveIdentity(source = {}) {
+  const business = pickBusiness(source)
+  const businessName =
+    cleanText(business?.name) || cleanText(source?.business_name) || cleanText(source?.businessName) || 'Mon commerce'
+  const user = source?.user || {}
+  const isDeclaredOwner =
+    Boolean(business?.owner_user_id) && Boolean(user?.id) && business.owner_user_id === user.id
+  const membershipRole = pickMembershipRole(source, business)
+  const roleLabel =
+    MEMBERSHIP_ROLE_LABELS[membershipRole] || (isDeclaredOwner ? 'Propriétaire' : 'Membre')
+  const userName = cleanText(user?.display_name) || businessName
+  return { businessName, userName, roleLabel, business: business || null }
 }
 
 export function adaptFinancialAccount(account) {

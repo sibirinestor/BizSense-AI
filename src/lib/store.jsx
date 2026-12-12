@@ -44,8 +44,11 @@ import {
   adaptSale,
   adaptTransaction,
   initials,
+  resolveLiveIdentity,
 } from './adapters.js'
+import { stripQuantityForUpdate } from './productPayload.js'
 import {
+  applyBackendWeeklyTotals,
   dailySeriesForRange,
   isoDate,
   monthBounds,
@@ -53,6 +56,7 @@ import {
   percentDelta,
   shiftWeek,
   statsForRange,
+  transactionsPartial as hasPartialTransactions,
   weekBounds,
 } from './metrics.js'
 
@@ -447,7 +451,19 @@ export function StoreProvider({ children }) {
   }, [])
 
   const applySession = useCallback((me, { switchToLive = true } = {}) => {
-    setAuth({ status: 'authenticated', user: me.user, businessIds: me.business_ids })
+    // L6-9 : conserver tels quels les éventuels objet commerce / adhésions
+    // exposés par le backend (absents sur l'ancien contrat `/me`) pour
+    // dériver nom du commerce et rôle sans les inventer.
+    setAuth({
+      status: 'authenticated',
+      user: me.user,
+      businessIds: me.business_ids,
+      business: me.business || me.current_business || null,
+      businesses: Array.isArray(me.businesses) ? me.businesses : null,
+      memberships: me.memberships || me.business_memberships || null,
+      yourRole: me.your_role || me.membership?.role || me.business_role || null,
+      businessName: me.business_name || null,
+    })
     setAuthMessage(null)
     // Au rechargement, le mode démonstration choisi par l'utilisateur est conservé.
     // Une connexion explicite, elle, bascule toujours vers les données réelles.
@@ -756,7 +772,9 @@ export function StoreProvider({ children }) {
         dispatchAction({ type: 'demo-update-product', payload: { id, patch } })
         return
       }
-      await catalogApi.updateProduct(businessId(), id, payload)
+      // L6 produits : un PATCH ne transporte jamais `quantity` (rejetée par
+      // le backend) ; `track_stock` reste accepté.
+      await catalogApi.updateProduct(businessId(), id, stripQuantityForUpdate(payload))
       await refreshCurrent()
     },
     [businessId, refreshCurrent],
@@ -971,7 +989,7 @@ export function StoreProvider({ children }) {
   const markNotificationRead = useCallback(
     async (id) => {
       if (!isLive) {
-        dispatch({ type: 'read-notifications' })
+        dispatchAction({ type: 'read-notifications' })
         return { ok: true }
       }
       try {
@@ -992,7 +1010,7 @@ export function StoreProvider({ children }) {
 
   const markAllNotificationsRead = useCallback(async () => {
     if (!isLive) {
-      dispatch({ type: 'read-notifications' })
+      dispatchAction({ type: 'read-notifications' })
       return { ok: true }
     }
     try {
@@ -1012,17 +1030,28 @@ export function StoreProvider({ children }) {
   }, [isLive])
 
   const sendAssistantMessage = useCallback(
-    async (text) => {
+    async (text, idempotencyKey) => {
       // Véritable assistant web (même moteur que WhatsApp) : le commerce est
       // résolu côté serveur depuis la session. L'ancien endpoint /simulate
       // répondait 404 hors mode simulé et présentait une simulation comme un
       // assistant réel.
-      const result = await assistantApi.textTurn({ text })
+      // L6-5 : la clé d'idempotence du brouillon (fournie par l'appelant,
+      // conservée entre réessais) évite une seconde opération si la réponse
+      // est perdue puis renvoyée avec la même clé.
+      const result = idempotencyKey
+        ? await assistantApi.textTurn({ text }, idempotencyKey)
+        : await assistantApi.textTurn({ text })
       await refreshCurrent()
       const reply = typeof result?.reply === 'string' ? result.reply : ''
       return {
         outbound_messages: reply ? [{ body_text: reply }] : [],
         state: result?.state,
+        reply,
+        conversation_id: result?.conversation_id || null,
+        pending_confirmation_id: result?.pending_confirmation_id || null,
+        pending_kind: result?.pending_kind || null,
+        requires_confirmation: Boolean(result?.requires_confirmation),
+        requires_clarification: Boolean(result?.requires_clarification),
       }
     },
     [refreshCurrent],
@@ -1058,30 +1087,40 @@ export function StoreProvider({ children }) {
   const week = isLive ? selectedLiveWeek : demoWeek
   const weeks = isLive ? liveWeeks : WEEKS
 
-  const liveName =
-    auth.user?.display_name?.trim() ||
-    auth.user?.email?.split('@')[0] ||
-    'Mon commerce'
+  // L6-9 : nom du commerce et rôle lus sur le payload backend quand il les
+  // expose (objet business / adhésion), sinon replis neutres — jamais le
+  // préfixe de l'e-mail comme nom de commerce, jamais « Propriétaire »
+  // fabriqué pour un collaborateur.
+  const identity = resolveLiveIdentity({
+    user: auth.user,
+    business: auth.business,
+    businesses: auth.businesses,
+    memberships: auth.memberships,
+    yourRole: auth.yourRole,
+    business_name: auth.businessName,
+    businessId: auth.businessIds?.[0],
+  })
+  const liveBusiness = identity.business || {}
 
   const business = isLive
     ? {
-        name: liveName,
-        type: 'Non renseigné',
-        city: 'Non renseigné',
-        neighborhood: 'Non renseigné',
+        name: identity.businessName,
+        type: liveBusiness.sector || liveBusiness.type || 'Non renseigné',
+        city: liveBusiness.city || 'Non renseigné',
+        neighborhood: liveBusiness.neighborhood || 'Non renseigné',
         phone: auth.user?.phone_number || 'Non renseigné',
-        currency: 'FCFA (XOF)',
+        currency: liveBusiness.currency || 'FCFA (XOF)',
         language: 'Français',
-        timezone: 'Africa/Lomé',
+        timezone: liveBusiness.timezone || 'Africa/Lomé',
         workspace: 'Espace boutique',
       }
     : app.business
 
   const user = isLive
     ? {
-        name: liveName,
-        role: 'Propriétaire',
-        initials: initials(liveName),
+        name: identity.userName,
+        role: identity.roleLabel,
+        initials: initials(identity.userName),
         email: auth.user?.email || null,
       }
     : seedUser
@@ -1164,6 +1203,9 @@ export function StoreProvider({ children }) {
 
     // chargement
     dataStatus: live.status,
+    // L6-4 : seuil de pagination backend atteint — les lignes (et les totaux
+    // purement locaux) peuvent être incomplets.
+    transactionsPartial: isLive ? hasPartialTransactions(live.transactions) : false,
     dataError: live.error,
     loadedAt: live.loadedAt,
     refresh: refreshCurrent,
@@ -1250,24 +1292,32 @@ export function weekStats(state) {
       repaymentCount: null,
       salesDelta: week.salesDelta ?? 0,
       expensesDelta: week.expensesDelta ?? 0,
+      totalsSource: 'local',
+      partial: false,
       archived: true,
     }
   }
 
-  const current = statsForRange(state.transactions, week.start, week.end)
+  const localCurrent = statsForRange(state.transactions, week.start, week.end)
 
   // En démonstration, la semaine précédente provient des totaux archivés de demo.js
   // (le registre de démonstration ne contient qu'une semaine).
   if (state.mode === 'demo') {
     const previous = previousWeeks[0] || { sales: 0, expenses: 0 }
     return {
-      ...current,
-      salesDelta: percentDelta(current.sales, previous.sales),
-      expensesDelta: percentDelta(current.expenses, previous.expenses),
+      ...localCurrent,
+      salesDelta: percentDelta(localCurrent.sales, previous.sales),
+      expensesDelta: percentDelta(localCurrent.expenses, previous.expenses),
+      totalsSource: 'local',
+      partial: false,
       archived: false,
     }
   }
 
+  // L6-4 : en réel, les totaux monétaires de la semaine viennent du résumé
+  // backend quand il correspond à la période affichée ; le calcul local ne
+  // sert que de repli, signalé `partial` quand la pagination est atteinte.
+  const current = applyBackendWeeklyTotals(localCurrent, state.weeklySummary, week)
   const previousBounds = shiftWeek(week, -1)
   const previous = statsForRange(state.transactions, previousBounds.start, previousBounds.end)
 
@@ -1275,6 +1325,7 @@ export function weekStats(state) {
     ...current,
     salesDelta: percentDelta(current.sales, previous.sales),
     expensesDelta: percentDelta(current.expenses, previous.expenses),
+    partial: hasPartialTransactions(state.transactions) && current.totalsSource !== 'backend',
     archived: false,
   }
 }
@@ -1290,6 +1341,10 @@ export function monthStats(state) {
   return {
     ...current,
     bounds,
+    // Pas d'équivalent backend mensuel dans le résumé hebdomadaire : calcul
+    // local, signalé partiel au-delà du seuil de pagination (L6-4).
+    totalsSource: 'local',
+    partial: state.mode === 'live' && hasPartialTransactions(state.transactions),
     salesDelta: percentDelta(current.sales, previous.sales),
     expensesDelta: percentDelta(current.expenses, previous.expenses),
   }

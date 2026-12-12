@@ -53,6 +53,7 @@ export function AppShell({ children, drawerOpen, setDrawerOpen }) {
     enterLive,
     enterDemo,
     logout,
+    dispatch,
   } = useStore()
   const { path, navigate } = useRouter()
   const [periodOpen, setPeriodOpen] = useState(false)

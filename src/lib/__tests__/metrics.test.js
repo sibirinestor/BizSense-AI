@@ -2,6 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import {
   addDays,
+  applyBackendWeeklyTotals,
   bestSalesDay,
   dailySeriesForRange,
   inRange,
@@ -11,6 +12,7 @@ import {
   percentDelta,
   shiftWeek,
   statsForRange,
+  transactionsPartial,
   weekBounds,
 } from '../metrics.js'
 import { adaptTransaction } from '../adapters.js'
@@ -240,4 +242,70 @@ test('D1 retour accepté `retour_vente` réduit le CA sans être une dépense op
   assert.equal(stats.sales_gross, 10000)
   assert.equal(stats.returns, 3000)
   assert.equal(stats.sales_net, 7000)
+})
+
+test('L6-4 : les agrégats backend priment sur le recalcul local (période concordante)', () => {
+  const local = statsForRange(TX, '2026-11-23', '2026-11-29')
+  const weekly = {
+    week_start: '2026-11-23',
+    week_end: '2026-11-29',
+    activity: {
+      sales_gross: 99999,
+      returns: 9999,
+      sales_net: 90000,
+      collected_sales_total: 80000,
+      credit_sales_total: 10000,
+      repayments_total: 7000,
+      expense_total: 6000,
+      stock_purchase_total: 3000,
+      supplier_payment_total: 1000,
+      personal_withdrawal_total: 500,
+      transaction_count: 42,
+    },
+  }
+  const merged = applyBackendWeeklyTotals(local, weekly, { start: '2026-11-23', end: '2026-11-29' })
+  assert.equal(merged.totalsSource, 'backend')
+  assert.equal(merged.sales_gross, 99999)
+  assert.equal(merged.returns, 9999)
+  assert.equal(merged.sales_net, 90000)
+  assert.equal(merged.sales, 90000)
+  assert.equal(merged.creditSales, 10000)
+  assert.equal(merged.cashSales, 80000)
+  assert.equal(merged.repayments, 7000)
+  assert.equal(merged.expenses, 6000)
+  assert.equal(merged.stockPurchases, 3000)
+  assert.equal(merged.count, 42)
+  // Sémantique locale conservée, alimentée par les valeurs backend.
+  assert.equal(merged.moneyIn, 87000)
+  assert.equal(merged.net, 74000)
+  assert.equal(merged.totalOutflows, 6000 + 3000 + 1000 + 500)
+})
+
+test('L6-4 : résumé d’une autre semaine ignoré, champs absents jamais remplacés par zéro', () => {
+  const local = statsForRange(TX, '2026-11-23', '2026-11-29')
+  const otherWeek = applyBackendWeeklyTotals(
+    local,
+    { week_start: '2026-11-16', week_end: '2026-11-22', activity: { sales_gross: 1 } },
+    { start: '2026-11-23', end: '2026-11-29' },
+  )
+  assert.equal(otherWeek.totalsSource, 'local')
+  assert.equal(otherWeek.sales_gross, local.sales_gross)
+
+  const partial = applyBackendWeeklyTotals(local, { activity: { expense_total: 1234 } }, {
+    start: '2026-11-23',
+    end: '2026-11-29',
+  })
+  assert.equal(partial.totalsSource, 'backend')
+  assert.equal(partial.expenses, 1234)
+  assert.equal(partial.sales, local.sales)
+  assert.equal(partial.creditSales, local.creditSales)
+
+  assert.equal(applyBackendWeeklyTotals(local, null).totalsSource, 'local')
+})
+
+test('L6-4 : seuil de troncature à 200 opérations chargées', () => {
+  assert.equal(transactionsPartial(Array.from({ length: 199 }, (_, i) => ({ id: i }))), false)
+  assert.equal(transactionsPartial(Array.from({ length: 200 }, (_, i) => ({ id: i }))), true)
+  assert.equal(transactionsPartial([]), false)
+  assert.equal(transactionsPartial(undefined), false)
 })

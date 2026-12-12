@@ -1,10 +1,12 @@
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { Icon } from '../components/Icon.jsx'
 import ShopPhoto from '../components/ShopPhoto.jsx'
+import { VoicePendingCard } from '../components/voice/VoicePendingCard.jsx'
 import { PageHeader } from '../components/ui.jsx'
 import { useRouter } from '../lib/router.jsx'
-import { whatsappApi } from '../lib/api.js'
+import { assistantApi, newIdempotencyKey, whatsappApi } from '../lib/api.js'
 import { useStore } from '../lib/store.jsx'
+import { normalizeDraftText, resolveDraftKey, rotateDraft } from '../lib/textDraft.js'
 import { formatFCFA, formatNumber } from '../lib/format.js'
 import {
   SUPPORT_PHONE,
@@ -194,28 +196,65 @@ function LiveAssistant({ navigate }) {
     sendAssistantMessage,
     pendingSales,
     notify,
+    refresh,
     whatsappStatus,
   } = useStore()
   const [messages, setMessages] = useState([])
   const [text, setText] = useState('')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
+  // L6-5 : brouillon courant ({text,key}) conservé entre l'échec et le
+  // réessai pour renvoyer exactement la même clé d'idempotence. Tourné
+  // après succès ou dès qu'un autre texte est envoyé.
+  const draftRef = useRef(null)
+  const [failedText, setFailedText] = useState(null)
+  const [pending, setPending] = useState(null)
+  const [pendingBusy, setPendingBusy] = useState(false)
   const botNumber =
     formatPhoneNumber(whatsappStatus?.business_number) || WHATSAPP_NUMBER_DISPLAY
 
-  async function send(event) {
-    event.preventDefault()
-    const body = text.trim()
-    if (!body || busy) return
+  async function loadPendingCard(pendingId) {
+    try {
+      const detail = await assistantApi.pending(pendingId)
+      setPending({
+        id: detail.id,
+        prompt: detail.confirmation_prompt,
+        status: detail.status,
+        expiresAt: detail.expires_at,
+        payload: detail.payload,
+      })
+    } catch {
+      setPending({
+        id: pendingId,
+        prompt: 'Une opération attend votre confirmation.',
+        status: 'pending',
+        expiresAt: null,
+        payload: {},
+      })
+    }
+  }
 
-    const sentAt = clock()
-    setText('')
+  async function doSend(raw, { isRetry = false } = {}) {
+    const body = normalizeDraftText(raw)
+    if (!body || busy) return
+    const draft = resolveDraftKey(draftRef.current, body, newIdempotencyKey)
+    draftRef.current = draft
+
     setError('')
+    setFailedText(null)
     setBusy(true)
-    setMessages((list) => [...list, { id: `u-${Date.now()}`, role: 'user', text: body, at: sentAt }])
+    if (!isRetry) {
+      setText('')
+      setMessages((list) => [
+        ...list,
+        { id: `u-${Date.now()}`, role: 'user', text: body, at: clock() },
+      ])
+    }
 
     try {
-      const result = await sendAssistantMessage(body)
+      const result = await sendAssistantMessage(body, draft.key)
+      draftRef.current = rotateDraft()
+      setText('')
       const replies = (result?.outbound_messages || [])
         .map((m) => m.body_text)
         .filter((value) => value && value.trim())
@@ -240,12 +279,60 @@ function LiveAssistant({ navigate }) {
           },
         ])
       }
+      if (result?.pending_confirmation_id) {
+        await loadPendingCard(result.pending_confirmation_id)
+      } else {
+        setPending(null)
+      }
     } catch (err) {
+      // Réponse perdue ou échec réseau : le texte revient dans le champ et
+      // la même clé sera réutilisée au réessai (aucune seconde opération).
+      setText(body)
+      setFailedText(body)
       setError(err.message || 'Le message n’a pas pu être traité.')
       notify('Message non traité', err.message || 'Réessayez dans un instant.')
     } finally {
       setBusy(false)
     }
+  }
+
+  async function send(event) {
+    event.preventDefault()
+    await doSend(text)
+  }
+
+  async function decidePending(action) {
+    if (!pending || pendingBusy) return
+    setPendingBusy(true)
+    setError('')
+    try {
+      const result =
+        action === 'confirm'
+          ? await assistantApi.confirmPending(pending.id)
+          : await assistantApi.cancelPending(pending.id)
+      setPending(null)
+      if (result?.message) {
+        setMessages((list) => [
+          ...list,
+          { id: `a-${Date.now()}`, role: 'assistant', text: result.message, at: clock() },
+        ])
+      }
+      notify(
+        action === 'confirm' ? 'Opération confirmée' : 'Opération annulée',
+        result?.message || 'Vos opérations sont à jour.',
+      )
+      await refresh()
+    } catch (err) {
+      setError(err.message || 'L’action n’a pas pu être enregistrée.')
+      notify('Action impossible', err.message || 'Réessayez dans un instant.')
+    } finally {
+      setPendingBusy(false)
+    }
+  }
+
+  function editText(value) {
+    setText(value)
+    if (failedText && normalizeDraftText(value) !== failedText) setFailedText(null)
   }
 
   return (
@@ -312,7 +399,7 @@ function LiveAssistant({ navigate }) {
                   type="button"
                   className="prompt prompt--button"
                   key={prompt}
-                  onClick={() => setText(prompt)}
+                  onClick={() => editText(prompt)}
                 >
                   <span className="prompt__num">{String(i + 1).padStart(2, '0')}</span>
                   <div>
@@ -370,18 +457,39 @@ function LiveAssistant({ navigate }) {
                 ))
               )}
 
+              {pending && (
+                <VoicePendingCard
+                  pending={pending}
+                  busy={pendingBusy}
+                  onConfirm={() => decidePending('confirm')}
+                  onCancel={() => decidePending('cancel')}
+                />
+              )}
+
               {busy && <p className="chat__note">BizSense écrit…</p>}
               {error && (
-                <p className="chat__error" role="alert">
-                  {error}
-                </p>
+                <>
+                  <p className="chat__error" role="alert">
+                    {error}
+                  </p>
+                  {failedText && (
+                    <button
+                      type="button"
+                      className="btn btn--soft"
+                      onClick={() => doSend(failedText, { isRetry: true })}
+                      disabled={busy}
+                    >
+                      Réessayer l’envoi
+                    </button>
+                  )}
+                </>
               )}
 
               <form className="chat-composer" onSubmit={send}>
                 <input
                   className="input"
                   value={text}
-                  onChange={(e) => setText(e.target.value)}
+                  onChange={(e) => editText(e.target.value)}
                   placeholder="Vente de 12 500 FCFA de riz…"
                   aria-label="Message à l’assistant"
                   disabled={busy}

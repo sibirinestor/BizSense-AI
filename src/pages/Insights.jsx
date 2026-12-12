@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { Icon } from '../components/Icon.jsx'
-import { PageHeader, Stat } from '../components/ui.jsx'
+import { PageHeader, Skeleton, Stat } from '../components/ui.jsx'
 import { ArchivedState } from '../components/Archived.jsx'
 import { useRouter } from '../lib/router.jsx'
 import { creditsStats, dailySeries, useStore, weekStats } from '../lib/store.jsx'
@@ -26,6 +26,7 @@ export default function Insights() {
     isLive,
     transactions,
     dataError,
+    dataStatus,
     refresh,
     closes,
     analyses,
@@ -42,7 +43,7 @@ export default function Insights() {
   useEffect(() => {
     if (!isLive) return undefined
     let active = true
-    fetchWeeklySummary()
+    fetchWeeklySummary(week.start)
       .then(() => {
         if (active) setWeeklyError('')
       })
@@ -52,7 +53,7 @@ export default function Insights() {
     return () => {
       active = false
     }
-  }, [isLive, fetchWeeklySummary])
+  }, [isLive, fetchWeeklySummary, week.start])
   const weekly = weeklySummary
   const credits = creditsStats(store)
   const series = dailySeries(store)
@@ -106,6 +107,28 @@ export default function Insights() {
       }
     }
 
+    // L6-8 : chargement initial — jamais de statistiques à 0 FCFA affichées
+    // comme un résultat (même garde que la Vue d'ensemble).
+    if (dataStatus === 'loading' && !transactions.length) {
+      return (
+        <>
+          <PageHeader
+            eyebrow="Analyses"
+            title="Vos chiffres. Des constats clairs."
+            subtitle="Des constats clairs à partir des opérations de votre commerce, sans recommandation inventée."
+          />
+          <div className="mt-gap" aria-busy="true" aria-label="Chargement des analyses">
+            <Skeleton height={190} radius={18} />
+          </div>
+          <div className="grid grid--3 mt-gap" aria-busy="true">
+            <Skeleton height={118} radius={18} />
+            <Skeleton height={118} radius={18} />
+            <Skeleton height={118} radius={18} />
+          </div>
+        </>
+      )
+    }
+
     return (
       <>
         <PageHeader
@@ -113,6 +136,16 @@ export default function Insights() {
           title="Vos chiffres. Des constats clairs."
           subtitle="Des constats clairs à partir des opérations de votre commerce, sans recommandation inventée."
         />
+
+        {stats.partial && (
+          <div className="mode-banner" role="status">
+            <span className="badge badge--warn">Totaux partiels</span>
+            <p>
+              Plus de 200 opérations sont chargées : sans agrégats backend pour cette période,
+              les totaux affichés peuvent être incomplets.
+            </p>
+          </div>
+        )}
 
         {dataError && (
           <div className="mode-banner mode-banner--error" role="alert">

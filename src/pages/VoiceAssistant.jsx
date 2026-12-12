@@ -36,7 +36,7 @@ const DUPLICATE_TURN_MESSAGE =
  * réutilisent le service de confirmation du backend.
  */
 export default function VoiceAssistant() {
-  const { user, business, businessId, refresh } = useStore()
+  const { user, business, businessId, refresh, isLive } = useStore()
   const { navigate } = useRouter()
   const firstName = firstNameOf(user?.name) || firstNameOf(business?.name)
   const displayName = user?.name || business?.name || 'Ama'
@@ -178,6 +178,7 @@ export default function VoiceAssistant() {
   )
 
   const decide = async (action) => {
+    if (!isLive) return
     if (!pending || busy || busyRef.current) return
     busyRef.current = true
     setBusy(true)
@@ -223,6 +224,16 @@ export default function VoiceAssistant() {
 
   const sendTurn = useCallback(
     async ({ blob, durationMs, key }) => {
+      if (!isLive) {
+        // Mode aperçu : aucun appel live, aucune opération réelle créée.
+        setError({
+          code: 'demo_mode',
+          message:
+            'Mode aperçu : la dictée vocale est désactivée. Passez en mode réel pour enregistrer une opération.',
+          retryable: false,
+        })
+        return
+      }
       if (busyRef.current) return
       if (blob.size > MAX_UPLOAD_BYTES) {
         const info = describeVoiceError({ status: 413, data: { detail: 'audio_too_large' } })
@@ -398,6 +409,24 @@ export default function VoiceAssistant() {
     if (isRequesting) return 'Autorisez l’accès au microphone dans la boîte de dialogue du navigateur.'
     return 'Aucun son n’est capturé hors enregistrement.'
   })()
+
+  if (!isLive) {
+    // Mode aperçu : la voix ne doit jamais écrire sur le commerce réel.
+    return (
+      <div className="voice">
+        <div className="mode-banner" role="alert">
+          <span className="badge badge--soft">Mode aperçu</span>
+          <p>
+            La dictée vocale est désactivée en mode aperçu : rien de ce que vous dites ici ne
+            crée une opération réelle. Passez en mode réel pour enregistrer une vente.
+          </p>
+          <button type="button" className="btn btn--soft" onClick={leaveVoiceMode}>
+            Retour au tableau de bord
+          </button>
+        </div>
+      </div>
+    )
+  }
 
   return (
     <div className="voice">

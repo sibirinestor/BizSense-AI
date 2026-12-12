@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { Icon } from '../components/Icon.jsx'
 import ShopPhoto from '../components/ShopPhoto.jsx'
-import { PageHeader, Segmented, Stat } from '../components/ui.jsx'
+import { PageHeader, Segmented, Skeleton, Stat } from '../components/ui.jsx'
 import { useRouter } from '../lib/router.jsx'
 import { creditsStats, monthStats, useStore, weekStats } from '../lib/store.jsx'
 import { monthlySnapshot, previousWeeks } from '../data/demo.js'
@@ -28,6 +28,7 @@ export default function Reports() {
     isLive,
     transactions,
     dataError,
+    dataStatus,
     refresh,
     weeklySummary,
     fetchWeeklySummary,
@@ -42,7 +43,7 @@ export default function Reports() {
   useEffect(() => {
     if (!isLive) return undefined
     let active = true
-    fetchWeeklySummary()
+    fetchWeeklySummary(week.start)
       .then(() => {
         if (active) setSummaryError('')
       })
@@ -52,7 +53,7 @@ export default function Reports() {
     return () => {
       active = false
     }
-  }, [isLive, fetchWeeklySummary])
+  }, [isLive, fetchWeeklySummary, week.start])
 
   const monthly = mode === 'monthly'
   const overdue = creditInfo.overdueTotal
@@ -142,6 +143,29 @@ export default function Reports() {
     window.open(`https://wa.me/?text=${encodeURIComponent(text)}`, '_blank', 'noopener')
   }
 
+  // L6-8 : chargement initial — aucun rapport à 0 FCFA présenté comme final.
+  if (isLive && dataStatus === 'loading' && !transactions.length) {
+    return (
+      <>
+        <PageHeader
+          eyebrow="Rapports"
+          title="Les petits détails. La vue d’ensemble."
+          subtitle="Un résumé compréhensible, à garder et à partager."
+        />
+        <div aria-busy="true" aria-label="Chargement du rapport">
+          <Skeleton height={320} radius={18} />
+        </div>
+        <div className="grid grid--3 mt-gap" aria-busy="true">
+          <Skeleton height={118} radius={18} />
+          <Skeleton height={118} radius={18} />
+          <Skeleton height={118} radius={18} />
+        </div>
+      </>
+    )
+  }
+
+  const partialTotals = isLive && (monthly ? monthTotals.partial : stats.partial)
+
   return (
     <>
       <PageHeader
@@ -149,6 +173,16 @@ export default function Reports() {
         title="Les petits détails. La vue d’ensemble."
         subtitle="Un résumé compréhensible, à garder et à partager."
       />
+
+      {partialTotals && (
+        <div className="mode-banner" role="status">
+          <span className="badge badge--warn">Totaux partiels</span>
+          <p>
+            Plus de 200 opérations sont chargées : sans agrégats backend pour cette période,
+            les totaux du rapport peuvent être incomplets.
+          </p>
+        </div>
+      )}
 
       {isLive && dataError && (
         <div className="mode-banner mode-banner--error" role="alert">

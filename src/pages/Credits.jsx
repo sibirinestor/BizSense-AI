@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import { Icon } from '../components/Icon.jsx'
-import { EmptyState, PageHeader, Pagination, SearchField, Segmented, Stat } from '../components/ui.jsx'
+import { EmptyState, PageHeader, Pagination, SearchField, Segmented, Skeleton, Stat } from '../components/ui.jsx'
 import { ArchivedState } from '../components/Archived.jsx'
 import { useUI } from '../components/modals.jsx'
 import { useRouter } from '../lib/router.jsx'
@@ -14,16 +14,26 @@ import {
 } from '../lib/format.js'
 
 const PAGE_SIZE = 5
-const TODAY = toDate('2026-11-15')
 
-function daysLate(dueDate) {
-  const diff = Math.round((TODAY - toDate(dueDate)) / 86400000)
+// L6-7 : en réel, « aujourd'hui » est la vraie date du jour ; la démo garde
+// sa date d'ancrage du jeu de données (2026-11-15).
+function todayFor(isLive) {
+  if (!isLive) return toDate('2026-11-15')
+  const d = new Date()
+  d.setHours(0, 0, 0, 0)
+  return d
+}
+
+function daysLate(dueDate, today) {
+  const diff = Math.round((today - toDate(dueDate)) / 86400000)
   return diff
 }
 
 export default function Credits() {
   const store = useStore()
-  const { credits, isCurrentWeek, dispatch, notify, business, isLive, dataError, refresh } = store
+  const { credits, isCurrentWeek, dispatch, notify, business, isLive, dataError, dataStatus, refresh } = store
+  const loading = isLive && dataStatus === 'loading'
+  const today = todayFor(isLive)
   const stats = creditsStats(store)
   const { openRepayment, openAddTransaction } = useUI()
   const isMobile = useMediaQuery('(max-width: 860px)')
@@ -102,6 +112,27 @@ export default function Credits() {
       )}
     </>
   ) : null
+
+  if (loading) {
+    return (
+      <>
+        <PageHeader
+          eyebrow="Crédits clients"
+          title="De bonnes relations. Des comptes clairs."
+          subtitle="Sachez qui vous doit quoi, et relancez avec bienveillance."
+        />
+        {liveBanners}
+        <div className="grid grid--3 credits-stats" aria-busy="true" aria-label="Chargement des crédits">
+          <Skeleton height={118} radius={18} />
+          <Skeleton height={118} radius={18} />
+          <Skeleton height={118} radius={18} />
+        </div>
+        <div className="mt-gap">
+          <Skeleton height={320} radius={18} />
+        </div>
+      </>
+    )
+  }
 
   if (!isLive && !isCurrentWeek) {
     return (
@@ -318,8 +349,8 @@ export default function Credits() {
             <p className="detail__balance num">{formatFCFA(selected.balance)}</p>
             {selected.status === 'overdue' ? (
               <span className="badge badge--warn" style={{ alignSelf: 'flex-start', marginTop: 10 }}>
-                {daysLate(selected.dueDate) > 0
-                  ? `${daysLate(selected.dueDate)} jours de retard`
+                {daysLate(selected.dueDate, today) > 0
+                  ? `${daysLate(selected.dueDate, today)} jours de retard`
                   : 'Échéance aujourd’hui'}
               </span>
             ) : (

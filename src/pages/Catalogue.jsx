@@ -3,6 +3,7 @@ import { Icon } from '../components/Icon.jsx'
 import ShopPhoto from '../components/ShopPhoto.jsx'
 import { EmptyState, Modal, PageHeader, SearchField, Stat } from '../components/ui.jsx'
 import { useStore } from '../lib/store.jsx'
+import { buildProductPayload } from '../lib/productPayload.js'
 import { formatFCFA } from '../lib/format.js'
 
 const UNITS = ['pièce', 'kg', 'g', 'litre', 'cl', 'sac', 'carton', 'bidon', 'paquet', 'botte']
@@ -16,18 +17,6 @@ const EMPTY_FORM = {
   image_url: '',
   track_stock: false,
   quantity: '',
-}
-
-function priceValue(raw) {
-  const digits = String(raw).replace(/[^\d]/g, '')
-  return digits ? Number(digits) : null
-}
-
-function quantityValue(raw) {
-  const cleaned = String(raw ?? '').replace(/\s/g, '').replace(',', '.')
-  if (!cleaned) return null
-  const value = Number(cleaned)
-  return Number.isFinite(value) && value >= 0 ? value : null
 }
 
 function productInitials(name) {
@@ -138,20 +127,9 @@ export default function Catalogue() {
       return
     }
 
-    const payload = {
-      name,
-      category_id: form.category_id || null,
-      unit: form.unit.trim(),
-      purchase_price: priceValue(form.purchase_price),
-      sale_price: priceValue(form.sale_price),
-      image_url: form.image_url.trim() ? form.image_url.trim() : null,
-      track_stock: Boolean(form.track_stock),
-    }
-    if (editing === 'new') {
-      payload.initial_quantity = quantityValue(form.quantity)
-    } else {
-      payload.quantity = quantityValue(form.quantity)
-    }
+    // Création : `initial_quantity` autorisé. Modification : jamais
+    // `quantity` (rejetée par le backend) — seul `track_stock` est envoyé.
+    const payload = buildProductPayload(form, { isNew: editing === 'new' })
 
     setBusy(true)
     setFormError('')
@@ -529,7 +507,7 @@ export default function Catalogue() {
               Suivre le stock de ce produit
             </label>
           </div>
-          {form.track_stock && (
+          {form.track_stock && editing === 'new' && (
             <div className="field">
               <label htmlFor="product-quantity">Quantité en stock</label>
               <input
@@ -541,6 +519,11 @@ export default function Catalogue() {
                 placeholder="0"
               />
             </div>
+          )}
+          {form.track_stock && editing !== 'new' && (
+            <p className="tiny muted">
+              La quantité en stock n’est pas modifiable ici : elle est conservée telle quelle.
+            </p>
           )}
 
           {formError && (
