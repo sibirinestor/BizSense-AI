@@ -14,6 +14,7 @@ from __future__ import annotations
 
 from datetime import datetime, timezone
 from decimal import Decimal
+from uuid import uuid4
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -101,6 +102,132 @@ def create_movement(
             "movement_type": movement.movement_type,
             "quantity": str(quantity),
             "quantity_after": str(product.quantity),
+        },
+    )
+    return movement
+
+
+def create_traced_movement(
+    db: Session,
+    *,
+    product: Product,
+    actor: User,
+    request=None,
+    movement_type: str | None = None,
+    quantity: Decimal | None = None,
+    set_quantity_to: Decimal | None = None,
+    reason: str | None = None,
+    unit_cost: int | None = None,
+    occurred_at: datetime | None = None,
+    reference_id: str | None = None,
+    reference_type: str | None = None,
+) -> StockMovement:
+    """Mouvement tracé verrouillé (ajustement humain du stock).
+
+    Deux modes exclusifs, jamais les deux :
+    * delta explicite : ``movement_type`` (``in``/``out``, convention
+      existante) + ``quantity`` positive (le signe est porté par le type,
+      la colonne ``quantity`` a une contrainte ``> 0``) ;
+    * comptage d'inventaire : ``set_quantity_to`` — le delta est calculé
+      sous verrou produit et converti en ``in``/``out``.
+
+    Le verrou de ligne produit (``lock_instance``, comme
+    ``deduct_sale_stock``) est pris avant lecture de la quantité courante,
+    calcul du delta et écriture : quantité et mouvement sont appliqués
+    dans la transaction de l'appelant. L'acteur n'a pas de colonne sur
+    ``StockMovement`` : il est tracé par la ligne ``AuditLog`` créée ici
+    (même convention que ``create_movement``).
+    """
+    lock_instance(db, product)
+
+    reason_clean = (reason or "").strip() or None
+    if reason_clean is None:
+        raise StockServiceError("Le motif du mouvement est requis.", status_code=422)
+    if len(reason_clean) > 255:
+        raise StockServiceError("Le motif du mouvement est trop long.", status_code=422)
+
+    if not product.is_active:
+        raise StockServiceError("Produit inactif : mouvement de stock refusé.", status_code=409)
+    if not product.track_stock:
+        raise StockServiceError(
+            "Activez le suivi de stock de ce produit avant d'enregistrer un mouvement.",
+            status_code=409,
+        )
+
+    if set_quantity_to is not None:
+        if movement_type is not None or quantity is not None:
+            raise StockServiceError(
+                "Indiquez soit un delta (type + quantité), soit une quantité cible, pas les deux.",
+                status_code=422,
+            )
+        target = _as_decimal(set_quantity_to)
+        if target < 0:
+            raise StockServiceError("La quantité cible ne peut pas être négative.", status_code=422)
+        delta = target - _as_decimal(product.quantity)
+        if delta == 0:
+            raise StockServiceError(
+                "La quantité comptée est identique au stock actuel : aucun mouvement à enregistrer.",
+                status_code=422,
+            )
+        resolved_type = STOCK_MOVEMENT_IN if delta > 0 else STOCK_MOVEMENT_OUT
+        resolved_quantity = abs(delta)
+        mode = "set_quantity_to"
+    else:
+        if movement_type not in (STOCK_MOVEMENT_IN, STOCK_MOVEMENT_OUT):
+            raise StockServiceError("Type de mouvement invalide : 'in' ou 'out' attendu.", status_code=422)
+        resolved_type = movement_type
+        resolved_quantity = _as_decimal(quantity)
+        if resolved_quantity <= 0:
+            raise StockServiceError("La quantité doit être supérieure à zéro.", status_code=422)
+        mode = "delta"
+
+    ref_type = (reference_type or "").strip() or "stock_adjustment"
+    if len(ref_type) > 32:
+        raise StockServiceError("Le type de référence est trop long.", status_code=422)
+    ref_id = (reference_id or "").strip() or str(uuid4())
+    if len(ref_id) > 36:
+        raise StockServiceError("La référence du mouvement est trop longue.", status_code=422)
+
+    if resolved_type == STOCK_MOVEMENT_OUT:
+        if _as_decimal(product.quantity) < resolved_quantity:
+            raise StockServiceError(
+                f"Stock insuffisant pour {product.name} : "
+                f"{_as_decimal(product.quantity)} {product.unit} disponible(s).",
+                status_code=422,
+            )
+        product.quantity = _as_decimal(product.quantity) - resolved_quantity
+    else:
+        product.quantity = _as_decimal(product.quantity) + resolved_quantity
+
+    movement = StockMovement(
+        business_id=product.business_id,
+        product_id=product.id,
+        movement_type=resolved_type,
+        quantity=resolved_quantity,
+        unit_cost=unit_cost,
+        reason=reason_clean,
+        reference_type=ref_type,
+        reference_id=ref_id,
+        occurred_at=occurred_at or utcnow(),
+    )
+    db.add(movement)
+    db.flush()
+    record_audit(
+        db,
+        action="stock.movement",
+        resource_type="product",
+        resource_id=product.id,
+        business_id=product.business_id,
+        actor=actor,
+        request=request,
+        metadata={
+            "movement_type": movement.movement_type,
+            "quantity": str(resolved_quantity),
+            "quantity_after": str(product.quantity),
+            "reference_type": ref_type,
+            "reference_id": ref_id,
+            "mode": mode,
+            **({"set_quantity_to": str(_as_decimal(set_quantity_to))} if set_quantity_to is not None else {}),
         },
     )
     return movement

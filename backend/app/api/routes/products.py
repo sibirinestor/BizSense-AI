@@ -1,6 +1,9 @@
+from datetime import datetime
 from decimal import Decimal
+from typing import Literal
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Request
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
@@ -9,6 +12,7 @@ from app.api.pagination import page_limit, page_offset
 from app.core.rbac import Permission
 from app.models.catalog import Category, Product
 from app.models.merchant import User
+from app.schemas.amounts import MAX_MONEY_AMOUNT, MAX_QUANTITY
 from app.schemas.catalog import ProductCreate, ProductRead, ProductUpdate
 from app.services.authorization_service import (
     require_membership_permission,
@@ -16,7 +20,11 @@ from app.services.authorization_service import (
     resolve_business_id,
     scope_to_authorized_businesses,
 )
-from app.services.stock_service import set_initial_quantity
+from app.services.stock_service import (
+    StockServiceError,
+    create_traced_movement,
+    set_initial_quantity,
+)
 
 router = APIRouter(prefix="/api/products", tags=["products"])
 
@@ -34,6 +42,71 @@ def _validate_category_for_business(db: Session, current_user: User, business_id
         raise HTTPException(status_code=404, detail="Category not found")
     require_resource_business_access(db, current_user, category.business_id)
     return category
+
+
+class TracedStockMovementCreate(BaseModel):
+    """Ajustement de stock tracé : delta explicite OU quantité cible.
+
+    Un seul mode à la fois : ``movement_type`` + ``quantity`` (delta, le
+    signe est porté par ``in``/``out`` comme les mouvements existants), ou
+    ``set_quantity_to`` (comptage d'inventaire, delta calculé sous verrou).
+    Le motif est requis : c'est la trace métier du mouvement.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    movement_type: Literal["in", "out"] | None = None
+    quantity: Decimal | None = Field(default=None, gt=0, le=MAX_QUANTITY)
+    set_quantity_to: Decimal | None = Field(default=None, ge=0, le=MAX_QUANTITY)
+    reason: str = Field(..., min_length=1, max_length=255)
+    reference_id: str | None = Field(default=None, max_length=36)
+    reference_type: str | None = Field(default=None, max_length=32)
+    unit_cost: int | None = Field(default=None, ge=0, le=MAX_MONEY_AMOUNT)
+    occurred_at: datetime | None = None
+
+    @field_validator("reason")
+    @classmethod
+    def _validate_reason(cls, value: str) -> str:
+        cleaned = value.strip()
+        if not cleaned:
+            raise ValueError("reason is required")
+        return cleaned
+
+    @field_validator("reference_id", "reference_type")
+    @classmethod
+    def _strip_optional(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        return value.strip() or None
+
+    @model_validator(mode="after")
+    def _exactly_one_mode(self) -> "TracedStockMovementCreate":
+        if self.set_quantity_to is not None:
+            if self.movement_type is not None or self.quantity is not None:
+                raise ValueError("Provide either movement_type+quantity or set_quantity_to, not both")
+        elif self.movement_type is None or self.quantity is None:
+            raise ValueError("movement_type and quantity are required, or provide set_quantity_to")
+        return self
+
+
+class TracedStockMovementRead(BaseModel):
+    """Mouvement créé + stock résultant. ``actor_user_id`` est l'acteur
+    authentifié tracé dans le journal d'audit du mouvement (``StockMovement``
+    n'a pas de colonne acteur ; voir ``create_traced_movement``)."""
+
+    id: str
+    business_id: str
+    product_id: str
+    movement_type: str
+    quantity: Decimal
+    unit_cost: int | None = None
+    reason: str | None = None
+    reference_type: str | None = None
+    reference_id: str | None = None
+    occurred_at: datetime
+    created_at: datetime
+    quantity_after: Decimal
+    actor_user_id: str
 
 
 @router.get("", response_model=list[ProductRead])
@@ -115,6 +188,70 @@ def get_product(
         raise HTTPException(status_code=404, detail="Product not found")
     require_resource_business_access(db, current_user, product.business_id)
     return ProductRead.model_validate(product)
+
+
+@router.post(
+    "/{product_id}/stock-movements",
+    response_model=TracedStockMovementRead,
+    status_code=201,
+)
+def create_stock_movement(
+    product_id: str,
+    payload: TracedStockMovementCreate,
+    request: Request,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_verified_user),
+) -> TracedStockMovementRead:
+    """Enregistre un ajustement de stock tracé (perte, casse, comptage, réception).
+
+    Même garde que les écritures produit : accès business (404 sans fuite
+    pour un tiers), puis permission d'adhésion ``FINANCE_WRITE`` (403 pour
+    un viewer). Le verrou produit et le calcul du delta sont dans
+    ``create_traced_movement`` ; aucun PATCH nu de quantité n'est ajouté.
+    """
+    product = db.get(Product, product_id)
+    if product is None:
+        raise HTTPException(status_code=404, detail="Product not found")
+    require_resource_business_access(db, current_user, product.business_id)
+    require_membership_permission(db, current_user, product.business_id, Permission.FINANCE_WRITE)
+
+    try:
+        movement = create_traced_movement(
+            db,
+            product=product,
+            actor=current_user,
+            request=request,
+            movement_type=payload.movement_type,
+            quantity=payload.quantity,
+            set_quantity_to=payload.set_quantity_to,
+            reason=payload.reason,
+            unit_cost=payload.unit_cost,
+            occurred_at=payload.occurred_at,
+            reference_id=payload.reference_id,
+            reference_type=payload.reference_type,
+        )
+    except StockServiceError as exc:
+        db.rollback()
+        raise HTTPException(status_code=exc.status_code, detail=exc.message) from exc
+
+    quantity_after = Decimal(str(product.quantity))
+    db.commit()
+    db.refresh(movement)
+    return TracedStockMovementRead(
+        id=movement.id,
+        business_id=movement.business_id,
+        product_id=movement.product_id,
+        movement_type=movement.movement_type,
+        quantity=Decimal(str(movement.quantity)),
+        unit_cost=movement.unit_cost,
+        reason=movement.reason,
+        reference_type=movement.reference_type,
+        reference_id=movement.reference_id,
+        occurred_at=movement.occurred_at,
+        created_at=movement.created_at,
+        quantity_after=quantity_after,
+        actor_user_id=current_user.id,
+    )
 
 
 @router.patch("/{product_id}", response_model=ProductRead)
