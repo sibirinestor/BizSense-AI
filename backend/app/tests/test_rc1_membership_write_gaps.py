@@ -477,3 +477,42 @@ def test_collaborator_member_can_write_categories(raw_client, db_session):
     )
     assert patched.status_code == 200, patched.text
     assert patched.json()["name"] == "Catégorie renommée"
+
+
+# --- Reconciliations close (REG-C2, complément orchestrateur) ---
+
+
+def test_viewer_member_cannot_close_account(raw_client, db_session):
+    owner, viewer, collaborator = _setup(raw_client)
+    account = _account(raw_client, owner)
+    payload = {
+        "account_id": account["id"],
+        "close_date": "2026-12-10",
+        "declared_balance": 1000,
+    }
+    params = {"business_id": owner["business_id"]}
+
+    denied = raw_client.post(
+        "/api/reconciliations",
+        params=params,
+        json=payload,
+        headers={**viewer["headers"], "Idempotency-Key": "viewer-close-01"},
+    )
+    assert denied.status_code == 403, denied.text
+
+    # La matrice d'adhésion n'accorde RECONCILIATION_WRITE qu'à
+    # owner/admin/manager : un collaborator est refusé (403), l'owner passe.
+    assert raw_client.post(
+        "/api/reconciliations",
+        params=params,
+        json=payload,
+        headers={**collaborator["headers"], "Idempotency-Key": "collab-close-01"},
+    ).status_code == 403
+
+    allowed = raw_client.post(
+        "/api/reconciliations",
+        params=params,
+        json=payload,
+        headers={**owner["headers"], "Idempotency-Key": "owner-close-001"},
+    )
+    assert allowed.status_code == 201, allowed.text

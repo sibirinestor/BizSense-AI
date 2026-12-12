@@ -13,7 +13,11 @@ from app.schemas.reconciliation import (
     DailyCloseRead,
     ReconciliationReport,
 )
-from app.services.authorization_service import get_user_business_ids, resolve_business_id
+from app.services.authorization_service import (
+    get_user_business_ids,
+    require_membership_permission,
+    resolve_business_id,
+)
 from app.services.reconciliation_report_service import build_reconciliation_report
 from app.services.reconciliation_service import (
     ReconciliationServiceError,
@@ -121,6 +125,9 @@ def close_account_endpoint(
     current_user: User = Depends(require_permission(Permission.RECONCILIATION_WRITE)),
 ) -> DailyCloseRead:
     resolved = resolve_business_id(db, current_user, business_id)
+    # REG-C2 (complément) : la clôture est une écriture financière ; le rôle
+    # global seul ne suffit pas, l'adhésion au commerce fait foi.
+    require_membership_permission(db, current_user, resolved, Permission.RECONCILIATION_WRITE)
     account = _account_for_business(db, business_id=resolved, account_id=payload.account_id)
     try:
         close, created = close_account(
