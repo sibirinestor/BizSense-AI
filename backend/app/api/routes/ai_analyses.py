@@ -11,7 +11,11 @@ from app.schemas.financial_analysis import (
     MerchantAIAnalysisRead,
 )
 from app.services.financial_analysis_service import to_merchant_read_model
-from app.services.authorization_service import get_user_business_ids, resolve_business_id
+from app.services.authorization_service import (
+    get_user_business_ids,
+    require_membership_permission,
+    resolve_business_id,
+)
 from app.services.financial_analysis_service import (
     AIAnalysisServiceError,
     explain_reconciliation,
@@ -38,6 +42,10 @@ def explain_reconciliation_endpoint(
     current_user: User = Depends(require_permission(Permission.AI_ANALYSIS_WRITE)),
 ) -> AIAnalysisRead:
     resolved = resolve_business_id(db, current_user, business_id)
+    # MEDIUM-1 (revue f25b8dd) : génération d'analyse IA = écriture payante
+    # sur le commerce cible ; l'adhésion fait foi, pas le rôle global seul
+    # (un viewer membre ne doit ni créer d'analyse ni dépenser le quota).
+    require_membership_permission(db, current_user, resolved, Permission.AI_ANALYSIS_WRITE)
     try:
         execution = explain_reconciliation(
             db,

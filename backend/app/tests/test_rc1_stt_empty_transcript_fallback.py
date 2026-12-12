@@ -43,6 +43,19 @@ def test_all_empty_returns_empty_without_extra_calls():
     assert primary.calls == 1 and secondary.calls == 1
 
 
+def test_empty_fallback_only_once_with_three_providers():
+    primary = _Fake("primaire", "")
+    secondary = _Fake("secours", "")
+    tertiary = _Fake("troisieme", "jamais appelé pour vide")
+    provider = FallbackTranscriptionProvider([primary, secondary, tertiary])
+    result = asyncio.run(
+        provider.transcribe(audio_bytes=b"audio", mime_type="audio/ogg", filename="n", language="fr")
+    )
+    assert result.text == ""
+    assert primary.calls == 1 and secondary.calls == 1
+    assert tertiary.calls == 0
+
+
 def test_non_empty_primary_never_calls_secondary():
     primary = _Fake("primaire", "bonjour")
     secondary = _Fake("secours", "autre chose")

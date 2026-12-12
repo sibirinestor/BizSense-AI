@@ -339,6 +339,11 @@ async def create_voice_turn(
                 external_message_id=idempotency_key,
             )
 
+            # MEDIUM-4 (revue f25b8dd) : le pipeline pose l'état IDLE sur
+            # échec de transcription même au milieu d'une clarification ;
+            # on restaure l'état d'avant-tour sur ce chemin pour ne pas
+            # orpheliner le contexte (le pending reste, lui, en base).
+            prior_conversation_state = conversation.state
             try:
                 result = await process_inbound_message(
                     db,
@@ -381,6 +386,7 @@ async def create_voice_turn(
             ):
                 # Le pipeline a déjà répondu avec une explication : on la renvoie
                 # sans exposer l'erreur technique du fournisseur.
+                conversation.state = prior_conversation_state
                 reply = "\n\n".join(
                     message.body_text for message in result.outbound_messages if message.body_text
                 )
@@ -391,8 +397,9 @@ async def create_voice_turn(
                     "state": conversation.state.value,
                     "transcript": None,
                 }
-                # REG-M22 : échec provider AVANT toute écriture métier (aucune
-                # transcription, aucune opération). Ne pas mémoriser le 502
+                # REG-M22 : échec provider AVANT toute écriture financière
+                # (aucune transcription, aucune opération ; l'état de
+                # conversation est restauré juste au-dessus). Ne pas mémoriser le 502
                 # comme un tour complété 24 h : la clé redevient réutilisable
                 # (reject_turn), le rejeu reprend le message non PROCESSED.
                 # Le pipeline a marqué ce message entrant PROCESSED malgré

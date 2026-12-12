@@ -516,3 +516,29 @@ def test_viewer_member_cannot_close_account(raw_client, db_session):
         headers={**owner["headers"], "Idempotency-Key": "owner-close-001"},
     )
     assert allowed.status_code == 201, allowed.text
+
+
+# --- AI analyses (revue f25b8dd, MEDIUM-1) ---
+
+
+def test_viewer_member_cannot_generate_paid_ai_analysis(raw_client, db_session):
+    owner, viewer, _ = _setup(raw_client)
+    params = {"business_id": owner["business_id"]}
+
+    denied = raw_client.post(
+        "/api/ai/explain-reconciliation",
+        params=params,
+        json={"close_id": "close-inexistante"},
+        headers={**viewer["headers"], "Idempotency-Key": "viewer-ai-001"},
+    )
+    assert denied.status_code == 403, denied.text
+
+    # L'owner passe le garde d'adhésion : l'erreur suivante vient du service
+    # (clôture introuvable), jamais d'un 403 d'autorisation.
+    allowed = raw_client.post(
+        "/api/ai/explain-reconciliation",
+        params=params,
+        json={"close_id": "close-inexistante"},
+        headers={**owner["headers"], "Idempotency-Key": "owner-ai-0001"},
+    )
+    assert allowed.status_code != 403, allowed.text
