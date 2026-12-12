@@ -1,7 +1,8 @@
-import { useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Icon } from '../components/Icon.jsx'
 import ShopPhoto from '../components/ShopPhoto.jsx'
 import { VoicePendingCard } from '../components/voice/VoicePendingCard.jsx'
+import { useUI } from '../components/modals.jsx'
 import { PageHeader } from '../components/ui.jsx'
 import { useRouter } from '../lib/router.jsx'
 import { assistantApi, newIdempotencyKey, whatsappApi } from '../lib/api.js'
@@ -199,6 +200,7 @@ function LiveAssistant({ navigate }) {
     refresh,
     whatsappStatus,
   } = useStore()
+  const { openAddTransaction } = useUI()
   const [messages, setMessages] = useState([])
   const [text, setText] = useState('')
   const [busy, setBusy] = useState(false)
@@ -221,6 +223,12 @@ function LiveAssistant({ navigate }) {
   async function loadPendingCard(pendingId) {
     try {
       const detail = await assistantApi.pending(pendingId)
+      // REG-L1 : après modification/confirmation via la modale, ne pas
+      // réafficher un aperçu qui n'est plus en attente.
+      if (detail.status && detail.status !== 'pending') {
+        setPending(null)
+        return
+      }
       setPending({
         id: detail.id,
         prompt: detail.confirmation_prompt,
@@ -238,6 +246,16 @@ function LiveAssistant({ navigate }) {
       })
     }
   }
+
+  useEffect(() => {
+    const onPendingChanged = (event) => {
+      const changedId = event?.detail?.pendingId
+      if (changedId) loadPendingCard(changedId)
+    }
+    window.addEventListener('bizsense:pending-changed', onPendingChanged)
+    return () => window.removeEventListener('bizsense:pending-changed', onPendingChanged)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
 
   async function doSend(raw, { isRetry = false } = {}) {
     const body = normalizeDraftText(raw)
@@ -469,6 +487,9 @@ function LiveAssistant({ navigate }) {
                   busy={pendingBusy}
                   onConfirm={() => decidePending('confirm')}
                   onCancel={() => decidePending('cancel')}
+                  onModify={() =>
+                    openAddTransaction({ draft: pending.payload, pendingId: pending.id })
+                  }
                 />
               )}
 

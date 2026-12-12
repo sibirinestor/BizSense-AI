@@ -7,6 +7,7 @@ import { HistoryList } from '../components/voice/HistoryList.jsx'
 import { VoiceComposer } from '../components/voice/VoiceComposer.jsx'
 import { VoicePendingCard } from '../components/voice/VoicePendingCard.jsx'
 import { VoiceTurn } from '../components/voice/VoiceTurn.jsx'
+import { useUI } from '../components/modals.jsx'
 import { assistantApi } from '../lib/api.js'
 import { readLastClassicPath } from '../lib/interfaceMode.js'
 import { useRouter } from '../lib/router.jsx'
@@ -37,6 +38,7 @@ const DUPLICATE_TURN_MESSAGE =
  */
 export default function VoiceAssistant() {
   const { user, business, businessId, refresh, isLive } = useStore()
+  const { openAddTransaction } = useUI()
   const { navigate } = useRouter()
   const firstName = firstNameOf(user?.name) || firstNameOf(business?.name)
   const displayName = user?.name || business?.name || 'Ama'
@@ -99,6 +101,12 @@ export default function VoiceAssistant() {
   const loadPending = useCallback(async (pendingId) => {
     try {
       const detail = await assistantApi.pending(pendingId)
+      // REG-L1 : un aperçu modifié/confirmé via la modale ne doit pas
+      // rester affiché avec son ancien contenu.
+      if (detail.status && detail.status !== 'pending') {
+        setPending(null)
+        return
+      }
       setPending({
         id: detail.id,
         prompt: detail.confirmation_prompt,
@@ -110,6 +118,15 @@ export default function VoiceAssistant() {
       setPending(null)
     }
   }, [])
+
+  useEffect(() => {
+    const onPendingChanged = (event) => {
+      const changedId = event?.detail?.pendingId
+      if (changedId) loadPending(changedId)
+    }
+    window.addEventListener('bizsense:pending-changed', onPendingChanged)
+    return () => window.removeEventListener('bizsense:pending-changed', onPendingChanged)
+  }, [loadPending])
 
   useEffect(() => {
     let cancelled = false
@@ -599,6 +616,9 @@ export default function VoiceAssistant() {
                   busy={busy}
                   onConfirm={() => decide('confirm')}
                   onCancel={() => decide('cancel')}
+                  onModify={() =>
+                    openAddTransaction({ draft: pending.payload, pendingId: pending.id })
+                  }
                 />
               ) : null}
 
