@@ -62,7 +62,13 @@ def upgrade() -> None:
             "transactions",
             sa.Column("supplier_id", sa.String(36), nullable=True),
         )
-    if "fk_transactions_supplier_id" not in _fk_names("transactions"):
+    # SQLite ne sait pas ajouter une contrainte FK après coup (batch requis
+    # et fragile sur les contraintes historiques sans nom) : même pattern
+    # que 0020 — sur les bases SQLite de test, la FK est déclarée dans le
+    # modèle ORM (create_all) ; PostgreSQL reçoit la contrainte ici.
+    if op.get_bind().dialect.name == "sqlite":
+        pass
+    elif "fk_transactions_supplier_id" not in _fk_names("transactions"):
         op.create_foreign_key(
             "fk_transactions_supplier_id",
             "transactions",
@@ -82,6 +88,14 @@ def downgrade() -> None:
         return
     if _has_index("transactions", "ix_transactions_supplier_id"):
         op.drop_index("ix_transactions_supplier_id", table_name="transactions")
+    if op.get_bind().dialect.name == "sqlite":
+        # La table migrée porte la FK (recréations batch historiques) :
+        # DROP COLUMN nu échoue (« unknown column in foreign key ») —
+        # la recopie batch retire colonne et FK ensemble.
+        if _has_column("transactions", "supplier_id"):
+            with op.batch_alter_table("transactions") as batch_op:
+                batch_op.drop_column("supplier_id")
+        return
     if "fk_transactions_supplier_id" in _fk_names("transactions"):
         op.drop_constraint(
             "fk_transactions_supplier_id", "transactions", type_="foreignkey"
