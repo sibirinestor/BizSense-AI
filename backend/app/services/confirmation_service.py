@@ -23,6 +23,7 @@ from app.models.catalog import Product
 from app.models.finance import Customer, CustomerReceivable, PendingConfirmation, Transaction
 from app.models.merchant import FinancialAccount
 from app.models.sales import Sale
+from app.models.suppliers import Supplier
 from app.models.stock import STOCK_MOVEMENT_IN, StockMovement
 from app.schemas.transaction import PendingConfirmationPayload, TransactionOperationDraft
 from app.services.db_locking import lock_instance
@@ -111,6 +112,34 @@ def get_or_create_customer(db: Session, *, business_id: str, customer_name: str)
     db.add(customer)
     db.flush()
     return customer
+
+
+def get_or_create_supplier(db: Session, *, business_id: str, supplier_name: str) -> Supplier | None:
+    """REG-M19 : persiste le fournisseur extrait, comme le client l'est.
+
+    Même patron que ``get_or_create_customer`` (nom normalisé, scopé
+    business, unicité ``uq_suppliers_business_name``). La ligne ``Supplier``
+    est persistée puis liée à la transaction par les appelants via
+    ``Transaction.supplier_id`` (Lot 4b, posé après flush comme le
+    mouvement de stock), sans créer de ``SupplierDebt`` — un
+    achat/paiement comptant ne doit pas inventer une dette. Retourne
+    ``None`` si le nom est vide après normalisation.
+    """
+    cleaned = (supplier_name or "").strip()
+    normalized = _normalize_name(cleaned)
+    if not normalized:
+        return None
+    supplier = db.execute(
+        select(Supplier).where(
+            Supplier.business_id == business_id, Supplier.normalized_name == normalized
+        )
+    ).scalars().first()
+    if supplier:
+        return supplier
+    supplier = Supplier(business_id=business_id, name=cleaned, normalized_name=normalized)
+    db.add(supplier)
+    db.flush()
+    return supplier
 
 
 def get_open_receivable(db: Session, *, business_id: str, customer_id: str) -> CustomerReceivable | None:
@@ -381,6 +410,20 @@ def _confirmation_summary(transactions: list[Transaction]) -> str:
     return "\n".join(lines)
 
 
+def _clean_preview_description(description: str) -> str:
+    """Description lisible : retire les segments « Précision: … » accumulés
+    par les fusions de clarifications (montant et moyen sont déjà affichés
+    sur leurs propres lignes de l'aperçu)."""
+    cleaned = re.sub(
+        r"\s*Précision(?:\s*\([^)]*\))?\s*:\s*[^.]*",
+        "",
+        description or "",
+    )
+    cleaned = re.sub(r"\s{2,}", " ", cleaned)
+    cleaned = re.sub(r"\s+([.,;:])", r"\1", cleaned).strip(" .")
+    return cleaned.strip()
+
+
 def build_preview_message(payload: PendingConfirmationPayload, intro: str | None = None) -> str:
     lines: list[str] = []
     if intro:
@@ -406,8 +449,9 @@ def build_preview_message(payload: PendingConfirmationPayload, intro: str | None
                 "   Ce transfert déplace de l'argent entre tes comptes. "
                 "Il ne constitue ni une vente ni une dépense."
             )
-        if op.description:
-            lines.append(f"   Description : {op.description}")
+        _description = _clean_preview_description(op.description) if op.description else ""
+        if _description:
+            lines.append(f"   Description : {_description}")
     lines.append("")
     lines.append("Réponds avec :")
     lines.append("1. Confirmer")
@@ -464,6 +508,12 @@ class AppliedOperation:
     counter_account: FinancialAccount | None = None
     receivable: CustomerReceivable | None = None
     customer: Customer | None = None
+    # REG-M19 : fournisseur persisté (ligne Supplier), lié à la transaction
+    # créée par l'appelant via ``tx.supplier_id`` après flush (Lot 4b).
+    supplier: Supplier | None = None
+    # REG-H5 : mouvement d'entrée créé par un achat de stock, en attente du
+    # ``reference_id`` de la transaction (créée par l'appelant après coup).
+    stock_movement: StockMovement | None = None
 
 
 def _account_deltas(op: TransactionOperationDraft) -> list[tuple[str, int]]:
@@ -479,7 +529,7 @@ def _account_deltas(op: TransactionOperationDraft) -> list[tuple[str, int]]:
 
 def _apply_stock_purchase_increase(
     db: Session, *, business_id: str, op: TransactionOperationDraft
-) -> None:
+) -> StockMovement | None:
     """FIN-2 borné : un achat de stock explicite entre au stock, sinon rien.
 
     Conditions cumulatives : le parseur déterministe identifie produit +
@@ -488,14 +538,21 @@ def _apply_stock_purchase_increase(
     du commerce correspond. Tout autre cas (produit inconnu ou ambigu,
     montant incohérent, parseur muet) : l'argent est enregistré par
     l'appelant, le stock ne bouge pas — jamais de quantité inventée.
+
+    Retourne le mouvement créé (flushed), ou ``None`` si le stock ne bouge
+    pas. La transaction d'achat n'existe pas encore chez les appelants :
+    ils doivent poser ``movement.reference_id = tx.id`` (dans la même
+    transaction/savepoint) juste après avoir flushé la transaction —
+    REG-H5, sinon l'annulation de l'achat reste irréalisable (garde
+    ``reference_id == tx.id`` de ``cancel_transaction``).
     """
     try:
         from app.ai.sale_extraction import parse_product_phrase
     except Exception:  # noqa: BLE001 - le stock ne doit jamais bloquer l'écriture d'argent
-        return
+        return None
     text = (op.description or op.raw_excerpt or "").strip()
     if not text or not op.amount:
-        return
+        return None
     candidates = [text]
     digit_match = re.search(r"\d", text)
     if digit_match:
@@ -510,16 +567,16 @@ def _apply_stock_purchase_increase(
             line = parsed
             break
     if line is None or line.quantity is None or line.quantity <= 0:
-        return
+        return None
     quantity: Decimal = line.quantity
     coherent = (line.line_total is not None and line.line_total == op.amount) or (
         line.unit_price is not None and quantity * line.unit_price == op.amount
     )
     if not coherent:
-        return
+        return None
     normalized = _normalize_name(line.product_text)
     if not normalized:
-        return
+        return None
     matches = (
         db.execute(
             select(Product).where(
@@ -532,29 +589,32 @@ def _apply_stock_purchase_increase(
         .all()
     )
     if len(matches) != 1:
-        return
+        return None
     product = matches[0]
     if not product.track_stock:
-        return
+        return None
     product = lock_instance(db, product)
     product.quantity = Decimal(product.quantity or 0) + quantity
     unit_cost = line.unit_price
     if unit_cost is None and quantity > 0:
         per_unit = Decimal(op.amount) / quantity
         unit_cost = int(per_unit) if per_unit == int(per_unit) else None
-    db.add(
-        StockMovement(
-            business_id=business_id,
-            product_id=product.id,
-            movement_type=STOCK_MOVEMENT_IN,
-            quantity=quantity,
-            unit_cost=unit_cost,
-            reason="Achat de stock confirmé",
-            reference_type="stock_purchase",
-            reference_id=None,
-        )
+    movement = StockMovement(
+        business_id=business_id,
+        product_id=product.id,
+        movement_type=STOCK_MOVEMENT_IN,
+        quantity=quantity,
+        unit_cost=unit_cost,
+        reason="Achat de stock confirmé",
+        reference_type="stock_purchase",
+        # REG-H5 : la transaction d'achat est créée par l'appelant après ce
+        # mouvement ; il pose reference_id = tx.id avant la fin du savepoint.
+        reference_id=None,
+        occurred_at=op.occurred_at,
     )
+    db.add(movement)
     db.flush()
+    return movement
 
 
 def apply_operation_to_accounts(
@@ -615,7 +675,23 @@ def apply_operation_to_accounts(
             "settled" if applied.receivable.outstanding_amount == 0 else "partially_paid"
         )
     elif op.transaction_type == TransactionType.STOCK_PURCHASE:
-        _apply_stock_purchase_increase(db, business_id=business_id, op=op)
+        applied.stock_movement = _apply_stock_purchase_increase(
+            db, business_id=business_id, op=op
+        )
+
+    # REG-M19 : le fournisseur extrait (vu dans l'aperçu) ne doit pas être
+    # perdu à la confirmation. L'extraction pose supplier_name (et
+    # counterparty_name en repli) sur achat de stock / paiement fournisseur.
+    supplier_label = op.supplier_name
+    if not supplier_label and op.transaction_type in {
+        TransactionType.STOCK_PURCHASE,
+        TransactionType.SUPPLIER_PAYMENT,
+    }:
+        supplier_label = op.counterparty_name
+    if supplier_label:
+        applied.supplier = get_or_create_supplier(
+            db, business_id=business_id, supplier_name=supplier_label
+        )
     return applied
 
 
@@ -708,6 +784,21 @@ def confirm_pending(db: Session, *, pending: PendingConfirmation, now: datetime 
                 )
                 db.add(tx)
                 db.flush()
+                if applied.supplier is not None:
+                    # Lot 4b : même patron que le mouvement de stock ci-dessous —
+                    # la liaison est posée après flush de la transaction, dans
+                    # le même savepoint (rollback annule les deux ensemble).
+                    tx.supplier_id = applied.supplier.id
+                    db.flush()
+                if applied.stock_movement is not None:
+                    # REG-H5 : la transaction vient d'exister (flush) dans le
+                    # même savepoint que le mouvement d'entrée de stock créé
+                    # plus haut. On le référence maintenant, sinon
+                    # cancel_transaction ne retrouve jamais le mouvement lié
+                    # (reference_id == tx.id) et refuse toujours en 409.
+                    # Le rollback du savepoint annule les deux ensemble.
+                    applied.stock_movement.reference_id = tx.id
+                    db.flush()
                 created_transactions.append(tx)
 
             pending.status = PendingConfirmationStatus.CONFIRMED

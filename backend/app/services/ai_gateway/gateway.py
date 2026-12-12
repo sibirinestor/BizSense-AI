@@ -541,9 +541,9 @@ async def execute_http_call(
         # Aucun appel réseau, aucune réservation : refus de politique locale.
         raise AIRequestRejected("AI model is not allowed by the gateway configuration")
     if not model_allowed_for_feature(model, effective_feature):
-        # Le registre déclare les fonctionnalités du modèle : refus avant
-        # toute réservation et tout appel réseau (comportement inchangé
-        # quand aucune fonctionnalité n'est déclarée).
+        # Contrôle par fonctionnalité fail-closed (REG-M32) : refus avant
+        # toute réservation et tout appel réseau, y compris quand le
+        # modèle ne déclare aucune fonctionnalité dans le registre.
         raise AIRequestRejected(
             "AI model is not allowed for the requested feature"
         )

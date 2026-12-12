@@ -212,6 +212,11 @@ function LiveAssistant({ navigate }) {
   const [pendingBusy, setPendingBusy] = useState(false)
   const botNumber =
     formatPhoneNumber(whatsappStatus?.business_number) || WHATSAPP_NUMBER_DISPLAY
+  // REG-M33 : le canal réel peut être Cloud, Baileys ou Hybrid ; seul
+  // cloud_configured masquait la liaison sur Baileys/Hybrid.
+  const messagingConfigured = Boolean(
+    whatsappStatus?.messaging_configured ?? whatsappStatus?.cloud_configured,
+  )
 
   async function loadPendingCard(pendingId) {
     try {
@@ -343,33 +348,34 @@ function LiveAssistant({ navigate }) {
         subtitle="Chaque message suit les mêmes règles que votre registre."
       />
 
-      <div className={`connected${whatsappStatus?.cloud_configured ? '' : ' connected--warn'}`}>
+      <div className={`connected${messagingConfigured ? '' : ' connected--warn'}`}>
         <span className="connected__badge">
-          <span className={`dot ${whatsappStatus?.cloud_configured ? 'dot--ok' : 'dot--warn'}`} />
-          {whatsappStatus?.cloud_configured
+          <span className={`dot ${messagingConfigured ? 'dot--ok' : 'dot--warn'}`} />
+          {messagingConfigured
             ? 'WhatsApp connecté'
             : 'Aperçu · WhatsApp non connecté'}
         </span>
         <div>
           <p className="connected__phone">{botNumber}</p>
           <p className="connected__text">
-            {whatsappStatus?.cloud_configured
+            {messagingConfigured
               ? 'Canal automatisé BizSense AI · vos messages texte et vocaux sont reçus en toute sécurité et traités automatiquement.'
               : 'Canal automatisé BizSense AI · aperçu. Aucun message WhatsApp réel n’est envoyé ni reçu.'}
           </p>
         </div>
-        <span className={`badge ${whatsappStatus?.cloud_configured ? 'badge--ok' : 'badge--warn'}`}>
-          {whatsappStatus?.cloud_configured ? 'Connecté' : 'Aperçu'}
+        <span className={`badge ${messagingConfigured ? 'badge--ok' : 'badge--warn'}`}>
+          {messagingConfigured ? 'Connecté' : 'Aperçu'}
         </span>
       </div>
 
       <div className="grid grid--2 mt-gap" style={{ alignItems: 'start' }}>
         <div className="stack-gap">
-          {whatsappStatus?.cloud_configured ? (
+          {messagingConfigured ? (
             <LinkWhatsApp />
           ) : (
-            // Aucune liaison possible tant que le fournisseur Cloud n'est pas
-            // configuré : on l'annonce au lieu d'afficher un bouton inopérant.
+            // Aucune liaison possible tant qu'aucun canal réel (Cloud,
+            // Baileys ou Hybrid) n'est configuré : on l'annonce au lieu
+            // d'afficher un bouton inopérant.
             <section className="card" aria-labelledby="link-unavailable-title">
               <h2
                 className="card-title"

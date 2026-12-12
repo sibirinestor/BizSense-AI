@@ -16,6 +16,7 @@ from app.schemas.receivable import CustomerCreate, RepaymentCreate
 from app.services.audit_service import record_audit
 from app.services.confirmation_service import get_or_create_default_account
 from app.services.db_locking import lock_instance
+from app.services.receivable_rules import is_open_receivable
 
 
 def utcnow() -> datetime:
@@ -175,7 +176,10 @@ def repay_receivable(
             )
         return existing, receivable, False
 
-    if receivable.status not in {"open", "partially_paid"} or receivable.outstanding_amount <= 0:
+    # REG-M16 : ouverture canonique (receivable_rules) — inclut l'alias
+    # legacy « partial » compté ouvert partout, payable ici aussi. Le
+    # helper exige aussi un reste > 0 : soldée/incohérente reste refusée.
+    if not is_open_receivable(receivable):
         raise ReceivableServiceError("Cette créance est déjà soldée.", status_code=409)
 
     method = PaymentMethod(payload.payment_method)
@@ -189,7 +193,7 @@ def repay_receivable(
     # Les contrôles de montant portent sur la créance réellement verrouillée :
     # deux remboursements simultanés ne peuvent pas perdre une mise à jour.
     receivable = lock_instance(db, receivable)
-    if receivable.status not in {"open", "partially_paid"} or receivable.outstanding_amount <= 0:
+    if not is_open_receivable(receivable):
         raise ReceivableServiceError("Cette créance est déjà soldée.", status_code=409)
     if payload.amount > receivable.outstanding_amount:
         raise ReceivableServiceError(

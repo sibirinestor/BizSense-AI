@@ -24,6 +24,7 @@ export const business = {
 
 export const user = {
   name: 'Ama Mensah',
+  greetingName: 'Ama',
   role: 'Propriétaire',
   initials: 'AM',
 }

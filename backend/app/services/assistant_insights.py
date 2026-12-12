@@ -115,7 +115,14 @@ _EXPECTED_BALANCE = re.compile(
     r"argent attendu|solde attendu)",
     re.IGNORECASE,
 )
-_WEEK = re.compile(r"\b(semaine|hebdo|r[ée]sum[ée]|bilan)\b", re.IGNORECASE)
+# REG-M5 : « bilan » ne déclenche plus la semaine à lui seul — sinon
+# « bilan du mois » répondait le résumé hebdomadaire. La période du bilan
+# est détectée explicitement (_BILAN_* ci-dessous) ; sans période explicite,
+# le bilan est celui du jour.
+_WEEK = re.compile(r"\b(semaine|hebdo|r[ée]sum[ée])\b", re.IGNORECASE)
+_BILAN_RE = re.compile(r"\bbilan\b", re.IGNORECASE)
+_BILAN_MONTH_RE = re.compile(r"\b(mois|mensuel|mensuelle)\b", re.IGNORECASE)
+_BILAN_WEEK_RE = re.compile(r"\b(semaine|hebdo|hebdomadaire)\b", re.IGNORECASE)
 _TODAY = re.compile(r"\b(aujourd'hui|aujourd’hui|ce jour)\b", re.IGNORECASE)
 _YESTERDAY = re.compile(r"\b(hier|yesterday)\b", re.IGNORECASE)
 _DAY_SUMMARY = re.compile(
@@ -806,11 +813,14 @@ def answer_business_question(
         or bool(re.search(r"\bcombien\b", cleaned, re.IGNORECASE))
         # « balance moi le business » : verbe oral pour « donne-moi le bilan ».
         or bool(re.match(r"\s*balance\b", cleaned.lower()))
+        # REG-M5 : toute mention « bilan » est une demande de bilan
+        # (« Bilan de ce mois », « Fais le bilan »…), période détectée plus bas.
+        or bool(_BILAN_RE.search(cleaned))
         # Mots courts seuls (« Bilan », « Journée », « Solde ») : demandes
         # de consultation évidentes, sans ponctuation interrogative.
         or bool(
             re.fullmatch(
-                r"(bilan(\s+du\s+jour|\s+de\s+la\s+journ[ée]e)?|journ[ée]e|mon\s+solde|solde)",
+                r"((?:mon\s+)?bilan(\s+du\s+jours?|\s+de\s+la\s+journ[ée]e)?|journ[ée]e|mon\s+solde|solde)",
                 cleaned.strip(" ?.!\n").lower(),
             )
         )
@@ -851,6 +861,20 @@ def answer_business_question(
         return _answer_day_summary(db, business_id=business_id, today=today - timedelta(days=1))
 
     if not english and _DAY_SUMMARY.search(cleaned):
+        return _answer_day_summary(db, business_id=business_id, today=today)
+
+    # REG-M5 : bilan unifié — période explicite mois/semaine, sinon jour
+    # (« bilan du jour », « fais le bilan », « bilan » nu). « bilan » absent
+    # de _WEEK : seul un mot semaine/hebdo explicite ouvre le résumé hebdo.
+    if not english and _BILAN_RE.search(cleaned):
+        if _BILAN_MONTH_RE.search(cleaned):
+            return _answer_month_summary(db, business_id=business_id, today=today)
+        if _BILAN_WEEK_RE.search(cleaned):
+            from app.services.weekly_summary_service import summary_as_text
+
+            start, _end = week_bounds(today)
+            summary = build_weekly_summary(db, business_id=business_id, week_start=start)
+            return summary_as_text(summary)
         return _answer_day_summary(db, business_id=business_id, today=today)
 
     if not english and _TOP_PRODUCTS.search(cleaned):
@@ -1025,7 +1049,7 @@ def answer_business_question(
             "Ce n'est pas le bénéfice net : les charges fixes, impôts et amortissements ne sont pas inclus."
         )
 
-    if not english and _DAY_SUMMARY.search(cleaned) is None and cleaned.strip(" ?.!\n").lower() in {"bilan", "bilan du jour", "bilan aujourd'hui", "journée", "journee"}:
+    if not english and _DAY_SUMMARY.search(cleaned) is None and cleaned.strip(" ?.!\n").lower() in {"bilan", "bilan du jour", "bilan du jours", "mon bilan", "mon bilan du jour", "bilan aujourd'hui", "journée", "journee"}:
         report = build_daily_report(db, business_id=business_id, report_date=today)
         return report.text
 

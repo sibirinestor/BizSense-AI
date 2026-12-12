@@ -37,7 +37,7 @@ from app.api.deps import (
 from app.core.channels import VOICE_CHANNEL
 from app.core.config import get_settings
 from app.messaging.local import LocalVoiceProvider
-from app.models.enums import ConversationState, MessageType
+from app.models.enums import ConversationState, MessageStatus, MessageType
 from app.models.merchant import User
 from app.schemas.conversation import SimulatedInboundMessage
 from app.schemas.voice import VoiceTurnMessage, VoiceTurnResponse
@@ -339,6 +339,11 @@ async def create_voice_turn(
                 external_message_id=idempotency_key,
             )
 
+            # MEDIUM-4 (revue f25b8dd) : le pipeline pose l'état IDLE sur
+            # échec de transcription même au milieu d'une clarification ;
+            # on restaure l'état d'avant-tour sur ce chemin pour ne pas
+            # orpheliner le contexte (le pending reste, lui, en base).
+            prior_conversation_state = conversation.state
             try:
                 result = await process_inbound_message(
                     db,
@@ -381,6 +386,7 @@ async def create_voice_turn(
             ):
                 # Le pipeline a déjà répondu avec une explication : on la renvoie
                 # sans exposer l'erreur technique du fournisseur.
+                conversation.state = prior_conversation_state
                 reply = "\n\n".join(
                     message.body_text for message in result.outbound_messages if message.body_text
                 )
@@ -391,9 +397,19 @@ async def create_voice_turn(
                     "state": conversation.state.value,
                     "transcript": None,
                 }
-                complete_turn(
-                    db, record, status_code=status.HTTP_502_BAD_GATEWAY, body=body
-                )
+                # REG-M22 : échec provider AVANT toute écriture financière
+                # (aucune transcription, aucune opération ; l'état de
+                # conversation est restauré juste au-dessus). Ne pas mémoriser le 502
+                # comme un tour complété 24 h : la clé redevient réutilisable
+                # (reject_turn), le rejeu reprend le message non PROCESSED.
+                # Le pipeline a marqué ce message entrant PROCESSED malgré
+                # l'absence de transcription : le ramener à FAILED permet au
+                # rejeu avec la même clé de reprendre le traitement au lieu
+                # d'être ignoré comme doublon. Aucune écriture métier n'a eu
+                # lieu à ce stade (transcription_text is None).
+                result.inbound_message.status = MessageStatus.FAILED
+                db.commit()
+                reject_turn(db, record, reason="transcription_failed")
                 return JSONResponse(
                     status_code=status.HTTP_502_BAD_GATEWAY,
                     content=body,

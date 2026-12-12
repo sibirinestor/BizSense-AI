@@ -9,7 +9,11 @@ from app.core.config import get_settings
 from app.core.rbac import Permission
 from app.models.merchant import User
 from app.services.ai_gateway.registry import model_is_verified
-from app.services.authorization_service import get_user_business_ids, require_business_access
+from app.services.authorization_service import (
+    get_user_business_ids,
+    require_business_access,
+    require_membership_permission,
+)
 from app.services.whatsapp_link_service import (
     WhatsAppLinkError,
     create_link_code,
@@ -36,6 +40,20 @@ def _cloud_configured(settings) -> bool:
         and settings.whatsapp_phone_number_id
         and settings.whatsapp_app_secret
     )
+
+
+def _provider_name(settings) -> str:
+    return (settings.whatsapp_provider or "simulated").strip().lower()
+
+
+def _messaging_configured(settings) -> bool:
+    """REG-M33 : un canal réel n'est pas que Cloud.
+
+    Baileys/Hybrid passent par la gateway (session liée côté gateway) :
+    la liaison doit être proposée dès que le provider serveur est l'un
+    d'eux, pas seulement quand Meta Cloud est configuré.
+    """
+    return _cloud_configured(settings) or _provider_name(settings) in {"baileys", "hybrid"}
 
 
 @router.get("/status")
@@ -80,10 +98,22 @@ def whatsapp_status(
             and (transcription_provider, _stt_model) in _allowed_pairs
         )
         transcription_enabled = transcription_enabled and transcription_allowed
+    provider = _provider_name(settings)
+    messaging_configured = _messaging_configured(settings)
+    channel = (
+        "whatsapp_cloud"
+        if configured
+        else "whatsapp_baileys"
+        if provider == "baileys"
+        else "whatsapp_hybrid"
+        if provider == "hybrid"
+        else "simulation"
+    )
     return {
-        "provider": (settings.whatsapp_provider or "simulated").strip().lower(),
-        "channel": "whatsapp_cloud" if configured else "simulation",
+        "provider": provider,
+        "channel": channel,
         "cloud_configured": configured,
+        "messaging_configured": messaging_configured,
         "transcription_provider": transcription_provider,
         "transcription_model": _stt_model or None,
         "transcription_enabled": transcription_enabled,
@@ -107,7 +137,7 @@ def create_whatsapp_link_code(
     # Le mode simulé reste utilisable pour le développement local, mais seulement
     # avec un business explicitement sélectionné. Sans body, la route se comporte
     # comme l'intégration WhatsApp réelle et exige une configuration Cloud.
-    if payload is None and not _cloud_configured(settings):
+    if payload is None and not _messaging_configured(settings):
         raise HTTPException(status_code=503, detail="WhatsApp n'est pas encore configuré.")
 
     if requested_business_id:
@@ -119,6 +149,9 @@ def create_whatsapp_link_code(
             raise HTTPException(status_code=404, detail="Business not found")
         target_business_id = business_ids[0]
 
+    require_membership_permission(
+        db, current_user, target_business_id, Permission.FINANCE_WRITE
+    )
     try:
         result = create_link_code(
             db, user=current_user, business_id=target_business_id
@@ -146,5 +179,12 @@ def unlink_whatsapp(
     current_user: User = Depends(require_permission(Permission.FINANCE_WRITE)),
     db: Session = Depends(get_db),
 ) -> dict:
-    """Délie tous les numéros WhatsApp réels du compte (téléphone perdu, etc.)."""
+    """Délie tous les numéros WhatsApp réels du compte (téléphone perdu, etc.).
+
+    REG-C2, volontairement sans ``require_membership_permission`` : cette
+    opération n'a pas de commerce cible (ni paramètre ni entité chargée) et
+    ne supprime que les identités du compte lui-même —
+    ``unlink_numbers`` filtre par ``user.id``. Ce n'est pas une écriture
+    financière de tenant ; le garde global ``require_permission`` reste.
+    """
     return {"unlinked": unlink_numbers(db, user=current_user)}

@@ -108,6 +108,14 @@ class SnapshotActivity(SnapshotSchema):
     # EXPENSE. ``expense_total`` garde sa sémantique historique
     # (fonctionnement + remboursements sortants, hors frais et hors retours).
     mobile_money_fee_total: int = 0
+    # FIN-D4 (additif, défaut 0 = anciens snapshots lisibles) : seaux
+    # canoniques disjoints de l'agrégateur + totaux de sorties nommés.
+    # ``expense_total`` reste l'alias legacy (operating + outgoing).
+    operating_expenses: int = 0
+    outgoing_refunds: int = 0
+    accepted_returns: int = 0
+    sorties_professionnelles: int = 0
+    sorties_totales_tresorerie: int = 0
     stock_purchase_total: int
     supplier_payment_total: int
     personal_withdrawal_total: int

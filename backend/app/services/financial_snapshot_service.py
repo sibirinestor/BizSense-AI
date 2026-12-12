@@ -236,7 +236,6 @@ def _build_activity(
     stock_purchase_total = 0
     supplier_payment_total = 0
     personal_withdrawal_total = 0
-    owner_contribution_total = 0
     internal_transfer_total = 0
     inflow_total = 0
     outflow_total = 0
@@ -297,7 +296,8 @@ def _build_activity(
         elif tx_type == TransactionType.PERSONAL_WITHDRAWAL:
             personal_withdrawal_total += signed_amount
         elif tx_type == TransactionType.OWNER_CONTRIBUTION:
-            owner_contribution_total += signed_amount
+            # FIN-D4 : repris de l'agrégateur canonique (d1_totals ci-dessous).
+            pass
         elif tx_type == TransactionType.INTERNAL_TRANSFER:
             internal_transfer_total += signed_amount
 
@@ -349,10 +349,18 @@ def _build_activity(
         repayments_total=repayments_total,
         expense_total=expense_total,
         mobile_money_fee_total=d1_totals.mobile_money_fee_total,
+        # FIN-D4 : seaux canoniques de l'agrégateur (partition disjointe des
+        # sorties) + totaux nommés ; apport propriétaire repris du même
+        # agrégateur (valeur identique au cumul local historique).
+        operating_expenses=d1_totals.operating_expenses,
+        outgoing_refunds=d1_totals.outgoing_refunds,
+        accepted_returns=d1_totals.accepted_returns,
+        sorties_professionnelles=d1_totals.sorties_professionnelles,
+        sorties_totales_tresorerie=d1_totals.sorties_totales_tresorerie,
         stock_purchase_total=stock_purchase_total,
         supplier_payment_total=supplier_payment_total,
         personal_withdrawal_total=personal_withdrawal_total,
-        owner_contribution_total=owner_contribution_total,
+        owner_contribution_total=d1_totals.owner_contribution_total,
         internal_transfer_total=internal_transfer_total,
         inflow_total=inflow_total,
         outflow_total=outflow_total,
@@ -514,6 +522,12 @@ def _build_references(
         "period.repayments_total": activity.repayments_total,
         "period.expense_total": activity.expense_total,
         "period.mobile_money_fee_total": activity.mobile_money_fee_total,
+        "period.operating_expenses": activity.operating_expenses,
+        "period.outgoing_refunds": activity.outgoing_refunds,
+        "period.accepted_returns": activity.accepted_returns,
+        "period.sorties_professionnelles": activity.sorties_professionnelles,
+        "period.sorties_totales_tresorerie": activity.sorties_totales_tresorerie,
+        "period.owner_contribution_total": activity.owner_contribution_total,
         "period.stock_purchase_total": activity.stock_purchase_total,
         "period.supplier_payment_total": activity.supplier_payment_total,
         "period.personal_withdrawal_total": activity.personal_withdrawal_total,

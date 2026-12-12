@@ -519,6 +519,10 @@ def create_manual_transaction(
         occurred_at=occurred_at,
         source_account=(payload.source_account or "").strip() or None,
         destination_account=(payload.destination_account or "").strip() or None,
+        # Lot 4b : TransactionCreate n'expose pas (encore) supplier_name ;
+        # passthrough getattr inoffensif, actif dès que le schéma l'expose.
+        supplier_name=getattr(payload, "supplier_name", None),
+        counterparty_name=getattr(payload, "counterparty_name", None),
     )
     validation = validate_operations([draft])
     if not validation.ok:
@@ -553,6 +557,16 @@ def create_manual_transaction(
             )
             db.add(tx)
             db.flush()
+            if applied.supplier is not None:
+                # Lot 4b (voie manuelle) : même patron REG-H5 ci-dessous —
+                # liaison fournisseur posée après flush, même savepoint.
+                tx.supplier_id = applied.supplier.id
+                db.flush()
+            # REG-H5 (voie manuelle) : lier le mouvement de stock de l'achat
+            # à la transaction créée, sinon son annulation reste impossible.
+            if applied.stock_movement is not None:
+                applied.stock_movement.reference_id = tx.id
+                db.flush()
 
             record_audit(
                 db,
@@ -569,6 +583,7 @@ def create_manual_transaction(
                     "payment_method": payload.payment_method.value,
                     "account_id": tx.account_id,
                     "counter_account_id": tx.counter_account_id,
+                    "supplier_id": tx.supplier_id,
                 },
             )
     except RepaymentIntegrityError as exc:

@@ -162,15 +162,17 @@ def model_features(model: str) -> frozenset[str] | None:
 
 
 def model_allowed_for_feature(model: str, feature: str | None) -> bool:
-    """Contrôle par fonctionnalité, seulement si le registre en déclare.
+    """Contrôle par fonctionnalité, fail-closed (REG-M32).
 
-    Sans déclaration ``features`` pour le modèle, le comportement historique
-    est préservé (``True``) ; la liste blanche vérifiée reste appliquée
-    séparément par :func:`model_is_allowed`.
+    Sans déclaration ``features`` pour le modèle (inconnu ou entrée du
+    catalogue sans clé), refus : un modèle ne doit jamais obtenir une
+    fonctionnalité par omission. Tous les modèles vérifiés du catalogue
+    déclarent explicitement leurs fonctionnalités ; la liste blanche
+    vérifiée reste appliquée séparément par :func:`model_is_allowed`.
     """
     declared = model_features(model)
     if declared is None:
-        return True
+        return False
     return (feature or "").strip() in declared
 
 

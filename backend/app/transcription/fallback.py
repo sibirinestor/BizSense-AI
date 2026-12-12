@@ -41,14 +41,33 @@ class FallbackTranscriptionProvider(AudioTranscriptionProvider):
         language: str | None = None,
     ) -> TranscriptionResult:
         last_error: TranscriptionError | None = None
+        empty_fallback_used = False
         for index, provider in enumerate(self.providers):
             try:
-                return await provider.transcribe(
+                result = await provider.transcribe(
                     audio_bytes=audio_bytes,
                     mime_type=mime_type,
                     filename=filename,
                     language=language,
                 )
+                if result.text and result.text.strip():
+                    return result
+                # REG-M29 : un transcript vide du primaire est un succès
+                # creux, pas un résultat exploitable. Un seul secours est
+                # tenté pour vide (même en config à 3 fournisseurs : ne pas
+                # multiplier les appels payés sur audio silencieux) ; un
+                # second vide est renvoyé tel quel (le pipeline répondra
+                # alors « transcription échouée », sans aucune écriture).
+                has_next = index + 1 < len(self.providers)
+                if not has_next or empty_fallback_used:
+                    return result
+                empty_fallback_used = True
+                logger.warning(
+                    "transcription.fallback provider=%s next=%s reason=empty_transcript",
+                    provider.name,
+                    self.providers[index + 1].name,
+                )
+                continue
             except TranscriptionError as exc:
                 last_error = exc
                 has_next = index + 1 < len(self.providers)

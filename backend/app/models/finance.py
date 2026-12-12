@@ -66,12 +66,17 @@ class CustomerReceivable(Base):
 
     @property
     def is_overdue(self) -> bool:
+        # REG-M17 : même règle date que les compteurs backend
+        # (receivable_rules.receivable_due_date / is_overdue_receivable) :
+        # convertie en UTC si aware, date calendaire sinon, puis comparée
+        # en dates — dû aujourd'hui = pas en retard, dû hier = en retard.
+        # L'ancienne comparaison à l'instant marquait « en retard » dès le
+        # matin du jour d'échéance.
         if self.due_date is None or self.outstanding_amount <= 0:
             return False
         due = self.due_date
-        if due.tzinfo is None:
-            due = due.replace(tzinfo=timezone.utc)
-        return due < utcnow()
+        due_date = due.astimezone(timezone.utc).date() if due.tzinfo is not None else due.date()
+        return due_date < utcnow().date()
 
 
 class Transaction(Base):
@@ -90,6 +95,12 @@ class Transaction(Base):
         ForeignKey("financial_accounts.id"), nullable=True, index=True
     )
     customer_id: Mapped[str | None] = mapped_column(ForeignKey("customers.id"), nullable=True, index=True)
+    # Lot 4b : fournisseur de l'achat/paiement (ligne Supplier persistée à la
+    # confirmation). Nullable : la plupart des opérations n'ont pas de
+    # fournisseur ; aucun backfill des écritures historiques.
+    supplier_id: Mapped[str | None] = mapped_column(
+        ForeignKey("suppliers.id", ondelete="SET NULL"), nullable=True, index=True
+    )
     related_receivable_id: Mapped[str | None] = mapped_column(
         ForeignKey("customer_receivables.id"), nullable=True, index=True
     )

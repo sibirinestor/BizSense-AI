@@ -235,7 +235,10 @@ export function resolveLiveIdentity(source = {}) {
   const roleLabel =
     MEMBERSHIP_ROLE_LABELS[membershipRole] || (isDeclaredOwner ? 'Propriétaire' : 'Membre')
   const userName = cleanText(user?.display_name) || businessName
-  return { businessName, userName, roleLabel, business: business || null }
+  // REG-M35 : prénom de salutation seulement si un vrai display_name existe ;
+  // jamais « Mon » (repli businessName) déguisé en prénom.
+  const greetingName = cleanText(user?.display_name)?.split(/\s+/)[0] || null
+  return { businessName, userName, roleLabel, greetingName, business: business || null }
 }
 
 export function adaptFinancialAccount(account) {
@@ -277,6 +280,10 @@ export function adaptProduct(product) {
     purchasePrice: product.purchase_price,
     salePrice: product.sale_price,
     imageUrl: product.image_url || null,
+    // REG-H6: sans ces champs, l'édition catalogue envoyait track_stock:false
+    // et désactivait silencieusement le suivi d'un produit suivi.
+    trackStock: Boolean(product.track_stock),
+    quantity: product.quantity ?? null,
     isActive: product.is_active,
     updatedAt: product.updated_at,
   }

@@ -113,6 +113,65 @@ def save_sale_payload(pending: PendingConfirmation, payload: SaleDraftPayload) -
         pending.updated_at = utcnow()
 
 
+# MEDIUM-3 #2 : plafond de rounds échoués en clarification vente, à parité
+# avec le compteur générique REG-M2. Le brouillon vente vit dans le même
+# ``PendingConfirmation.payload`` (JSON) ; le compteur réutilise le champ
+# existant ``notes`` du ``SaleDraftPayload`` (même marqueur), sans aucun
+# changement de schéma. Une réponse réussie remet le compteur à zéro et
+# retire le marqueur (les notes confirmées ne le contiennent jamais).
+MAX_SALE_CLARIFICATION_ROUNDS = 3
+_SALE_CLARIFICATION_ROUNDS_RE = re.compile(r"clarification_rounds=(\d+)")
+SALE_CLARIFICATION_EXHAUSTED_MESSAGE = (
+    "J'abandonne cette vente : je n'ai pas pu obtenir les précisions "
+    "nécessaires après plusieurs tentatives. Rien n'a été enregistré. "
+    "Renvoie-moi la vente quand tu veux, en une seule fois si possible."
+)
+
+
+def _sale_clarification_rounds(payload: SaleDraftPayload) -> int:
+    match = _SALE_CLARIFICATION_ROUNDS_RE.search(payload.notes or "")
+    return int(match.group(1)) if match else 0
+
+
+def _set_sale_clarification_rounds(payload: SaleDraftPayload, rounds: int) -> None:
+    note = _SALE_CLARIFICATION_ROUNDS_RE.sub("", payload.notes or "").strip(" ;")
+    if rounds > 0:
+        marker = f"clarification_rounds={rounds}"
+        payload.notes = f"{note}; {marker}" if note else marker
+    else:
+        payload.notes = note or None
+
+
+def _abort_sale_clarification(
+    db: Session, pending: PendingConfirmation, now: datetime | None = None
+) -> SaleFlowResult:
+    pending.status = PendingConfirmationStatus.CANCELLED
+    pending.resolved_at = now or utcnow()
+    db.flush()
+    return SaleFlowResult(
+        ok=False,
+        message=SALE_CLARIFICATION_EXHAUSTED_MESSAGE,
+        new_state=ConversationState.IDLE,
+        pending=pending,
+    )
+
+
+def _sale_failed_clarification_round(
+    db: Session,
+    pending: PendingConfirmation,
+    payload: SaleDraftPayload,
+    *,
+    now: datetime | None = None,
+) -> SaleFlowResult | None:
+    """Incrémente le compteur d'échecs ; retourne l'abandon si plafond dépassé."""
+
+    rounds = _sale_clarification_rounds(payload)
+    if rounds + 1 > MAX_SALE_CLARIFICATION_ROUNDS:
+        return _abort_sale_clarification(db, pending, now=now)
+    _set_sale_clarification_rounds(payload, rounds + 1)
+    return None
+
+
 def create_sale_pending_confirmation(
     db: Session,
     *,
@@ -457,12 +516,28 @@ def _customer_name_from_answer(text: str) -> str | None:
         "liquide", "en liquide", "momo", "mobile money", "en mobile money",
     }:
         return None
+    def _looks_like_real_name(candidate: str) -> bool:
+        # Artefacts de fond sonore/UI transcrits (« Sous-titrage Société
+        # Radio-Canada ») : trop longs ou caractéristiques — jamais un client.
+        lowered = candidate.lower()
+        if len(candidate) > 32:
+            return False
+        return not any(
+            fragment in lowered
+            for fragment in ("sous-titrage", "sous-titre", "radio-canada", "société radio", "societe radio")
+        )
+
     name = _clean_customer_answer(text)
-    if name and not re.search(r"\d", name) and len(name.split()) <= 5:
+    if name and not re.search(r"\d", name) and len(name.split()) <= 5 and _looks_like_real_name(name):
         return name
     first_segment = re.split(r"\s+et\s+|[,;]", text or "", maxsplit=1)[0]
     candidate = _clean_customer_answer(first_segment)
-    if candidate and not re.search(r"\d", candidate) and 1 <= len(candidate.split()) <= 3:
+    if (
+        candidate
+        and not re.search(r"\d", candidate)
+        and 1 <= len(candidate.split()) <= 3
+        and _looks_like_real_name(candidate)
+    ):
         return candidate
     return None
 
@@ -1130,6 +1205,11 @@ def handle_sale_clarification(
         and payload.questions[0].line_index is not None
         and _free_product_instruction(text)
     ):
+        # MEDIUM-3 : répéter la même instruction catalogue sans répondre à la
+        # question de prix compte comme un round échoué, borné comme les autres.
+        aborted = _sale_failed_clarification_round(db, pending, payload, now=now)
+        if aborted is not None:
+            return aborted
         # Le commerçant répond sur le catalogue alors que la question porte sur
         # le prix : on accuse réception sans valider un total encore ambigu.
         line = payload.lines[payload.questions[0].line_index]
@@ -1155,6 +1235,13 @@ def handle_sale_clarification(
     if _is_confirm(text) and not (
         payload.questions and payload.questions[0].kind == "product"
     ):
+        # MEDIUM-3 : confirmer prématurément en boucle compte comme un
+        # round échoué ; au-delà du plafond le brouillon est abandonné.
+        aborted = _sale_failed_clarification_round(db, pending, payload, now=now)
+        if aborted is not None:
+            return aborted
+        save_sale_payload(pending, payload)
+        db.flush()
         return SaleFlowResult(
             ok=False,
             message=(
@@ -1165,9 +1252,17 @@ def handle_sale_clarification(
             pending=pending,
         )
 
-    _apply_clarification_answer(
+    applied = _apply_clarification_answer(
         db, payload, business_id, text, conversation_id=pending.conversation_id
     )
+    if applied:
+        # Réponse exploitable : nouveau compteur pour la question suivante,
+        # et marqueur retiré des notes (jamais persisté sur la vente créée).
+        _set_sale_clarification_rounds(payload, 0)
+    else:
+        aborted = _sale_failed_clarification_round(db, pending, payload, now=now)
+        if aborted is not None:
+            return aborted
     return _refresh_and_save(db, pending, payload)
 
 

@@ -1119,6 +1119,7 @@ export function StoreProvider({ children }) {
   const user = isLive
     ? {
         name: identity.userName,
+        greetingName: identity.greetingName,
         role: identity.roleLabel,
         initials: initials(identity.userName),
         email: auth.user?.email || null,

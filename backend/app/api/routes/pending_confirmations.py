@@ -20,6 +20,7 @@ from app.schemas.transaction import (
 from app.schemas.extraction import PendingDraftPatchRequest
 from app.services.audit_service import record_audit
 from app.services.authorization_service import (
+    require_membership_permission,
     require_resource_business_access,
     scope_to_authorized_businesses,
 )
@@ -149,6 +150,7 @@ def confirm_pending_confirmation(
     résoudre l'autorisation, tracer la décision et committer.
     """
     pending = _load_pending(db, current_user, pending_id)
+    require_membership_permission(db, current_user, pending.business_id, Permission.FINANCE_WRITE)
     if pending.kind == "sale_preview":
         result = handle_sale_confirmation(db, pending=pending, text="1")
     else:
@@ -191,6 +193,7 @@ def cancel_pending_confirmation(
 ) -> PendingConfirmationDecision:
     """Annule l'aperçu. Aucune écriture financière n'est créée."""
     pending = _load_pending(db, current_user, pending_id)
+    require_membership_permission(db, current_user, pending.business_id, Permission.FINANCE_WRITE)
     if pending.kind == "sale_preview":
         result = cancel_sale_pending(db, pending=pending)
     else:
@@ -229,6 +232,7 @@ def patch_pending_confirmation(
     current_user: User = Depends(require_permission(Permission.FINANCE_WRITE)),
 ) -> PendingConfirmationRead:
     pending = _load_pending(db, current_user, pending_id)
+    require_membership_permission(db, current_user, pending.business_id, Permission.FINANCE_WRITE)
     pending = lock_instance(db, pending)
     pending = expire_if_needed(db, pending)
 
