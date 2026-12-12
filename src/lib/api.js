@@ -117,6 +117,9 @@ export const catalogApi = {
     ),
   createProduct: (businessId, payload) => api.post(`/api/products${scope(businessId)}`, payload),
   updateProduct: (businessId, id, payload) => api.patch(`/api/products/${id}${scope(businessId)}`, payload),
+  // Ajustement de stock tracé (§6) : jamais un PATCH de `quantity`.
+  createStockMovement: (businessId, productId, payload) =>
+    api.post(`/api/products/${encodeURIComponent(productId)}/stock-movements${scope(businessId)}`, payload),
   deleteProduct: (businessId, id) => api.delete(`/api/products/${id}${scope(businessId)}`),
   listCategories: (businessId) => api.get(`/api/categories${scope(businessId)}`),
   createCategory: (businessId, payload) => api.post(`/api/categories${scope(businessId)}`, payload),
