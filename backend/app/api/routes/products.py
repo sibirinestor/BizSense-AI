@@ -6,14 +6,17 @@ from sqlalchemy.orm import Session
 
 from app.api.deps import get_current_verified_user, get_db
 from app.api.pagination import page_limit, page_offset
+from app.core.rbac import Permission
 from app.models.catalog import Category, Product
 from app.models.merchant import User
 from app.schemas.catalog import ProductCreate, ProductRead, ProductUpdate
 from app.services.authorization_service import (
+    require_membership_permission,
     require_resource_business_access,
     resolve_business_id,
     scope_to_authorized_businesses,
 )
+from app.services.stock_service import set_initial_quantity
 
 router = APIRouter(prefix="/api/products", tags=["products"])
 
@@ -68,9 +71,11 @@ def create_product(
     current_user: User = Depends(get_current_verified_user),
 ) -> ProductRead:
     target_business_id = resolve_business_id(db, current_user, business_id)
+    require_membership_permission(db, current_user, target_business_id, Permission.FINANCE_WRITE)
     if payload.category_id:
         _validate_category_for_business(db, current_user, target_business_id, payload.category_id)
 
+    track_stock = bool(payload.track_stock or payload.initial_quantity is not None)
     product = Product(
         business_id=target_business_id,
         category_id=payload.category_id,
@@ -80,10 +85,20 @@ def create_product(
         purchase_price=payload.purchase_price,
         sale_price=payload.sale_price,
         image_url=payload.image_url,
-        track_stock=bool(payload.track_stock or payload.initial_quantity is not None),
-        quantity=payload.initial_quantity if payload.initial_quantity is not None else Decimal("0"),
+        track_stock=track_stock,
+        quantity=Decimal("0"),
     )
     db.add(product)
+    db.flush()
+    # Stock initial tracé (mouvement IN « Stock initial »), dans la même
+    # transaction que la création du produit.
+    if track_stock and payload.initial_quantity is not None and payload.initial_quantity > 0:
+        set_initial_quantity(
+            db,
+            product=product,
+            quantity=payload.initial_quantity,
+            unit_cost=payload.purchase_price,
+        )
     db.commit()
     db.refresh(product)
     return ProductRead.model_validate(product)
@@ -113,6 +128,7 @@ def update_product(
     if product is None:
         raise HTTPException(status_code=404, detail="Product not found")
     require_resource_business_access(db, current_user, product.business_id)
+    require_membership_permission(db, current_user, product.business_id, Permission.FINANCE_WRITE)
 
     if "category_id" in payload.model_fields_set:
         if payload.category_id is None:
@@ -134,7 +150,16 @@ def update_product(
     if "track_stock" in payload.model_fields_set and payload.track_stock is not None:
         product.track_stock = payload.track_stock
     if "quantity" in payload.model_fields_set and payload.quantity is not None:
-        product.quantity = payload.quantity
+        # Toute quantité doit passer par un mouvement tracé (entrée/sortie
+        # de stock motivée) : un PATCH nu écrirait un stock sans historique.
+        raise HTTPException(
+            status_code=422,
+            detail=(
+                "La quantité se modifie par un mouvement tracé : enregistre un "
+                "mouvement d'entrée ou de sortie de stock pour ce produit "
+                "(avec le motif), plutôt que de changer la quantité directement."
+            ),
+        )
     if payload.is_active is not None:
         product.is_active = payload.is_active
 
@@ -153,6 +178,7 @@ def deactivate_product(
     if product is None:
         raise HTTPException(status_code=404, detail="Product not found")
     require_resource_business_access(db, current_user, product.business_id)
+    require_membership_permission(db, current_user, product.business_id, Permission.FINANCE_WRITE)
     product.is_active = False
     db.commit()
     db.refresh(product)

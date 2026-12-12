@@ -10,15 +10,19 @@ from __future__ import annotations
 from datetime import datetime, timezone
 import json
 
+from decimal import Decimal
+
 from fastapi import Request
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.core.time_utils import as_utc
+from app.models.catalog import Product
 from app.models.enums import TransactionStatus, TransactionType
 from app.models.finance import Transaction, TransactionCorrection as TransactionCorrectionRecord
 from app.models.merchant import FinancialAccount, User
+from app.models.stock import STOCK_MOVEMENT_IN, STOCK_MOVEMENT_OUT, StockMovement
 from app.schemas.transaction import (
     TransactionCancellation,
     TransactionCorrection,
@@ -26,7 +30,7 @@ from app.schemas.transaction import (
     TransactionOperationDraft,
 )
 from app.services.audit_service import record_audit
-from app.services.confirmation_service import apply_operation_to_accounts
+from app.services.confirmation_service import RepaymentIntegrityError, apply_operation_to_accounts
 from app.services.db_locking import lock_accounts, lock_instance
 from app.services.financial_rules import validate_operations
 
@@ -105,6 +109,90 @@ def _lock_transaction_accounts(
     return source_account, target_account
 
 
+def _reverse_stock_purchase(db: Session, *, tx: Transaction) -> None:
+    """Compense l'entrée de stock d'un achat annulé, ou refuse (409).
+
+    Appelé dans le même sous-transaction que la reprise de trésorerie :
+    tout refus y annule aussi la reprise (aucun stock fantôme, aucun
+    remboursement cash sans sortie de stock).
+
+    Le lien fiable est un mouvement IN pointant sur l'achat
+    (``reference_id == tx.id``). Les achats confirmés via le bot créent
+    leur mouvement avec ``reference_id=None`` : le retrouver par produit
+    et proximité de date serait fragile, donc on refuse proprement plutôt
+    que de deviner — le commerçant peut enregistrer une sortie motivée.
+    """
+    linked_ins = list(
+        db.execute(
+            select(StockMovement).where(
+                StockMovement.business_id == tx.business_id,
+                StockMovement.reference_id == tx.id,
+                StockMovement.movement_type == STOCK_MOVEMENT_IN,
+            )
+        ).scalars().all()
+    )
+    if not linked_ins:
+        raise TransactionServiceError(
+            "Cet achat de stock ne peut pas être annulé ici : le mouvement "
+            "d'entrée lié à cet achat est introuvable, donc la quantité à "
+            "retirer du stock est inconnue. Enregistre plutôt une sortie "
+            "de stock motivée pour ce produit, puis annule l'opération — "
+            "ou contacte ton référent. Rien n'a été modifié.",
+            status_code=409,
+        )
+
+    quantities: dict[str, Decimal] = {}
+    for movement in linked_ins:
+        quantities[movement.product_id] = quantities.get(
+            movement.product_id, Decimal("0")
+        ) + Decimal(str(movement.quantity or 0))
+
+    for product_id in sorted(quantities):
+        product = db.get(Product, product_id)
+        if product is None or product.business_id != tx.business_id:
+            raise TransactionServiceError(
+                "Produit introuvable pour l'achat annulé : annulation refusée, rien n'a été modifié.",
+                status_code=409,
+            )
+        product = lock_instance(db, product)
+        already = db.execute(
+            select(StockMovement).where(
+                StockMovement.business_id == tx.business_id,
+                StockMovement.reference_type == "purchase_cancel",
+                StockMovement.reference_id == tx.id,
+                StockMovement.product_id == product.id,
+                StockMovement.movement_type == STOCK_MOVEMENT_OUT,
+            )
+        ).scalars().first()
+        if already is not None:
+            continue
+        needed = quantities[product_id]
+        available = Decimal(str(product.quantity or 0))
+        if available < needed:
+            raise TransactionServiceError(
+                f"Stock insuffisant pour annuler cet achat : il resterait "
+                f"moins de {product.name} que la quantité achetée "
+                f"({available} {product.unit} disponible(s), {needed} à retirer). "
+                "Vends d'abord le reste ou enregistre une sortie motivée — "
+                "rien n'a été modifié.",
+                status_code=409,
+            )
+        product.quantity = available - needed
+        db.add(
+            StockMovement(
+                business_id=tx.business_id,
+                product_id=product.id,
+                movement_type=STOCK_MOVEMENT_OUT,
+                quantity=needed,
+                reason=f"Annulation achat de stock : {tx.description or tx.id}",
+                reference_type="purchase_cancel",
+                reference_id=tx.id,
+                occurred_at=datetime.now(timezone.utc),
+            )
+        )
+    db.flush()
+
+
 def _existing_reversal_for(db: Session, tx: Transaction) -> Transaction | None:
     """Retourne l'écriture d'annulation liée, verrouillée si possible.
 
@@ -147,13 +235,15 @@ def cancel_transaction(
     if tx_type not in _CANCELLABLE_TYPES:
         raise TransactionServiceError(
             "Ce type d'opération ne peut pas être annulé directement. "
-            "Utilisez le flux métier approprié (vente, remboursement ou clôture).",
+            "Utilisez le flux métier approprié (vente, remboursement ou clôture), "
+            "ou contactez votre référent si l'opération est erronée.",
             status_code=409,
         )
     if tx.sale_id or tx.related_receivable_id:
         raise TransactionServiceError(
             "Cette opération est liée à une vente ou à une créance : "
-            "annulez la vente ou le remboursement, pas l'écriture isolée.",
+            "elle ne peut pas être annulée isolément. Contactez votre référent — "
+            "l'historique est conservé, aucune suppression n'est possible.",
             status_code=409,
         )
 
@@ -197,6 +287,11 @@ def cancel_transaction(
         )
         db.add(reversal)
         db.flush()
+
+        if tx_type == TransactionType.STOCK_PURCHASE:
+            # Même sous-transaction : si la compensation de stock est
+            # refusée, la reprise cash ci-dessus est annulée avec elle.
+            _reverse_stock_purchase(db, tx=tx)
 
         record_audit(
             db,
@@ -249,13 +344,15 @@ def correct_transaction(
     if tx_type not in _CORRECTABLE_TYPES:
         raise TransactionServiceError(
             "Ce type d'opération ne peut pas être corrigé directement. "
-            "Utilisez le flux métier approprié (vente, remboursement ou clôture).",
+            "Utilisez le flux métier approprié (vente, remboursement ou clôture), "
+            "ou contactez votre référent si l'opération est erronée.",
             status_code=409,
         )
     if tx.sale_id or tx.related_receivable_id:
         raise TransactionServiceError(
             "Cette opération est liée à une vente ou à une créance : "
-            "corrigez la vente ou le remboursement, pas l'écriture isolée.",
+            "elle ne peut pas être corrigée isolément. Contactez votre référent — "
+            "l'historique est conservé, aucune suppression n'est possible.",
             status_code=409,
         )
 
@@ -474,6 +571,10 @@ def create_manual_transaction(
                     "counter_account_id": tx.counter_account_id,
                 },
             )
+    except RepaymentIntegrityError as exc:
+        # FIN-REPAYMENT sur la voie manuelle : la clarification devient un
+        # 409 guidé (jamais un 500), le savepoint a déjà tout annulé.
+        raise TransactionServiceError(exc.merchant_message, status_code=409) from exc
     except IntegrityError as exc:
         # Course concurrente sur la même clé : l'autre requête a inséré l'écriture.
         # On relit après rollback pour renvoyer un rejeu cohérent plutôt qu'un 500/409.

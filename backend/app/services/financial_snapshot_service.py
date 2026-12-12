@@ -36,6 +36,7 @@ from app.schemas.financial_analysis import (
 )
 from app.services.financial_account_service import get_account_balances
 from app.services.financial_calendar import end_of_day, start_of_day
+from app.services.receivable_rules import is_overdue_receivable
 from app.services.reconciliation_service import ReconciliationServiceError, get_close
 
 SNAPSHOT_VERSION = "p0b-1"
@@ -284,7 +285,11 @@ def _build_activity(
         elif tx_type == TransactionType.CUSTOMER_REPAYMENT:
             repayments_total += signed_amount
         elif tx_type == TransactionType.EXPENSE:
-            expense_total += signed_amount
+            # FIN-D4 : pas de masse EXPENSE propre au snapshot. Les seaux
+            # dépense/frais/retour viennent de l'agrégateur canonique
+            # (``d1_totals`` ci-dessous) ; cette boucle ne sert plus qu'au
+            # détail quotidien/par type et aux flux trésorerie.
+            pass
         elif tx_type == TransactionType.STOCK_PURCHASE:
             stock_purchase_total += signed_amount
         elif tx_type == TransactionType.SUPPLIER_PAYMENT:
@@ -324,17 +329,26 @@ def _build_activity(
 
     days_without = [day for day in period_dates if daily_counts[day] == 0]
     d1_totals = aggregate_activity(transactions)
+    # FIN-D4 : les seaux EXPENSE (fonctionnement legacy ``expense_total``,
+    # frais Mobile Money reconnus) viennent de l'agrégateur canonique, pas
+    # d'un cumul local « tout EXPENSE ». ``expense_total`` garde sa
+    # sémantique historique (fonctionnement + remboursements sortants).
+    expense_total = d1_totals.expense_total
     activity = SnapshotActivity(
         transaction_count=len(all_details),
         cash_sales_total=cash_sales_total,
         mobile_money_sales_total=mobile_money_sales_total,
         credit_sales_total=credit_sales_total,
-        sales_total=cash_sales_total + mobile_money_sales_total + credit_sales_total,
+        # FIN-D4/D1 : ``sales_total`` est l'alias de ``sales_net`` pour que
+        # le snapshot soit internement cohérent
+        # (sales_total == sales_gross - returns == sales_net).
+        sales_total=d1_totals.sales_total,
         sales_gross=d1_totals.sales_gross,
         returns=d1_totals.returns,
         sales_net=d1_totals.sales_total,
         repayments_total=repayments_total,
         expense_total=expense_total,
+        mobile_money_fee_total=d1_totals.mobile_money_fee_total,
         stock_purchase_total=stock_purchase_total,
         supplier_payment_total=supplier_payment_total,
         personal_withdrawal_total=personal_withdrawal_total,
@@ -384,7 +398,6 @@ def _build_receivables(
     on ajoute les remboursements confirmés postérieurs à la clôture afin de
     retrouver le solde tel qu'il était ce jour-là, sans jamais modifier la base.
     """
-    close_start = start_of_day(close_date, business)
     receivables = list(
         db.execute(
             select(CustomerReceivable).where(
@@ -441,8 +454,9 @@ def _build_receivables(
         if receivable.due_date is None:
             without_due_date_count += 1
             continue
-        due_date = as_utc(receivable.due_date)
-        if due_date is not None and due_date < close_start:
+        # FIN-DATE : helper unique — en retard ssi due_date < date du
+        # commerce (ici la date de clôture) ; dû ce jour-là = pas en retard.
+        if is_overdue_receivable(receivable, close_date):
             overdue_count += 1
             overdue_total += outstanding
 
@@ -499,6 +513,7 @@ def _build_references(
         "period.credit_sales_total": activity.credit_sales_total,
         "period.repayments_total": activity.repayments_total,
         "period.expense_total": activity.expense_total,
+        "period.mobile_money_fee_total": activity.mobile_money_fee_total,
         "period.stock_purchase_total": activity.stock_purchase_total,
         "period.supplier_payment_total": activity.supplier_payment_total,
         "period.personal_withdrawal_total": activity.personal_withdrawal_total,

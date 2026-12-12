@@ -104,6 +104,10 @@ class SnapshotActivity(SnapshotSchema):
     sales_net: int = 0
     repayments_total: int
     expense_total: int
+    # FIN-D4 (additif) : frais Mobile Money reconnus, séparés du poste
+    # EXPENSE. ``expense_total`` garde sa sémantique historique
+    # (fonctionnement + remboursements sortants, hors frais et hors retours).
+    mobile_money_fee_total: int = 0
     stock_purchase_total: int
     supplier_payment_total: int
     personal_withdrawal_total: int

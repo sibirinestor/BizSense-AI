@@ -38,6 +38,7 @@ class ReceivableRead(BaseModel):
     business_id: str
     customer_id: str
     customer_name: str
+    phone_number: str | None = None
     sale_id: str | None = None
     original_amount: int
     outstanding_amount: int

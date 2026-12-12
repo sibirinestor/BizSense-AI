@@ -26,7 +26,11 @@ from app.services.financial_calendar import (
     week_bounds as calendar_week_bounds,
 )
 from app.services.reconciliation_service import ReconciliationServiceError, list_closes
-from app.services.receivable_rules import is_open_receivable, receivable_remaining
+from app.services.receivable_rules import (
+    is_open_receivable,
+    is_overdue_receivable,
+    receivable_remaining,
+)
 
 CompletenessStatus = Literal["COMPLET", "PARTIEL", "INSUFFISANT"]
 
@@ -43,6 +47,7 @@ class WeeklyActivity(BaseModel):
     sales_net: int = 0
     collected_sales_total: int = 0
     repayments_total: int = 0
+    # Legacy alias (unchanged semantics): operating + outgoing refunds.
     expense_total: int = 0
     mobile_money_fee_total: int = 0
     stock_purchase_total: int = 0
@@ -53,6 +58,12 @@ class WeeklyActivity(BaseModel):
     inflow_total: int = 0
     outflow_total: int = 0
     net_treasury_delta: int = 0
+    # FIN-D4 named buckets (additive; from the canonical aggregator).
+    operating_expenses: int = 0
+    outgoing_refunds: int = 0
+    accepted_returns: int = 0
+    sorties_professionnelles: int = 0
+    sorties_totales_tresorerie: int = 0
 
 
 class WeeklyAccount(BaseModel):
@@ -119,7 +130,13 @@ class WeeklySummary(BaseModel):
     opening_balance_total: int = 0
     collected_sales_total: int = 0
     repayments_received_total: int = 0
+    # Deprecated legacy alias (kept for API compatibility): expense_total
+    # (operating + outgoing refunds) + stock + supplier. Prefer the named
+    # FIN-D4 buckets in ``activity`` and ``sorties_professionnelles`` /
+    # ``sorties_totales_tresorerie`` below.
     expenses_total: int = 0
+    sorties_professionnelles: int = 0
+    sorties_totales_tresorerie: int = 0
     mobile_money_fees_total: int = 0
     personal_withdrawals_total: int = 0
     expected_cash_total: int = 0
@@ -346,6 +363,11 @@ def build_weekly_summary(
         inflow_total=totals.inflow_total,
         outflow_total=totals.outflow_total,
         net_treasury_delta=totals.net_treasury_delta,
+        operating_expenses=totals.operating_expenses,
+        outgoing_refunds=totals.outgoing_refunds,
+        accepted_returns=totals.accepted_returns,
+        sorties_professionnelles=totals.sorties_professionnelles,
+        sorties_totales_tresorerie=totals.sorties_totales_tresorerie,
     )
 
     daily_counts = {start + timedelta(days=i): 0 for i in range(7)}
@@ -479,11 +501,10 @@ def build_weekly_summary(
     # D3 : l’ouverture est décidée par le helper central (statut canonique ou
     # alias legacy + reste > 0) ; le prédicat temporel reste inchangé (D5).
     open_receivables = [r for r in receivables if is_open_receivable(r)]
+    # FIN-DATE : helper unique en dates du commerce (dû aujourd'hui n'est
+    # plus compté en retard).
     overdue = [
-        r
-        for r in open_receivables
-        if r.due_date is not None
-        and (r.due_date if r.due_date.tzinfo else r.due_date.replace(tzinfo=timezone.utc)) < now
+        r for r in open_receivables if is_overdue_receivable(r, business_today(business))
     ]
 
     missing_days = [day for day, count in daily_counts.items() if count == 0]
@@ -548,6 +569,8 @@ def build_weekly_summary(
         collected_sales_total=totals.collected_sales_total,
         repayments_received_total=totals.repayments_total,
         expenses_total=totals.expense_total + totals.stock_purchase_total + totals.supplier_payment_total,
+        sorties_professionnelles=totals.sorties_professionnelles,
+        sorties_totales_tresorerie=totals.sorties_totales_tresorerie,
         mobile_money_fees_total=totals.mobile_money_fee_total,
         personal_withdrawals_total=totals.personal_withdrawal_total,
         expected_cash_total=expected_cash_total,
@@ -591,7 +614,12 @@ def summary_as_text(summary: WeeklySummary) -> str:
         f"• CA brut : {format_fcfa(a.sales_gross)} ; retours : {format_fcfa(a.returns)} ; CA net : {format_fcfa(a.sales_net)}.",
         f"• Ventes payées : {format_fcfa(summary.collected_sales_total)} ; ventes à crédit (pas encore reçues) : {format_fcfa(a.credit_sales_total)}.",
         f"• Remboursements reçus : {format_fcfa(summary.repayments_received_total)}.",
-        f"• Dépenses : {format_fcfa(summary.expenses_total)} ; frais Mobile Money : {format_fcfa(summary.mobile_money_fees_total)} ; retraits pour toi : {format_fcfa(summary.personal_withdrawals_total)}.",
+        f"• Sorties professionnelles : {format_fcfa(a.sorties_professionnelles)} "
+        f"(fonctionnement {format_fcfa(a.operating_expenses)} ; frais Mobile Money {format_fcfa(a.mobile_money_fee_total)} ; "
+        f"achats de stock {format_fcfa(a.stock_purchase_total)} ; fournisseurs {format_fcfa(a.supplier_payment_total)} ; "
+        f"remboursements sortants {format_fcfa(a.outgoing_refunds)} ; retours acceptés {format_fcfa(a.accepted_returns)}) ; "
+        f"retraits pour toi : {format_fcfa(summary.personal_withdrawals_total)} ; "
+        f"sorties totales de trésorerie : {format_fcfa(a.sorties_totales_tresorerie)}.",
         f"• Argent que tu devrais avoir : {format_fcfa(summary.expected_cash_total)}.",
     ]
     if summary.declared_cash_total is not None and summary.gap_total is not None:

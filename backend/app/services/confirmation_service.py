@@ -22,9 +22,11 @@ from app.models.enums import (
 from app.models.catalog import Product
 from app.models.finance import Customer, CustomerReceivable, PendingConfirmation, Transaction
 from app.models.merchant import FinancialAccount
+from app.models.sales import Sale
 from app.models.stock import STOCK_MOVEMENT_IN, StockMovement
 from app.schemas.transaction import PendingConfirmationPayload, TransactionOperationDraft
 from app.services.db_locking import lock_instance
+from app.services.receivable_rules import OPEN_RECEIVABLE_STATUSES, is_open_receivable
 from app.services.financial_rules import evaluate_operation, validate_operations
 from app.services.transaction_extraction import (
     _extract_amounts,
@@ -119,6 +121,108 @@ def get_open_receivable(db: Session, *, business_id: str, customer_id: str) -> C
             CustomerReceivable.status.in_(["open", "partially_paid"]),
         ).order_by(CustomerReceivable.created_at.asc())
     ).scalars().first()
+
+
+def list_open_receivables(
+    db: Session, *, business_id: str, customer_id: str
+) -> list[CustomerReceivable]:
+    """Toutes les créances ouvertes du client, ordre déterministe.
+
+    Ouverture décidée par ``receivable_rules`` (statuts canoniques + alias
+    legacy en lecture, reste > 0).
+    """
+    rows = list(
+        db.execute(
+            select(CustomerReceivable).where(
+                CustomerReceivable.business_id == business_id,
+                CustomerReceivable.customer_id == customer_id,
+                CustomerReceivable.status.in_(OPEN_RECEIVABLE_STATUSES),
+            ).order_by(CustomerReceivable.created_at.asc(), CustomerReceivable.id.asc())
+        ).scalars().all()
+    )
+    return [row for row in rows if is_open_receivable(row)]
+
+
+_REPAYMENT_TEXT_STOPWORDS = {
+    "remboursement", "rembourse", "remboursé", "remboursee", "paiement",
+    "paye", "payé", "vente", "client", "pour", "les", "des", "une", "sur",
+    "fcfa", "f", "que", "qui", "est",
+}
+
+
+def _text_tokens(text: str | None) -> set[str]:
+    normalized = _normalize_name(text or "")
+    return {
+        token
+        for token in re.findall(r"[a-zàâäéèêëïîôöùûüç0-9]+", normalized)
+        if len(token) >= 3 and token not in _REPAYMENT_TEXT_STOPWORDS and not token.isdigit()
+    }
+
+
+def _sale_line_tokens(db: Session, *, business_id: str, receivable: CustomerReceivable) -> set[str]:
+    """Jetons produit des lignes de la vente liée (si elle existe en base)."""
+    if not receivable.sale_id:
+        return set()
+    sale = db.get(Sale, receivable.sale_id)
+    if sale is None or sale.business_id != business_id:
+        return set()
+    tokens: set[str] = set()
+    for line in sale.lines or []:
+        tokens |= _text_tokens(line.description)
+    return tokens
+
+
+def resolve_repayment_target(
+    db: Session, *, business_id: str, customer: Customer, op: TransactionOperationDraft
+) -> CustomerReceivable:
+    """Cible FIN-REPAYMENT (recommandation PROPOSÉE du registre produit).
+
+    * 0 créance ouverte : erreur historique « aucune créance » ;
+    * 1 créance ouverte : comportement historique ;
+    * plusieurs : seulement un discriminant explicite désignant EXACTEMENT
+      une créance (montant == reste dû unique, ou jeton produit du texte
+      présent dans les lignes d'une seule vente liée) permet l'affectation.
+      Sinon ``RepaymentIntegrityError`` de clarification — interceptée par
+      ``confirm_pending`` en état de correction, zéro écriture (le
+      savepoint est annulé). Jamais de FIFO silencieuse.
+    """
+    open_rows = list_open_receivables(db, business_id=business_id, customer_id=customer.id)
+    if not open_rows:
+        raise RepaymentIntegrityError(
+            f"Aucune créance ouverte pour {op.customer_name}. "
+            "Enregistre d'abord la vente à crédit, ou corrige le type de cette opération."
+        )
+    if len(open_rows) == 1:
+        return open_rows[0]
+
+    explicit: list[CustomerReceivable] = []
+    amount_matches = [
+        row for row in open_rows if int(row.outstanding_amount) == int(op.amount or 0)
+    ]
+    if len(amount_matches) == 1:
+        explicit.append(amount_matches[0])
+    text = " ".join(
+        part for part in (op.description, op.raw_excerpt, op.related_note) if part
+    )
+    text_tokens = _text_tokens(text)
+    if text_tokens:
+        token_matches = [
+            row
+            for row in open_rows
+            if text_tokens & _sale_line_tokens(db, business_id=business_id, receivable=row)
+        ]
+        if len(token_matches) == 1 and token_matches[0] not in explicit:
+            explicit.append(token_matches[0])
+    if len(explicit) == 1:
+        return explicit[0]
+
+    raise RepaymentIntegrityError(
+        f"{op.customer_name} a {len(open_rows)} créances ouvertes : je ne peux pas "
+        "deviner laquelle est remboursée. Dis-moi laquelle : le produit vendu, "
+        f"le montant restant ou la date de la vente (ex : « remboursement de "
+        f"{op.customer_name} pour les sacs, {_fmt_amount(op.amount or 0)} »). "
+        "Rien n'a été enregistré."
+    )
 
 
 def create_receivable(
@@ -486,15 +590,11 @@ def apply_operation_to_accounts(
         if not op.customer_name:
             raise ValueError("customer_required_for_repayment")
         applied.customer = get_or_create_customer(db, business_id=business_id, customer_name=op.customer_name)
-        applied.receivable = get_open_receivable(
-            db, business_id=business_id, customer_id=applied.customer.id
+        # FIN-REPAYMENT : cible explicite ou clarification, jamais la plus
+        # ancienne par défaut quand plusieurs créances sont ouvertes.
+        applied.receivable = resolve_repayment_target(
+            db, business_id=business_id, customer=applied.customer, op=op
         )
-        if applied.receivable is None:
-            # Never invent a debt: without a recorded credit sale, a repayment cannot be reconciled.
-            raise RepaymentIntegrityError(
-                f"Aucune créance ouverte pour {op.customer_name}. "
-                "Enregistre d'abord la vente à crédit, ou corrige le type de cette opération."
-            )
         if op.amount > applied.receivable.outstanding_amount:
             raise RepaymentIntegrityError(
                 f"Le remboursement de {_fmt_amount(op.amount)} dépasse la créance ouverte de "

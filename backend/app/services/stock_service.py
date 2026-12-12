@@ -24,6 +24,7 @@ from app.models.sales import Sale
 from app.models.stock import STOCK_MOVEMENT_IN, STOCK_MOVEMENT_OUT, StockMovement
 from app.schemas.stock import StockMovementCreate
 from app.services.audit_service import record_audit
+from app.services.db_locking import lock_instance
 
 
 class StockServiceError(Exception):
@@ -127,17 +128,30 @@ def set_initial_quantity(
     return movement
 
 
-def validate_sale_stock(db: Session, *, sale: Sale) -> str | None:
-    """Retourne un message d'erreur si la vente dépasse le stock suivi."""
+def _aggregate_line_quantities(sale: Sale) -> dict[str, Decimal]:
+    """Quantité totale par produit pour la vente (lignes répétées fusionnées)."""
+    quantities: dict[str, Decimal] = {}
     for line in sale.lines:
         if not line.product_id:
             continue
-        product = db.get(Product, line.product_id)
+        quantities[line.product_id] = quantities.get(line.product_id, Decimal("0")) + _as_decimal(
+            line.quantity
+        )
+    return quantities
+
+
+def validate_sale_stock(db: Session, *, sale: Sale) -> str | None:
+    """Retourne un message d'erreur si la vente dépasse le stock suivi.
+
+    Les quantités sont agrégées par produit AVANT le contrôle : deux
+    lignes de 6 contre un stock de 10 sont refusées (12 demandés).
+    """
+    for product_id, needed in _aggregate_line_quantities(sale).items():
+        product = db.get(Product, product_id)
         if product is None or product.business_id != sale.business_id:
             return "Produit introuvable pour une ligne de la vente."
         if not product.track_stock:
             continue
-        needed = _as_decimal(line.quantity)
         available = _as_decimal(product.quantity)
         if available < needed:
             return (
@@ -148,21 +162,39 @@ def validate_sale_stock(db: Session, *, sale: Sale) -> str | None:
 
 
 def deduct_sale_stock(db: Session, *, sale: Sale) -> list[StockMovement]:
-    """Sort le stock vendu, une seule fois par vente et par produit."""
-    movements: list[StockMovement] = []
+    """Sort le stock vendu, une seule fois par vente et par produit.
+
+    Quantités agrégées par produit, verrou de ligne produit pris par id
+    croissant (ordre déterministe, anti-deadlock), disponibilité revérifiée
+    sous verrou, puis UN mouvement par produit avec la quantité totale.
+    Idempotence : si un mouvement de sortie existe déjà pour cette vente
+    et ce produit, le produit est sauté (rejeu sans second effet).
+    """
+    quantities = _aggregate_line_quantities(sale)
+    # Coût unitaire de référence par produit : celui de sa première ligne.
+    first_cost: dict[str, object] = {}
     for line in sale.lines:
-        if not line.product_id:
-            continue
-        product = db.get(Product, line.product_id)
+        if line.product_id and line.product_id not in first_cost:
+            first_cost[line.product_id] = line.cost_price_snapshot
+
+    products: dict[str, Product] = {}
+    for product_id in sorted(quantities):
+        product = db.get(Product, product_id)
         if product is None or not product.track_stock:
             continue
-        quantity = _as_decimal(line.quantity)
+        products[product_id] = lock_instance(db, product)
+
+    movements: list[StockMovement] = []
+    for product_id in sorted(products):
+        product = products[product_id]
+        quantity = quantities[product_id]
         already = db.execute(
             select(StockMovement).where(
                 StockMovement.reference_type == "sale",
                 StockMovement.reference_id == sale.id,
                 StockMovement.product_id == product.id,
                 StockMovement.movement_type == STOCK_MOVEMENT_OUT,
+                StockMovement.business_id == sale.business_id,
             )
         ).scalars().first()
         if already is not None:
@@ -179,7 +211,7 @@ def deduct_sale_stock(db: Session, *, sale: Sale) -> list[StockMovement]:
             product_id=product.id,
             movement_type=STOCK_MOVEMENT_OUT,
             quantity=quantity,
-            unit_cost=line.cost_price_snapshot,
+            unit_cost=first_cost.get(product_id),
             reason=f"Vente {sale.sale_number or sale.id}",
             reference_type="sale",
             reference_id=sale.id,

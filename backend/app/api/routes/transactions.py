@@ -17,6 +17,7 @@ from app.schemas.transaction import (
     TransactionRead,
 )
 from app.services.authorization_service import (
+    require_membership_permission,
     require_resource_business_access,
     resolve_business_id,
     scope_to_authorized_businesses,
@@ -45,6 +46,9 @@ def create_transaction_endpoint(
     current_user: User = Depends(require_permission(Permission.FINANCE_WRITE)),
 ) -> TransactionRead:
     resolved_business_id = resolve_business_id(db, current_user, business_id)
+    require_membership_permission(
+        db, current_user, resolved_business_id, Permission.FINANCE_WRITE
+    )
     try:
         tx, created = create_manual_transaction(
             db,
@@ -106,6 +110,7 @@ def correct_transaction_endpoint(
     if tx is None:
         raise HTTPException(status_code=404, detail="Transaction not found")
     require_resource_business_access(db, current_user, tx.business_id)
+    require_membership_permission(db, current_user, tx.business_id, Permission.FINANCE_WRITE)
     try:
         correct_transaction(
             db, transaction=tx, payload=payload, actor=current_user, request=request
@@ -133,6 +138,7 @@ def cancel_transaction_endpoint(
     if tx is None:
         raise HTTPException(status_code=404, detail="Transaction not found")
     require_resource_business_access(db, current_user, tx.business_id)
+    require_membership_permission(db, current_user, tx.business_id, Permission.FINANCE_WRITE)
     try:
         reversal = cancel_transaction(
             db, transaction=tx, payload=payload, actor=current_user, request=request

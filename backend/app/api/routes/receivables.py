@@ -8,7 +8,11 @@ from app.core.rbac import Permission
 from app.models.merchant import User
 from app.schemas.receivable import ReceivableRead, ReceivableRepaymentRead, RepaymentCreate
 from app.schemas.transaction import TransactionRead
-from app.services.authorization_service import get_user_business_ids, resolve_business_id
+from app.services.authorization_service import (
+    accessible_business_ids,
+    require_membership_permission,
+    resolve_business_id,
+)
 from app.services.receivable_service import (
     ReceivableServiceError,
     get_receivable,
@@ -20,7 +24,7 @@ router = APIRouter(prefix="/api/receivables", tags=["receivables"])
 
 
 def _receivable_or_404(db: Session, current_user: User, receivable_id: str):
-    business_ids = get_user_business_ids(db, current_user)
+    business_ids = accessible_business_ids(db, current_user)
     if not business_ids:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Créance introuvable.")
     try:
@@ -67,6 +71,9 @@ def repay_receivable_endpoint(
     current_user: User = Depends(require_permission(Permission.FINANCE_WRITE)),
 ) -> ReceivableRepaymentRead:
     receivable = _receivable_or_404(db, current_user, receivable_id)
+    require_membership_permission(
+        db, current_user, receivable.business_id, Permission.FINANCE_WRITE
+    )
     try:
         transaction, updated, created = repay_receivable(
             db,

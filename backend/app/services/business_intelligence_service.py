@@ -9,7 +9,6 @@ from typing import Any
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session, selectinload
 
-from app.core.time_utils import as_utc
 from app.models.catalog import Product
 from app.models.finance import CustomerReceivable, Transaction
 from app.models.sales import Sale
@@ -39,7 +38,12 @@ from app.services.financial_calendar import (
     start_of_day,
 )
 from app.services.notification_service import create_notification
-from app.services.receivable_rules import is_open_receivable, receivable_remaining
+from app.services.receivable_rules import (
+    is_due_today_receivable,
+    is_open_receivable,
+    is_overdue_receivable,
+    receivable_remaining,
+)
 from app.services.weekly_summary_service import build_weekly_summary, summary_as_text
 
 
@@ -199,23 +203,14 @@ def _receivables_summary(db: Session, business_id: str, now: datetime) -> tuple[
     # SQLite relit les dates sans fuseau, PostgreSQL les relit avec fuseau.
     # Sans normalisation, comparer une échéance naïve à ``now`` aware lève
     # une TypeError et prive tout le bilan de ses créances.
-    now_utc = as_utc(now) or now
+    # FIN-DATE : helper unique en dates du commerce. ``now`` est fourni par
+    # les appelants via ``business_now`` ; sa date est donc la date du
+    # commerce. En retard et dû aujourd'hui sont disjoints (avant, une
+    # échéance de ce jour déjà passée en heure comptait dans les deux).
     today = now.date()
-    due_rows = [
-        (row, as_utc(row.due_date))
-        for row in open_rows
-        if receivable_remaining(row) > 0
-    ]
-    overdue = [
-        row
-        for row, due in due_rows
-        if due is not None and due <= now_utc
-    ]
-    due_today = [
-        row
-        for row, due in due_rows
-        if due is not None and due.date() == today
-    ]
+    due_rows = [row for row in open_rows if receivable_remaining(row) > 0]
+    overdue = [row for row in due_rows if is_overdue_receivable(row, today)]
+    due_today = [row for row in due_rows if is_due_today_receivable(row, today)]
     return (
         len(overdue),
         sum(receivable_remaining(r) for r in overdue),
@@ -434,8 +429,12 @@ def build_daily_report(
         f"• Ventes : {len(sales)} vente(s).",
         f"• CA brut : {sales_gross} {business.currency} ; retours : {returns} {business.currency} ; CA net : {sales_net} {business.currency}.",
         f"  Payé : espèces {cash}, Mobile Money {mobile}, à crédit {credit} (pas encore reçu) ; total payé {collected}.",
-        f"• Dépenses : {totals.expense_total + totals.mobile_money_fee_total + totals.stock_purchase_total + totals.supplier_payment_total} {business.currency} "
-        f"(fonctionnement {totals.expense_total}, frais Mobile Money {totals.mobile_money_fee_total}, stock {totals.stock_purchase_total}, fournisseurs {totals.supplier_payment_total}).",
+        # FIN-D4 : seaux nommés de l'agrégateur canonique, jamais un total
+        # « Dépenses » nu de composition différente selon les surfaces.
+        f"• Sorties professionnelles : {totals.sorties_professionnelles} {business.currency} "
+        f"(fonctionnement {totals.operating_expenses}, frais Mobile Money {totals.mobile_money_fee_total}, "
+        f"stock {totals.stock_purchase_total}, fournisseurs {totals.supplier_payment_total}, "
+        f"remboursements sortants {totals.outgoing_refunds}, retours acceptés {totals.accepted_returns}).",
         f"• Entrées totales : {totals.inflow_total} {business.currency}; sorties {totals.outflow_total} {business.currency}.",
         f"• Créances : nouveau crédit {new_credit}, remboursements reçus {repayments_received}, reste à recouvrer {outstanding}.",
         f"• Stock : {tracked_count} produit(s) suivi(s), {len(low_stock)} alerte(s) de stock faible.",
@@ -484,6 +483,10 @@ def build_daily_report(
         ),
         expenses=ExpenseReport(
             count=sum(1 for tx in transactions if tx.type == "expense"),
+            # Legacy fields kept for API compatibility (schema unchanged):
+            # ``total`` = expense_total + fees + stock + supplier,
+            # ``operating`` = expense_total + fees. New surfaces must use
+            # the named FIN-D4 buckets of the aggregator (see text above).
             total=totals.expense_total + totals.mobile_money_fee_total + totals.stock_purchase_total + totals.supplier_payment_total,
             operating=totals.expense_total + totals.mobile_money_fee_total,
             stock=totals.stock_purchase_total,
@@ -594,7 +597,16 @@ def build_period_report(
             "mobile_money": mobile,
             "credit": credit,
             "collected": collected,
+            # Legacy key kept for compatibility; named FIN-D4 buckets added.
             "expenses": totals.expense_total + totals.mobile_money_fee_total + totals.stock_purchase_total + totals.supplier_payment_total,
+            "operating_expenses": totals.operating_expenses,
+            "mobile_money_fees": totals.mobile_money_fee_total,
+            "stock_purchases": totals.stock_purchase_total,
+            "supplier_payments": totals.supplier_payment_total,
+            "outgoing_refunds": totals.outgoing_refunds,
+            "accepted_returns": totals.accepted_returns,
+            "sorties_professionnelles": totals.sorties_professionnelles,
+            "sorties_totales_tresorerie": totals.sorties_totales_tresorerie,
             "inflow": totals.inflow_total,
             "outflow": totals.outflow_total,
             "repayments": totals.repayments_total,
@@ -611,7 +623,10 @@ def build_period_report(
                 f"Bilan mensuel du {start.isoformat()} au {end.isoformat()} :",
                 f"• Ventes : {len(sales)} vente(s). CA brut : {sales_gross} {business.currency} ; retours : {returns} {business.currency} ; CA net : {sales_net} {business.currency}.",
                 f"• Payé : {collected} {business.currency}; à crédit {credit} {business.currency}.",
-                f"• Dépenses : {facts['expenses']} {business.currency}.",
+                f"• Sorties professionnelles : {facts['sorties_professionnelles']} {business.currency} "
+                f"(fonctionnement {facts['operating_expenses']}, frais Mobile Money {facts['mobile_money_fees']}, "
+                f"stock {facts['stock_purchases']}, fournisseurs {facts['supplier_payments']}, "
+                f"remboursements sortants {facts['outgoing_refunds']}, retours acceptés {facts['accepted_returns']}).",
                 f"• Entrées totales : {totals.inflow_total} {business.currency}; sorties {totals.outflow_total} {business.currency}.",
                 f"• Créances restantes : {outstanding} {business.currency} ({overdue_count} en retard).",
                 f"• Stock : {len(low_stock)} alerte(s) de stock faible.",
