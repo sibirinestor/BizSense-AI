@@ -235,7 +235,10 @@ export function resolveLiveIdentity(source = {}) {
   const roleLabel =
     MEMBERSHIP_ROLE_LABELS[membershipRole] || (isDeclaredOwner ? 'Propriétaire' : 'Membre')
   const userName = cleanText(user?.display_name) || businessName
-  return { businessName, userName, roleLabel, business: business || null }
+  // REG-M35 : prénom de salutation seulement si un vrai display_name existe ;
+  // jamais « Mon » (repli businessName) déguisé en prénom.
+  const greetingName = cleanText(user?.display_name)?.split(/\s+/)[0] || null
+  return { businessName, userName, roleLabel, greetingName, business: business || null }
 }
 
 export function adaptFinancialAccount(account) {

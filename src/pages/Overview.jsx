@@ -147,7 +147,8 @@ export default function Overview() {
     ? series.reduce((bestIndex, day, index) => (day.sales > series[bestIndex].sales ? index : bestIndex), 0)
     : 0
 
-  const firstName = user.name.split(' ')[0]
+  // REG-M35 : jamais de prénom fabriqué à partir du repli « Mon commerce ».
+  const firstName = user.greetingName || null
   const available = availableBalance(store)
   const mobile = mobileMoney(store)
   const latest = transactions.filter((tx) => tx.date >= rangeStart && tx.date <= rangeEnd).slice(0, 3)
@@ -211,7 +212,7 @@ export default function Overview() {
     <>
       <PageHeader
         eyebrow={period === 'today' ? 'Aujourd’hui en un coup d’œil' : 'Votre semaine en un coup d’œil'}
-        title={`Bonjour, ${firstName}.`}
+        title={firstName ? `Bonjour, ${firstName}.` : 'Bonjour.'}
         subtitle={
           period === 'today'
             ? 'Voici les ventes et les dépenses enregistrées aujourd’hui.'

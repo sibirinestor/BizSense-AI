@@ -359,6 +359,7 @@ test('L6-9 : identité réelle — commerce et rôle lus sur le payload backend'
   })
   assert.equal(owner.businessName, 'Boutique Ama')
   assert.equal(owner.userName, 'Ama Mensah')
+  assert.equal(owner.greetingName, 'Ama')
   assert.equal(owner.roleLabel, 'Propriétaire')
 })
 
@@ -386,6 +387,8 @@ test('L6-9 : sans payload commerce, replis neutres — jamais le préfixe e-mail
   })
   assert.equal(identity.businessName, 'Mon commerce')
   assert.equal(identity.userName, 'Mon commerce')
+  // REG-M35 : pas de display_name -> pas de prénom de salutation (« Mon. » interdit)
+  assert.equal(identity.greetingName, null)
   assert.equal(identity.roleLabel, 'Membre')
 })
 

@@ -42,6 +42,20 @@ def _cloud_configured(settings) -> bool:
     )
 
 
+def _provider_name(settings) -> str:
+    return (settings.whatsapp_provider or "simulated").strip().lower()
+
+
+def _messaging_configured(settings) -> bool:
+    """REG-M33 : un canal réel n'est pas que Cloud.
+
+    Baileys/Hybrid passent par la gateway (session liée côté gateway) :
+    la liaison doit être proposée dès que le provider serveur est l'un
+    d'eux, pas seulement quand Meta Cloud est configuré.
+    """
+    return _cloud_configured(settings) or _provider_name(settings) in {"baileys", "hybrid"}
+
+
 @router.get("/status")
 def whatsapp_status(
     current_user: User = Depends(get_current_verified_user),
@@ -84,10 +98,22 @@ def whatsapp_status(
             and (transcription_provider, _stt_model) in _allowed_pairs
         )
         transcription_enabled = transcription_enabled and transcription_allowed
+    provider = _provider_name(settings)
+    messaging_configured = _messaging_configured(settings)
+    channel = (
+        "whatsapp_cloud"
+        if configured
+        else "whatsapp_baileys"
+        if provider == "baileys"
+        else "whatsapp_hybrid"
+        if provider == "hybrid"
+        else "simulation"
+    )
     return {
-        "provider": (settings.whatsapp_provider or "simulated").strip().lower(),
-        "channel": "whatsapp_cloud" if configured else "simulation",
+        "provider": provider,
+        "channel": channel,
         "cloud_configured": configured,
+        "messaging_configured": messaging_configured,
         "transcription_provider": transcription_provider,
         "transcription_model": _stt_model or None,
         "transcription_enabled": transcription_enabled,
@@ -111,7 +137,7 @@ def create_whatsapp_link_code(
     # Le mode simulé reste utilisable pour le développement local, mais seulement
     # avec un business explicitement sélectionné. Sans body, la route se comporte
     # comme l'intégration WhatsApp réelle et exige une configuration Cloud.
-    if payload is None and not _cloud_configured(settings):
+    if payload is None and not _messaging_configured(settings):
         raise HTTPException(status_code=503, detail="WhatsApp n'est pas encore configuré.")
 
     if requested_business_id:
