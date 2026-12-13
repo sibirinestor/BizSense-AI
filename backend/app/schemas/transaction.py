@@ -105,6 +105,11 @@ class TransactionCreate(StrictSchema):
 
     Les types gérés par un flux dédié (vente à crédit, remboursement de créance,
     déclaration de solde) sont refusés ici pour éviter les doubles écritures.
+
+    ``supplier_name`` ne sert qu'aux achats de stock et aux paiements
+    fournisseur (``stock_purchase`` / ``supplier_payment``) : il crée ou relie
+    le fournisseur du commerce et le lie à l'opération créée. Pour les autres
+    types, il est ignoré (aucun fournisseur créé ni lié).
     """
 
     transaction_type: TransactionType
@@ -116,11 +121,29 @@ class TransactionCreate(StrictSchema):
     occurred_at: datetime | None = None
     source_account: str | None = Field(default=None, max_length=120)
     destination_account: str | None = Field(default=None, max_length=120)
+    supplier_name: str | None = Field(
+        default=None,
+        max_length=160,
+        description=(
+            "Fournisseur pour un achat de stock ou un paiement fournisseur "
+            "(stock_purchase / supplier_payment) uniquement : crée ou relie le "
+            "fournisseur du commerce et le lie à l'opération. Ignoré pour les "
+            "autres types."
+        ),
+    )
 
     @field_validator("currency")
     @classmethod
     def normalize_currency(cls, value: str) -> str:
         return value.upper()
+
+    @field_validator("supplier_name")
+    @classmethod
+    def normalize_supplier_name(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        cleaned = value.strip()
+        return cleaned or None
 
     @field_validator("transaction_type")
     @classmethod
