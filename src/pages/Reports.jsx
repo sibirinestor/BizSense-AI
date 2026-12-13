@@ -344,7 +344,7 @@ export default function Reports() {
                         </span>
                       </div>
                       <div className="compare__row">
-                        <span>Ventes encaissées (espèces + Flooz, T-Money, Orange Money)</span>
+                        <span>Ventes encaissées (espèces + Flooz + Mixx by Yas)</span>
                         <span className="compare__value num">
                           {formatFCFA(weeklySummary.collected_sales_total)}
                         </span>
