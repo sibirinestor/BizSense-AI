@@ -573,6 +573,26 @@ _CANCEL_ALONE_RE = re.compile(r"^\s*(annuler|annule|cancel)[\s!.,?]*$", re.IGNOR
 _MENU_ONLY_RE = re.compile(r"^\s*(menu principal|menu|options?|retour|back)[\s!.,?]*$", re.IGNORECASE)
 _LINK_REQUEST_RE = re.compile(r"\blien\b.*\bsite\b|\bsite\b.*\blien\b", re.IGNORECASE)
 
+# §3.4 — intentions de navigation : réponses déterministes avec lien profond.
+# Volontairement étroites : un verbe de navigation explicite (ou « comment
+# importer ») est requis, sinon la question reste une consultation normale
+# (« combien de sacs me reste-t-il ? » n'est jamais transformée en lien sec).
+_DASHBOARD_LINK_RE = re.compile(
+    r"\b(?:lien|adresse|url)\b.{0,40}\b(?:dashboard|tableau de bord|espace|site)\b"
+    r"|\b(?:dashboard|tableau de bord)\b.{0,40}\b(?:lien|adresse|url)\b",
+    re.IGNORECASE | re.DOTALL,
+)
+_OPEN_CATALOGUE_RE = re.compile(
+    r"^\s*(?:ouvre|ouvrir|montre(?:-moi)?|affiche(?:-moi)?|va (?:sur|dans)|acc[eè]de (?:à|a))\b"
+    r".{0,40}\b(?:stock|catalogue|produits?)\b",
+    re.IGNORECASE,
+)
+_IMPORT_HELP_RE = re.compile(
+    r"\bcomment\b.{0,50}\b(?:importer|importe|charger)\b"
+    r"|\b(?:importer|charger)\b.{0,30}\b(?:fichier|fichiers|csv|xlsx?|excel|tableur)\b",
+    re.IGNORECASE,
+)
+
 # Salutation + intention de découverte (« je souhaite découvrir votre
 # assistant… ») : réponse de présentation déterministe, jamais le repli
 # « je n'ai pas bien compris ». Gardé hors des messages chiffrés (opérations).
@@ -816,6 +836,14 @@ def _normalize_voice_transcript(text: str | None) -> str:
             continue
         collapsed.append(word)
     return " ".join(collapsed)
+
+
+def _dashboard_base_url() -> str:
+    """Base publique du dashboard, jamais localhost dans un message client."""
+    base = (get_settings().frontend_app_url or "").strip().rstrip("/")
+    if not base or "localhost" in base or "127.0.0.1" in base:
+        return "https://bizsense-ai.pages.dev"
+    return base
 
 
 def _is_first_contact(db: Session, conversation: Conversation, inbound_message: Message) -> bool:
@@ -3532,6 +3560,30 @@ async def _handle_turn(
         msg = await _reply(
             db, provider, conversation, wa_id,
             "Voici le lien de BizSense AI : https://bizsense-ai.pages.dev",
+        )
+        return [msg], ConversationState.IDLE
+
+    # §3.4 — liens profonds vers le dashboard. Réponses déterministes, aucune
+    # consultation ni écriture : on oriente, on ne modifie rien.
+    base_url = _dashboard_base_url()
+    if _DASHBOARD_LINK_RE.search(text or ""):
+        msg = await _reply(
+            db, provider, conversation, wa_id,
+            f"Voici ton tableau de bord BizSense AI : {base_url}/#/",
+        )
+        return [msg], ConversationState.IDLE
+    if _OPEN_CATALOGUE_RE.search(text or "") and not re.search(r"\d", text or ""):
+        msg = await _reply(
+            db, provider, conversation, wa_id,
+            f"Ton stock et ton catalogue sont ici : {base_url}/#/catalogue\n"
+            "Les quantités se consultent et s'ajustent directement depuis cette page.",
+        )
+        return [msg], ConversationState.IDLE
+    if _IMPORT_HELP_RE.search(text or "") and not re.search(r"\d", text or ""):
+        msg = await _reply(
+            db, provider, conversation, wa_id,
+            f"Pour importer des produits depuis un fichier CSV ou Excel : {base_url}/#/documents\n"
+            "Tu verras un aperçu avant toute écriture, puis tu confirmes les lignes à importer.",
         )
         return [msg], ConversationState.IDLE
 
