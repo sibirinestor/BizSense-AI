@@ -22,6 +22,7 @@ const NAV = [
   { to: '/rapprochement', label: 'Clôture', icon: 'reconcile' },
   { to: '/analyses', label: 'Analyses', icon: 'sparkle' },
   { to: '/rapports', label: 'Rapports', icon: 'reports' },
+  { to: '/documents', label: 'Documents', icon: 'download' },
   { to: '/whatsapp', label: 'Assistant WhatsApp', icon: 'whatsapp' },
   { to: '/parametres', label: 'Paramètres', icon: 'settings' },
 ]
