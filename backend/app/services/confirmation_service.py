@@ -594,9 +594,72 @@ def _apply_stock_purchase_increase(
     if not product.track_stock:
         return None
     product = lock_instance(db, product)
+    # RC1 §5 : conversion d'emballage après appariement du produit. La
+    # cohérence ci-dessus reste en unités parsées (avant conversion) ; seule
+    # la quantité portée au stock/mouvement est convertie. Trio défini mais
+    # unité inconnue/non convertible -> ``None`` (argent seul, stock intact,
+    # aucune quantité inventée). Sans trio : quantité héritée inchangée.
+    parsed_quantity = quantity
+    if product.units_per_package is not None:
+        try:
+            from app.services.stock_conversion import convert_to_stock_unit, normalize_unit_key
+        except Exception:  # noqa: BLE001 - repli sûr : argent seul
+            return None
+        from_unit = line.unit
+        if normalize_unit_key(from_unit) is None:
+            # Repli étroit : le parseur n'a pas donné d'unité ; on ne dérive
+            # un candidat que du jeton juste après la quantité dans la
+            # description, et seulement s'il désigne une unité du trio.
+            from_unit = None
+            candidate_keys = {
+                key
+                for key in (
+                    normalize_unit_key(product.purchase_unit),
+                    normalize_unit_key(product.sale_unit),
+                    normalize_unit_key(product.unit),
+                )
+                if key is not None
+            }
+            tokens = re.findall(r"[a-zàâäéèêëïîôöùûüç0-9]+", text.lower())
+            qty_token = (
+                str(int(parsed_quantity))
+                if parsed_quantity == int(parsed_quantity)
+                else format(parsed_quantity.normalize(), "f")
+            )
+            for index, token in enumerate(tokens):
+                following: str | None = None
+                if token == qty_token and index + 1 < len(tokens):
+                    following = tokens[index + 1]
+                elif token.startswith(qty_token) and len(token) > len(qty_token):
+                    following = token[len(qty_token):]
+                if following and normalize_unit_key(following) in candidate_keys:
+                    from_unit = following
+                    break
+            if from_unit is None:
+                return None
+        converted = convert_to_stock_unit(
+            quantity,
+            from_unit,
+            stock_unit=product.unit,
+            purchase_unit=product.purchase_unit,
+            sale_unit=product.sale_unit,
+            units_per_package=product.units_per_package,
+        )
+        if converted is None:
+            return None
+        quantity = converted
     product.quantity = Decimal(product.quantity or 0) + quantity
     unit_cost = line.unit_price
-    if unit_cost is None and quantity > 0:
+    if quantity != parsed_quantity:
+        # Le prix parsé est par unité d'achat ; le coût porté au mouvement
+        # doit être par unité de stock convertie (montant / quantité stock).
+        per_unit = Decimal(op.amount) / quantity if quantity > 0 else None
+        unit_cost = (
+            int(per_unit)
+            if per_unit is not None and per_unit == int(per_unit)
+            else None
+        )
+    elif unit_cost is None and quantity > 0:
         per_unit = Decimal(op.amount) / quantity
         unit_cost = int(per_unit) if per_unit == int(per_unit) else None
     movement = StockMovement(
