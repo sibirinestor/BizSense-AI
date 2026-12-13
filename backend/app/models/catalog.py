@@ -51,6 +51,13 @@ class Product(Base):
         Numeric(12, 3), default=Decimal("0"), nullable=False, server_default="0"
     )
     low_stock_threshold: Mapped[Decimal | None] = mapped_column(Numeric(12, 3), nullable=True)
+    # Conditionnement explicite (mission §5) : ex. achat au « carton » de
+    # 12 « bouteilles » vendues à l'unité. Aucune conversion n'est applée
+    # tant que le trio n'est pas défini par le commerçant — fondation
+    # stockage seule dans cette tranche (conversion = lot séparé).
+    purchase_unit: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    sale_unit: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    units_per_package: Mapped[Decimal | None] = mapped_column(Numeric(12, 3), nullable=True)
     is_active: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
     updated_at: Mapped[datetime] = mapped_column(

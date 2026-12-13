@@ -5,8 +5,18 @@ import { EmptyState, Modal, PageHeader, SearchField, Stat } from '../components/
 import { useStore } from '../lib/store.jsx'
 import { buildProductPayload } from '../lib/productPayload.js'
 import { formatFCFA } from '../lib/format.js'
+import { catalogApi } from '../lib/api.js'
+import {
+  STOCK_MOVEMENT_KINDS,
+  buildStockMovementPayload,
+  stockMovementErrorMessage,
+  validateStockMovementInput,
+} from '../lib/stockMovement.js'
 
-const UNITS = ['pièce', 'kg', 'g', 'litre', 'cl', 'sac', 'carton', 'bidon', 'paquet', 'botte']
+const UNITS = [
+  'pièce', 'kg', 'g', 'gramme', 'litre', 'cl', 'sac', 'carton', 'bidon', 'paquet', 'botte',
+  'bouteille', 'bassine', 'panier', 'tas', 'mesure', 'portion', 'lot', 'mètre', 'yard', 'rouleau',
+]
 
 const EMPTY_FORM = {
   name: '',
@@ -17,6 +27,25 @@ const EMPTY_FORM = {
   image_url: '',
   track_stock: false,
   quantity: '',
+  purchase_unit: '',
+  sale_unit: '',
+  units_per_package: '',
+}
+
+function formatQuantity(value) {
+  const number = Number(value)
+  return Number.isFinite(number)
+    ? number.toLocaleString('fr-FR', { maximumFractionDigits: 3 })
+    : '·'
+}
+
+const EMPTY_STOCK_FORM = { kind: 'perte', quantity: '', reason: '' }
+
+const STOCK_KIND_HINTS = {
+  perte: 'La quantité sera retirée du stock.',
+  casse: 'La quantité sera retirée du stock.',
+  reception: 'La quantité sera ajoutée au stock.',
+  inventaire: 'Indiquez la quantité réellement présente dans la boutique.',
 }
 
 function productInitials(name) {
@@ -59,6 +88,9 @@ export default function Catalogue() {
     categories,
     dataStatus,
     dataError,
+    isLive,
+    businessId,
+    dispatch,
     refresh,
     createProduct,
     updateProduct,
@@ -78,6 +110,10 @@ export default function Catalogue() {
   const [categoryName, setCategoryName] = useState('')
   const [renaming, setRenaming] = useState(null)
   const [renameValue, setRenameValue] = useState('')
+  const [stockProduct, setStockProduct] = useState(null)
+  const [stockForm, setStockForm] = useState(EMPTY_STOCK_FORM)
+  const [stockError, setStockError] = useState('')
+  const [stockBusy, setStockBusy] = useState(false)
 
   const categoryNameById = useMemo(
     () => Object.fromEntries(categories.map((c) => [c.id, c.name])),
@@ -111,6 +147,12 @@ export default function Catalogue() {
       image_url: product.imageUrl || '',
       track_stock: Boolean(product.trackStock),
       quantity: product.quantity === null || product.quantity === undefined ? '' : String(product.quantity),
+      purchase_unit: product.purchaseUnit || '',
+      sale_unit: product.saleUnit || '',
+      units_per_package:
+        product.unitsPerPackage === null || product.unitsPerPackage === undefined
+          ? ''
+          : String(product.unitsPerPackage),
     })
     setFormError('')
   }
@@ -158,6 +200,92 @@ export default function Catalogue() {
       )
     } catch (error) {
       notify('Action impossible', error.message)
+    }
+  }
+
+  function openStockAdjustment(product) {
+    setStockProduct(product)
+    setStockForm(EMPTY_STOCK_FORM)
+    setStockError('')
+  }
+
+  async function submitStockMovement(event) {
+    event.preventDefault()
+    if (!stockProduct) return
+    const isCount = stockForm.kind === 'inventaire'
+    const input = {
+      kind: stockForm.kind,
+      quantity: isCount ? undefined : stockForm.quantity,
+      setQuantityTo: isCount ? stockForm.quantity : undefined,
+      reason: stockForm.reason,
+    }
+    const validationError = validateStockMovementInput(input)
+    if (validationError) {
+      setStockError(validationError)
+      return
+    }
+    let payload
+    try {
+      payload = buildStockMovementPayload(input)
+    } catch (error) {
+      setStockError(error.message)
+      return
+    }
+
+    const currentQuantity = Number(stockProduct.quantity ?? 0)
+    if (payload.set_quantity_to !== undefined && payload.set_quantity_to === currentQuantity) {
+      setStockError(
+        'La quantité comptée est identique au stock actuel : aucun ajustement à enregistrer.',
+      )
+      return
+    }
+
+    // Démo : aucun appel API. Même pattern local que toggleProduct dans le
+    // store — le reducer demo-update-product applique le patch à l’état local.
+    if (!isLive) {
+      let nextQuantity
+      if (payload.set_quantity_to !== undefined) {
+        nextQuantity = payload.set_quantity_to
+      } else if (payload.movement_type === 'in') {
+        nextQuantity = currentQuantity + payload.quantity
+      } else {
+        if (payload.quantity > currentQuantity) {
+          setStockError(
+            `Stock insuffisant : il ne reste que ${formatQuantity(currentQuantity)} ${stockProduct.unit}.`,
+          )
+          return
+        }
+        nextQuantity = currentQuantity - payload.quantity
+      }
+      dispatch({
+        type: 'demo-update-product',
+        payload: { id: stockProduct.id, patch: { quantity: nextQuantity } },
+      })
+      notify(
+        'Stock ajusté',
+        `${stockProduct.name} : nouveau stock ${formatQuantity(nextQuantity)} ${stockProduct.unit}.`,
+      )
+      setStockProduct(null)
+      return
+    }
+
+    setStockBusy(true)
+    setStockError('')
+    try {
+      const result = await catalogApi.createStockMovement(businessId, stockProduct.id, payload)
+      await refresh()
+      const quantityAfter = result?.quantity_after
+      notify(
+        'Stock ajusté',
+        quantityAfter !== undefined && quantityAfter !== null
+          ? `${stockProduct.name} : nouveau stock ${formatQuantity(quantityAfter)} ${stockProduct.unit}.`
+          : `${stockProduct.name} a été mis à jour.`,
+      )
+      setStockProduct(null)
+    } catch (error) {
+      setStockError(stockMovementErrorMessage(error))
+    } finally {
+      setStockBusy(false)
     }
   }
 
@@ -277,8 +405,9 @@ export default function Catalogue() {
                     <th style={{ width: 90 }}>Unité</th>
                     <th style={{ textAlign: 'right' }}>Achat</th>
                     <th style={{ textAlign: 'right' }}>Vente</th>
+                    <th style={{ width: 110 }}>Stock</th>
                     <th style={{ width: 110 }}>Statut</th>
-                    <th style={{ width: 170 }}>Actions</th>
+                    <th style={{ width: 240 }}>Actions</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -294,6 +423,11 @@ export default function Catalogue() {
                       <td className="muted">{product.unit}</td>
                       <td className="cell-num">{product.purchasePrice === null ? '·' : formatFCFA(product.purchasePrice)}</td>
                       <td className="cell-num">{product.salePrice === null ? '·' : formatFCFA(product.salePrice)}</td>
+                      <td className="cell-num">
+                        {product.trackStock
+                          ? `${formatQuantity(product.quantity)} ${product.unit}`
+                          : '·'}
+                      </td>
                       <td>
                         <span className={`badge ${product.isActive ? 'badge--ok' : 'badge--neutral'}`}>
                           {product.isActive ? 'Actif' : 'Inactif'}
@@ -304,6 +438,15 @@ export default function Catalogue() {
                           <button type="button" className="btn--link" onClick={() => openEdit(product)}>
                             Modifier
                           </button>
+                          {product.trackStock && product.isActive && (
+                            <button
+                              type="button"
+                              className="btn--link"
+                              onClick={() => openStockAdjustment(product)}
+                            >
+                              Ajuster le stock
+                            </button>
+                          )}
                           <button type="button" className="btn--link" onClick={() => toggle(product)}>
                             {product.isActive ? 'Désactiver' : 'Réactiver'}
                           </button>
@@ -474,6 +617,49 @@ export default function Catalogue() {
 
           <div className="form-grid">
             <div className="field">
+              <label htmlFor="product-purchase-unit">Vous achetez par (facultatif)</label>
+              <input
+                id="product-purchase-unit"
+                className="input"
+                list="product-units"
+                value={form.purchase_unit}
+                onChange={(e) => setForm((f) => ({ ...f, purchase_unit: e.target.value }))}
+                placeholder="Ex. : carton"
+                maxLength={32}
+              />
+            </div>
+            <div className="field">
+              <label htmlFor="product-sale-unit">Vous vendez par (facultatif)</label>
+              <input
+                id="product-sale-unit"
+                className="input"
+                list="product-units"
+                value={form.sale_unit}
+                onChange={(e) => setForm((f) => ({ ...f, sale_unit: e.target.value }))}
+                placeholder="Ex. : bouteille"
+                maxLength={32}
+              />
+            </div>
+          </div>
+
+          <div className="field">
+            <label htmlFor="product-package-size">Unités de vente par conditionnement d’achat</label>
+            <input
+              id="product-package-size"
+              className="input"
+              inputMode="decimal"
+              value={form.units_per_package}
+              onChange={(e) => setForm((f) => ({ ...f, units_per_package: e.target.value }))}
+              placeholder="Ex. : 12 bouteilles dans un carton"
+            />
+            <p className="tiny muted">
+              À remplir seulement si vous achetez dans une unité et vendez dans une autre :
+              indiquez les trois valeurs ensemble, ou laissez-les vides.
+            </p>
+          </div>
+
+          <div className="form-grid">
+            <div className="field">
               <label htmlFor="product-purchase">Prix d’achat (FCFA)</label>
               <input
                 id="product-purchase"
@@ -529,6 +715,93 @@ export default function Catalogue() {
           {formError && (
             <p role="alert" style={{ fontSize: 12, color: 'var(--danger-ink)', fontWeight: 600 }}>
               {formError}
+            </p>
+          )}
+        </form>
+      </Modal>
+
+      <Modal
+        open={Boolean(stockProduct)}
+        onClose={() => {
+          if (!stockBusy) setStockProduct(null)
+        }}
+        title="Ajuster le stock."
+        subtitle={
+          stockProduct
+            ? `${stockProduct.name} — stock actuel : ${formatQuantity(stockProduct.quantity)} ${stockProduct.unit}. Chaque ajustement est enregistré avec son motif.`
+            : ''
+        }
+        footer={
+          <>
+            <button
+              type="submit"
+              form="form-stock"
+              className="btn btn--primary btn--lg btn--block"
+              disabled={stockBusy || !stockForm.quantity.trim() || !stockForm.reason.trim()}
+            >
+              {stockBusy ? 'Enregistrement…' : 'Enregistrer l’ajustement'}
+            </button>
+            <p className="modal__hint">La quantité sera mise à jour dans votre catalogue.</p>
+          </>
+        }
+      >
+        <form id="form-stock" className="form-stack" onSubmit={submitStockMovement}>
+          <div className="field">
+            <label htmlFor="stock-kind">Que s’est-il passé ?</label>
+            <select
+              id="stock-kind"
+              className="select"
+              value={stockForm.kind}
+              onChange={(e) => setStockForm((f) => ({ ...f, kind: e.target.value }))}
+            >
+              {STOCK_MOVEMENT_KINDS.map((kind) => (
+                <option key={kind.value} value={kind.value}>
+                  {kind.label}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <div className="field">
+            <label htmlFor="stock-quantity">
+              {stockForm.kind === 'inventaire'
+                ? 'Quantité réelle constatée'
+                : 'Quantité concernée'}
+              {stockProduct ? ` (${stockProduct.unit})` : ''}
+            </label>
+            <input
+              id="stock-quantity"
+              className="input"
+              inputMode="decimal"
+              value={stockForm.quantity}
+              onChange={(e) => setStockForm((f) => ({ ...f, quantity: e.target.value }))}
+              placeholder="0"
+              aria-describedby="stock-quantity-hint"
+            />
+            <p className="tiny muted" id="stock-quantity-hint">
+              {STOCK_KIND_HINTS[stockForm.kind]}
+            </p>
+          </div>
+
+          <div className="field">
+            <label htmlFor="stock-reason">Motif</label>
+            <input
+              id="stock-reason"
+              className="input"
+              value={stockForm.reason}
+              onChange={(e) => setStockForm((f) => ({ ...f, reason: e.target.value }))}
+              placeholder={
+                stockForm.kind === 'inventaire'
+                  ? 'Ex. : comptage du samedi'
+                  : 'Ex. : sachets percés après le transport'
+              }
+              maxLength={255}
+            />
+          </div>
+
+          {stockError && (
+            <p role="alert" style={{ fontSize: 12, color: 'var(--danger-ink)', fontWeight: 600 }}>
+              {stockError}
             </p>
           )}
         </form>

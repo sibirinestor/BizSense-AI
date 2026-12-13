@@ -136,8 +136,28 @@ def _collapse_repeated_words(text: str) -> str:
     return " ".join(collapsed)
 
 def _parse_amount(raw: str) -> int | None:
-    cleaned = raw.strip().replace("\u00a0", " ")
-    cleaned = re.sub(r"[.,\s]", "", cleaned)
+    """Montant entier XOF sûr, sinon None (jamais de recollement silencieux).
+
+    REG-C1 résidu : « 30000,5 » ne doit pas devenir 300005. Seuls sont lus :
+    l'entier nu, et les milliers à séparateur unique cohérent (premier
+    groupe 1-3 chiffres, groupes suivants exactement 3). Toute décimale
+    nue ou tout mélange de séparateurs -> None (clarification), aligné sur
+    le parseur canonique de la voie vente. Le suffixe « k » (« 2,5k ») est
+    traité par l'appelant avant ce repli.
+    """
+    cleaned = raw.strip().replace("\u00a0", " ").replace(" ", "")
+    if not cleaned:
+        return None
+    separators = {char for char in cleaned if char in ".,"}
+    if separators:
+        if len(separators) > 1:
+            return None
+        parts = cleaned.split(separators.pop())
+        if not parts[0].isdigit() or not (1 <= len(parts[0]) <= 3):
+            return None
+        if any(not part.isdigit() or len(part) != 3 for part in parts[1:]):
+            return None
+        cleaned = "".join(parts)
     if not cleaned.isdigit():
         return None
     try:

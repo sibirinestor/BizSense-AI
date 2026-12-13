@@ -31,6 +31,26 @@ test('modification produit : ni quantity ni initial_quantity, track_stock conser
   assert.equal(payload.name, 'Riz local')
 })
 
+test('conditionnement : trio envoyé seulement si le formulaire le porte', () => {
+  const sansTrio = buildProductPayload(FORM, { isNew: false })
+  assert.equal('purchase_unit' in sansTrio, false)
+
+  const avecTrio = buildProductPayload(
+    { ...FORM, purchase_unit: ' carton ', sale_unit: 'bouteille', units_per_package: '12' },
+    { isNew: false },
+  )
+  assert.equal(avecTrio.purchase_unit, 'carton')
+  assert.equal(avecTrio.sale_unit, 'bouteille')
+  assert.equal(avecTrio.units_per_package, 12)
+
+  const vide = buildProductPayload(
+    { ...FORM, purchase_unit: '', sale_unit: '', units_per_package: '' },
+    { isNew: false },
+  )
+  assert.equal(vide.purchase_unit, null)
+  assert.equal(vide.units_per_package, null)
+})
+
 test('stripQuantityForUpdate retire les quantités sans muter l’original', () => {
   const original = { name: 'Riz', quantity: 5, initial_quantity: 2, track_stock: true }
   const stripped = stripQuantityForUpdate(original)

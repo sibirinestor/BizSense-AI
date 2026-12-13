@@ -96,9 +96,19 @@ export function UIProvider({ children }) {
         initialDraft={addDraft}
         initialPendingId={addPendingId}
         onClose={() => {
+          // REG-L1 : prévenir la page porteuse de l'aperçu pour recharger
+          // son état réel (modifié, confirmé ou annulé) au lieu d'un aperçu périmé.
+          const changedPendingId = addPendingId
           setAddDraft(null)
           setAddPendingId(null)
           setAddOpen(false)
+          if (changedPendingId && typeof window !== 'undefined') {
+            window.dispatchEvent(
+              new CustomEvent('bizsense:pending-changed', {
+                detail: { pendingId: changedPendingId },
+              }),
+            )
+          }
         }}
       />
       <RepaymentModal creditId={repayId} onClose={() => setRepayId(null)} />
