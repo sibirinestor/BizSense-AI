@@ -148,3 +148,26 @@ jobs:
         run: docker compose -f docker-compose.yml config > /dev/null
       - name: Build backend image
         run: docker build -f backend/Dockerfile -t bizsense-backend-ci ./backend
+
+  # Plafond de 12 enregistrements de déploiement GitHub, appliqué à chaque
+  # push sur dev/preprod (les workflows schedule/dispatch autonomes ne
+  # courent que depuis la branche par défaut). Échec du nettoyage jamais
+  # bloquant pour la CI ; les services Render/Cloudflare ne sont pas touchés.
+  deployments-cap:
+    name: Cap GitHub deployments (12)
+    if: github.event_name == 'push' && (github.ref == 'refs/heads/dev' || github.ref == 'refs/heads/preprod')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      deployments: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Garder au plus 12 déploiements GitHub
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GITHUB_TOKEN: ${{ github.token }}
+        run: python3 .github/scripts/cleanup_deployments.py
