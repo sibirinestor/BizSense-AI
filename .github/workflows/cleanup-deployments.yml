@@ -1,0 +1,40 @@
+name: Cleanup GitHub deployments
+
+# Plafond de 12 enregistrements de déploiement GitHub (les plus récents +
+# le dernier par environnement). Ne touche que les enregistrements
+# GitHub, jamais les services Render/Cloudflare ni les environnements.
+# Note : le déclenchement planifié (schedule) ne court que depuis la
+# branche par défaut ; sur dev/preprod, ce sont workflow_run (après CI)
+# et workflow_dispatch qui maintiennent le plafond.
+
+on:
+  schedule:
+    - cron: "17 3 * * *"
+  workflow_dispatch:
+  workflow_run:
+    workflows: ["CI"]
+    types: [completed]
+    branches: [dev, preprod]
+
+permissions:
+  contents: read
+  deployments: write
+
+concurrency:
+  group: cleanup-deployments
+  cancel-in-progress: false
+
+jobs:
+  cleanup:
+    name: Garder au plus 12 déploiements GitHub
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Nettoyer les anciens enregistrements de déploiement
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GITHUB_TOKEN: ${{ github.token }}
+        run: python3 .github/scripts/cleanup_deployments.py
