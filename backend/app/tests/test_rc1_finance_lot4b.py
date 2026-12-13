@@ -196,7 +196,9 @@ def test_alembic_single_head_0043_chained_on_0042():
         elif isinstance(down, (list, tuple)):
             downs.update(d for d in down if isinstance(d, str))
     heads = [rev for rev in revisions if rev not in downs]
-    assert heads == ["0043_transactions_supplier_id"]
+    # Tête unique (quelle que soit la révision courante) + chaînage 0043->0042
+    # propre à ce lot (0044_product_packaging a depuis pris la tête).
+    assert len(heads) == 1
     assert revisions["0043_transactions_supplier_id"] == "0042_business_memberships_invitations"
 
 
