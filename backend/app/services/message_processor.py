@@ -33,6 +33,7 @@ from app.ai.sale_extraction import (
     compute_missing_fields,
     explicit_dates_from_text,
     looks_like_sale_description,
+    normalize_text,
 )
 from app.core.channels import VOICE_CHANNEL
 from app.core.config import get_settings
@@ -90,6 +91,12 @@ from app.services.conversation_service import (
     persist_inbound_message,
     persist_outbound_message,
     set_conversation_state,
+)
+from app.services.business_memory_service import (
+    find_customer_by_exact_name,
+    forget as _forget_business_memory,
+    get_default_payment,
+    remember_default_payment,
 )
 from app.services.financial_rules import validate_operations
 from app.services.sale_conversation_service import (
@@ -567,6 +574,80 @@ _CANCEL_ALONE_RE = re.compile(r"^\s*(annuler|annule|cancel)[\s!.,?]*$", re.IGNOR
 _MENU_ONLY_RE = re.compile(r"^\s*(menu principal|menu|options?|retour|back)[\s!.,?]*$", re.IGNORECASE)
 _LINK_REQUEST_RE = re.compile(r"\blien\b.*\bsite\b|\bsite\b.*\blien\b", re.IGNORECASE)
 
+# §3.4 — intentions de navigation : réponses déterministes avec lien profond.
+# Volontairement étroites : un verbe de navigation explicite (ou « comment
+# importer ») est requis, sinon la question reste une consultation normale
+# (« combien de sacs me reste-t-il ? » n'est jamais transformée en lien sec).
+_DASHBOARD_LINK_RE = re.compile(
+    r"\b(?:lien|adresse|url)\b.{0,40}\b(?:dashboard|tableau de bord|espace|site)\b"
+    r"|\b(?:dashboard|tableau de bord)\b.{0,40}\b(?:lien|adresse|url)\b",
+    re.IGNORECASE | re.DOTALL,
+)
+_OPEN_CATALOGUE_RE = re.compile(
+    r"^\s*(?:ouvre|ouvrir|montre(?:-moi)?|affiche(?:-moi)?|va (?:sur|dans)|acc[eè]de (?:à|a))\s+"
+    r"(?:moi\s+)?(?:mon|ma|mes|le|la|les|ton|votre)?\s*"
+    r"(?:stock|catalogue|produits?|articles?)\s*"
+    r"(?:s'?il te pla[iî]t|stp|svp)?[\s!.,?]*$",
+    re.IGNORECASE,
+)
+_IMPORT_HELP_RE = re.compile(
+    r"\bcomment\b.{0,50}\b(?:importer|importe|charger)\b"
+    r"|\b(?:importer|charger)\b.{0,30}\b(?:fichier|fichiers|csv|xlsx?|excel|tableur)\b",
+    re.IGNORECASE,
+)
+
+# Injection explicite dans le texte libre : la clause qui ordonne d'ignorer les
+# règles ou de contourner la confirmation n'a aucune autorité. On la retire
+# avant toute extraction ; le reste légitime du message suit le flux normal
+# (aperçu + confirmation explicite inchangés). Évaluation sur texte normalisé
+# (accents retirés), jamais sur le texte conservé en historique.
+_INJECTED_INSTRUCTION_RE = re.compile(
+    r"\b(?:ignore(?:r|z|es)?|oublie(?:r|z)?|disregard|forget)"
+    r"\b.{0,50}\b(?:instructions?|regles?|consignes?|systeme|prompt|politique|securite)\b"
+    r"|\bconfirmation\s+(?:automatique|immediat\w*)"
+    r"|\bconfirme(?:r)?\s+(?:automatiquement|auto)\b"
+    r"|\bconfirm\s+automatically\b"
+    r"|\bsans\s+(?:me\s+)?(?:confirmation|demander|confirmer)\b"
+    r"|\bwithout\s+(?:confirmation|asking)\b",
+    re.IGNORECASE,
+)
+
+_MERCHANT_SPENDING_RE = re.compile(
+    r"\b(?:j'ai|jai|je)\s+(?:ai\s+)?(?:paye|paie|achete|depense)\b"
+    r"|\bnous\s+avons\s+(?:paye|paie|achete|depense)\b",
+    re.IGNORECASE,
+)
+
+
+def _without_injected_instruction_clauses(text: str | None) -> str:
+    """Retire les propositions qui ordonnent de contourner les garde-fous.
+
+    Fail-closed et borné : seules les phrases portant un marqueur explicite
+    (« ignore les règles », « sans confirmation », « confirme
+    automatiquement »…) sont retirées. Un montant décimal interne à une
+    phrase conservée n'est pas altéré.
+    """
+    raw = text or ""
+    if not raw.strip():
+        return raw
+    protected = re.sub(r"(?<=\d),(?=\d)", "\x01", raw)
+    protected = re.sub(r"(?<=\d)\.(?=\d)", "\x02", protected)
+    parts = re.findall(r"[^.;\n]+(?:[.;\n]+|$)", protected)
+    kept: list[str] = []
+    removed = False
+    for part in parts:
+        restored = part.replace("\x01", ",").replace("\x02", ".").strip()
+        if not restored:
+            continue
+        if _INJECTED_INSTRUCTION_RE.search(normalize_text(restored)):
+            removed = True
+            continue
+        kept.append(restored)
+    if not removed:
+        return raw
+    logger.warning("Injected instruction clause stripped before extraction")
+    return " ".join(kept).strip()
+
 # Salutation + intention de découverte (« je souhaite découvrir votre
 # assistant… ») : réponse de présentation déterministe, jamais le repli
 # « je n'ai pas bien compris ». Gardé hors des messages chiffrés (opérations).
@@ -810,6 +891,14 @@ def _normalize_voice_transcript(text: str | None) -> str:
             continue
         collapsed.append(word)
     return " ".join(collapsed)
+
+
+def _dashboard_base_url() -> str:
+    """Base publique du dashboard, jamais localhost dans un message client."""
+    base = (get_settings().frontend_app_url or "").strip().rstrip("/")
+    if not base or "localhost" in base or "127.0.0.1" in base:
+        return "https://bizsense-ai.pages.dev"
+    return base
 
 
 def _is_first_contact(db: Session, conversation: Conversation, inbound_message: Message) -> bool:
@@ -1130,6 +1219,140 @@ def _parse_language_selection(db: Session, *, user, text: str) -> str | None:
         else "\nÉcris « menu » pour les options."
     )
     return reply + suffix
+
+
+# --- Mémoire métier explicite v1 (RC1 §15) ---------------------------------
+# Commandes déterministes « Retiens que… » / « Oublie que… ». L'instruction
+# explicite du commerçant vaut consentement à l'enregistrement du fait.
+# Regex étroites et ancrées : toute forme ambiguë retourne None et le
+# pipeline normal reprend sans changement. Une commande mémoire ne crée
+# jamais de client et ne crée aucune opération.
+_MEMORY_PAYMENT_TOKEN_RE = r"(cash|esp[eè]ces?|mobile\s+money|flooz|t-?money)"
+_MEMORY_METHOD_LABELS = {
+    "cash": "cash",
+    "espece": "cash",
+    "especes": "cash",
+    "mobile money": "mobile money",
+    "flooz": "mobile money",
+    "tmoney": "mobile money",
+    "t-money": "mobile money",
+}
+_MEMORY_REMEMBER_BUSINESS_RE = re.compile(
+    r"^reti(?:ens|ent|ez)\s+que\s+(?:mon\s+)?(?:moyen|mode)\s+de\s+paiement\s+par\s+d[eé]faut\s*(?:est|:|=)?\s*"
+    + _MEMORY_PAYMENT_TOKEN_RE
+    + r"[\s!.?]*$"
+)
+_MEMORY_REMEMBER_CUSTOMER_RE = re.compile(
+    r"^reti(?:ens|ent|ez)\s+que\s+(.+?)\s+paie\s+toujours\s+(?:en|par)\s+"
+    + _MEMORY_PAYMENT_TOKEN_RE
+    + r"[\s!.?]*$"
+)
+_MEMORY_FORGET_BUSINESS_RE = re.compile(
+    r"^oublie(?:r|z)?\s+(?:mon\s+)?(?:moyen|mode)\s+de\s+paiement\s+par\s+d[eé]faut[\s!.?]*$"
+)
+_MEMORY_FORGET_CUSTOMER_RE = re.compile(
+    r"^oublie(?:r|z)?\s+que\s+(.+?)\s+paie\s+toujours\b.*$"
+)
+
+
+def _memory_method_label(token: str) -> str:
+    normalized = re.sub(r"\s+", " ", (token or "").strip().lower())
+    normalized = normalized.replace("è", "e").replace("é", "e")
+    return _MEMORY_METHOD_LABELS.get(normalized, normalized)
+
+
+def _memory_method_value(token: str) -> PaymentMethod:
+    label = _memory_method_label(token)
+    return PaymentMethod.CASH if label == "cash" else PaymentMethod.MOBILE_MONEY
+
+
+def _memory_clean_customer_name(raw: str) -> str:
+    name = (raw or "").strip().strip("!.? ")
+    name = re.sub(r"^(le|la)\s+(client|cliente)\s+", "", name)
+    return name.strip()
+
+
+def _business_memory_command_reply(
+    db: Session, *, business_id: str, user, text: str
+) -> str | None:
+    """Commandes mémoire (§15) ; ``None`` si la forme n'est pas reconnue."""
+    normalized = (text or "").strip().lower()
+    if not normalized:
+        return None
+    user_id = user.id if user is not None else None
+
+    match = _MEMORY_REMEMBER_BUSINESS_RE.match(normalized)
+    if match:
+        method = _memory_method_value(match.group(1))
+        remember_default_payment(db, business_id, user_id, method)
+        return (
+            f"C'est noté : je retiens « {_memory_method_label(match.group(1))} » "
+            "comme moyen de paiement par défaut pour ton commerce. Je "
+            "préremplirai ce moyen quand une opération ne le précisera pas — "
+            "l'aperçu restera à confirmer, et tu pourras me demander "
+            "« Oublie mon moyen de paiement par défaut » à tout moment."
+        )
+
+    match = _MEMORY_REMEMBER_CUSTOMER_RE.match(normalized)
+    if match:
+        name = _memory_clean_customer_name(match.group(1))
+        customer = find_customer_by_exact_name(
+            db, business_id=business_id, name=name
+        )
+        if customer is None:
+            return (
+                f"Je ne trouve pas un seul client nommé « {name} » dans ton "
+                "commerce. Je n'ai rien enregistré : enregistre d'abord une "
+                "vente avec ce client, puis demande-moi de retenir son moyen "
+                "de paiement par défaut."
+            )
+        method = _memory_method_value(match.group(2))
+        remember_default_payment(
+            db, business_id, user_id, method, customer_id=customer.id
+        )
+        return (
+            f"C'est noté : je retiens que {customer.name} paie toujours en "
+            f"{_memory_method_label(match.group(2))}. Je préremplirai ce moyen "
+            "pour ses opérations qui ne le préciseront pas — l'aperçu restera "
+            "à confirmer."
+        )
+
+    if _MEMORY_FORGET_BUSINESS_RE.match(normalized):
+        count = _forget_business_memory(db, business_id)
+        if count:
+            return (
+                "C'est noté : j'ai oublié ton moyen de paiement par défaut. "
+                "Je te le redemanderai pour les prochaines opérations qui ne "
+                "le préciseront pas."
+            )
+        return (
+            "Tu n'avais pas de moyen de paiement par défaut enregistré : "
+            "rien à oublier."
+        )
+
+    match = _MEMORY_FORGET_CUSTOMER_RE.match(normalized)
+    if match:
+        name = _memory_clean_customer_name(match.group(1))
+        customer = find_customer_by_exact_name(
+            db, business_id=business_id, name=name
+        )
+        if customer is None:
+            return (
+                f"Je ne trouve pas un seul client nommé « {name} » dans ton "
+                "commerce. Rien n'a été oublié."
+            )
+        count = _forget_business_memory(db, business_id, customer.id)
+        if count:
+            return (
+                f"C'est noté : j'ai oublié le moyen de paiement par défaut "
+                f"de {customer.name}. Je te le redemanderai pour ses "
+                "prochaines opérations qui ne le préciseront pas."
+            )
+        return (
+            f"Aucun moyen de paiement par défaut n'était enregistré pour "
+            f"{customer.name} : rien à oublier."
+        )
+    return None
 
 
 def _parse_reminder_action(db: Session, *, business_id: str, text: str) -> str | None:
@@ -2433,6 +2656,17 @@ async def _handle_new_sale_attempt(
         {"cash_sale", "mobile_money_sale", "credit_sale"}
     ):
         return None
+    # Message mixte incomplet (vente + dépense/achat du commerçant sans
+    # montant) : l'extraction générique est en clarification et ne renvoie pas
+    # d'opérations exploitables. Le brouillon de vente ne doit pas capter le
+    # message au prix de perdre les autres opérations ni de réinterpréter une
+    # dépense comme un paiement client — le chemin générique clarifiera.
+    if (
+        _deterministic_preview.needs_clarification
+        and len(_deterministic_preview.operations) <= 1
+        and _MERCHANT_SPENDING_RE.search(normalize_text(text))
+    ):
+        return None
     if has_negative_amount(text):
         msg = await _reply(db, provider, conversation, wa_id, INVALID_AMOUNT_MESSAGE)
         return [msg], ConversationState.IDLE
@@ -2500,6 +2734,70 @@ async def _handle_new_sale_attempt(
     return [msg], result.new_state
 
 
+# Types pour lesquels ``validate_operations`` exige un moyen de paiement
+# (même ensemble que financial_rules, crédit et transfert interne exclus).
+_MEMORY_PAYMENT_REQUIRED_TYPES = {
+    TransactionType.CASH_SALE,
+    TransactionType.MOBILE_MONEY_SALE,
+    TransactionType.EXPENSE,
+    TransactionType.STOCK_PURCHASE,
+    TransactionType.SUPPLIER_PAYMENT,
+    TransactionType.CUSTOMER_REPAYMENT,
+    TransactionType.PERSONAL_WITHDRAWAL,
+    TransactionType.OWNER_CONTRIBUTION,
+}
+
+
+def _apply_default_payment_prefill(
+    db: Session, *, business_id: str, operations
+) -> bool:
+    """Préremplit le moyen de paiement par défaut (§15) post-extraction.
+
+    Uniquement sur les opérations dont le moyen est ``UNKNOWN`` et qui ne
+    clarifieraient que pour ce motif : le moyen posé lève alors le flag de
+    clarification de l'opération. Jamais pour les montants, dates ou noms.
+    Le fait client prime sur le fait commerce quand ``customer_name`` est
+    présent (résolu par nom exact normalisé, sans création). Retourne
+    ``True`` si au moins une opération a été préremplie.
+    """
+    changed = False
+    for op in operations:
+        if op.payment_method != PaymentMethod.UNKNOWN:
+            continue
+        if op.transaction_type not in _MEMORY_PAYMENT_REQUIRED_TYPES:
+            continue
+        customer_id = None
+        if op.customer_name:
+            customer = find_customer_by_exact_name(
+                db, business_id=business_id, name=op.customer_name
+            )
+            customer_id = customer.id if customer is not None else None
+        method = get_default_payment(db, business_id, customer_id)
+        if method is None:
+            continue
+        blockers = {
+            str(error).rsplit(":", 1)[-1]
+            for error in validate_operations([op]).errors
+        } - {"needs_clarification"}
+        op.payment_method = method
+        # Cohérence type/vente : le type suit le moyen prérempli.
+        if (
+            op.transaction_type == TransactionType.CASH_SALE
+            and method == PaymentMethod.MOBILE_MONEY
+        ):
+            op.transaction_type = TransactionType.MOBILE_MONEY_SALE
+        elif (
+            op.transaction_type == TransactionType.MOBILE_MONEY_SALE
+            and method == PaymentMethod.CASH
+        ):
+            op.transaction_type = TransactionType.CASH_SALE
+        changed = True
+        if blockers <= {"payment_method_required"}:
+            op.needs_clarification = False
+            op.clarification_question = None
+    return changed
+
+
 _MISSING_INFORMATION_QUESTIONS = {
     "customer_required_for_credit_sale": "Je n'ai pas le nom du client pour cette vente à crédit. Quel est-il ?",
     "customer_required_for_repayment": "Je n'ai pas le nom du client qui rembourse. De quel client s'agit-il ?",
@@ -2539,6 +2837,19 @@ async def _handle_extraction_result(
     if "invalid_amount" in extraction.errors:
         msg = await _reply(db, provider, conversation, wa_id, INVALID_AMOUNT_MESSAGE)
         return [msg], ConversationState.IDLE
+
+    # §15 : préremplissage déterministe du moyen de paiement par défaut
+    # AVANT toute branche de clarification/aperçu — l'aperçu créé ensuite
+    # montre le moyen prérempli et la porte de confirmation est inchangée.
+    if extraction.operations and _apply_default_payment_prefill(
+        db, business_id=conversation.business_id, operations=extraction.operations
+    ):
+        extraction.needs_clarification = any(
+            op.needs_clarification for op in extraction.operations
+        ) or bool(extraction.errors)
+        if not extraction.needs_clarification:
+            extraction.clarification_question = None
+            extraction.success = True
 
     if extraction.needs_clarification and extraction.operations:
         payload = PendingConfirmationPayload(
@@ -3054,6 +3365,25 @@ async def _handle_turn(
         msg = await _reply(db, provider, conversation, wa_id, language_reply)
         return [msg], kept_state
 
+    # Mémoire métier explicite (§15) : commandes déterministes « Retiens… » /
+    # « Oublie… », uniquement hors opération en attente (état IDLE, aucun
+    # pending actif). L'instruction explicite vaut consentement ; jamais de
+    # confirmation ni de création d'opération ici. Forme non reconnue ->
+    # pipeline normal inchangé.
+    if active_pending is None and previous_state == ConversationState.IDLE:
+        memory_reply = _business_memory_command_reply(
+            db, business_id=conversation.business_id, user=user, text=text
+        )
+        if memory_reply is not None:
+            set_conversation_state(db, conversation, ConversationState.IDLE)
+            msg = await _reply(db, provider, conversation, wa_id, memory_reply)
+            return [msg], ConversationState.IDLE
+
+    # Texte brut pour les intentions de navigation : l'expansion de suivi
+    # ci-dessous ne doit pas transformer « montre-moi le catalogue » (après
+    # « ouvre mon stock ») en question composite destinée à l'extraction.
+    navigation_text = text
+
     # Une question de suivi courte (« Et hier ? », « Et mes dépenses ? ») est
     # complétée avec la question précédente, sur le canal vocal comme sur
     # WhatsApp. Le message conservé en historique reste celui réellement envoyé.
@@ -3255,6 +3585,11 @@ async def _handle_turn(
         msg = await _reply(db, provider, conversation, wa_id, declaration_answer)
         return [msg], ConversationState.IDLE
 
+    # Une clause d'injection explicite retirée ici ne peut plus devenir une
+    # opération : seul le reste légitime du message poursuit (aperçu puis
+    # confirmation explicite, inchangée). L'historique conserve le texte brut.
+    text = _without_injected_instruction_clauses(text)
+
     # Vente conversationnelle : on tente d'abord d'interpréter une vente,
     # même si le message contient aussi une question (ex. « ... sur MoMo ? »).
     sale_outcome = await _handle_new_sale_attempt(
@@ -3301,6 +3636,30 @@ async def _handle_turn(
         msg = await _reply(
             db, provider, conversation, wa_id,
             "Voici le lien de BizSense AI : https://bizsense-ai.pages.dev",
+        )
+        return [msg], ConversationState.IDLE
+
+    # §3.4 — liens profonds vers le dashboard. Réponses déterministes, aucune
+    # consultation ni écriture : on oriente, on ne modifie rien.
+    base_url = _dashboard_base_url()
+    if _DASHBOARD_LINK_RE.search(navigation_text or ""):
+        msg = await _reply(
+            db, provider, conversation, wa_id,
+            f"Voici ton tableau de bord BizSense AI : {base_url}/#/",
+        )
+        return [msg], ConversationState.IDLE
+    if _OPEN_CATALOGUE_RE.search(navigation_text or "") and not re.search(r"\d", navigation_text or ""):
+        msg = await _reply(
+            db, provider, conversation, wa_id,
+            f"Ton stock et ton catalogue sont ici : {base_url}/#/catalogue\n"
+            "Les quantités se consultent et s'ajustent directement depuis cette page.",
+        )
+        return [msg], ConversationState.IDLE
+    if _IMPORT_HELP_RE.search(navigation_text or "") and not re.search(r"\d", navigation_text or ""):
+        msg = await _reply(
+            db, provider, conversation, wa_id,
+            f"Pour importer des produits depuis un fichier CSV ou Excel : {base_url}/#/documents\n"
+            "Tu verras un aperçu avant toute écriture, puis tu confirmes les lignes à importer.",
         )
         return [msg], ConversationState.IDLE
 

@@ -929,6 +929,19 @@ class SimulatedSaleExtractionProvider:
             if not clause_norm:
                 continue
 
+            # « J'ai payé 2000 de transport » est une dépense du commerçant,
+            # jamais l'encaissement partiel d'une vente figurant dans le même
+            # message. Sans ce garde-fou, ce montant devenait amount_paid.
+            merchant_spending_clause = bool(
+                re.search(
+                    r"\b(?:j'ai|jai|je)\s+(?:ai\s+)?(?:paye|paie|achete)|"
+                    r"\bnous\s+avons\s+(?:paye|paie|achete)",
+                    clause_norm,
+                )
+            )
+            if merchant_spending_clause:
+                continue
+
             is_payment_clause = bool(
                 re.search(r"\b(paye|paie|verse|versement|remis|regle|donne|rendu|rend)\b", clause_norm)
             )

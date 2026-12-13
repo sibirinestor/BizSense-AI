@@ -15,10 +15,9 @@ Vérifie ici, via le client API (patron de ``test_phase3_transaction_creation``)
 * ``supplier_payment`` + ``supplier_name`` : fournisseur lié aussi ;
 * ``expense`` + ``supplier_name`` : aucun fournisseur créé ni lié. La voie
   manuelle limite le nom effectif à ``stock_purchase``/``supplier_payment``
-  avant le brouillon ; ``apply_operation_to_accounts`` (confirmation_service,
-  inchangé) créerait sinon un fournisseur dès que ``supplier_name`` est
-  présent sur le brouillon, quel que soit le type — son filtrage ne porte
-  que sur le repli ``counterparty_name`` ;
+  avant le brouillon, et ``apply_operation_to_accounts`` applique la même
+  règle au centre pour tous les appelants (voir
+  ``test_rc1_supplier_gating_central.py``) ;
 * ``supplier_name`` blanc : normalisé à ``None`` par le schéma, aucun lien.
 """
 

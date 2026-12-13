@@ -3,6 +3,7 @@ import { Icon } from '../components/Icon.jsx'
 import ShopPhoto from '../components/ShopPhoto.jsx'
 import { EmptyState, Modal, PageHeader, SearchField, Stat } from '../components/ui.jsx'
 import { useStore } from '../lib/store.jsx'
+import { useRouter } from '../lib/router.jsx'
 import { buildProductPayload } from '../lib/productPayload.js'
 import { formatFCFA } from '../lib/format.js'
 import { catalogApi } from '../lib/api.js'
@@ -100,6 +101,7 @@ export default function Catalogue() {
     deleteCategory,
     notify,
   } = useStore()
+  const { navigate } = useRouter()
 
   const [query, setQuery] = useState('')
   const [onlyActive, setOnlyActive] = useState(false)
@@ -329,6 +331,18 @@ export default function Catalogue() {
         eyebrow="Produits"
         title="Vos produits, tels que l’assistant les connaît."
         subtitle="Les produits que votre assistant reconnaît et les prix qu’il propose."
+        actions={
+          isLive && (
+            <button
+              type="button"
+              className="btn btn--ghost"
+              onClick={() => navigate('/documents')}
+            >
+              <Icon name="download" size={14} />
+              Importer un fichier
+            </button>
+          )
+        }
       />
 
       {dataError && (

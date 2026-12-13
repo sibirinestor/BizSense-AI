@@ -473,10 +473,10 @@ def _find_transaction_by_idempotency_key(
 
 # RC1 : sur la voie manuelle, ``supplier_name`` n'est transmis au brouillon
 # (donc au fournisseur lié) que pour ces types — ceux documentés sur le
-# schéma. ``apply_operation_to_accounts`` créerait sinon un fournisseur dès
-# que ``op.supplier_name`` est présent, quel que soit le type (son filtrage
-# ne porte que sur le repli ``counterparty_name``) ; la confirmation bot,
-# hors périmètre ici, garde son comportement inchangé.
+# schéma. ``apply_operation_to_accounts`` applique désormais la même règle au
+# centre (``supplier_name`` ignoré hors achat/paiement fournisseur) : ce
+# gating reste la première barrière, nécessaire à l'idempotence qui compare
+# le fournisseur effectif avant toute création.
 _SUPPLIER_LINK_TYPES = frozenset(
     {
         TransactionType.STOCK_PURCHASE,
