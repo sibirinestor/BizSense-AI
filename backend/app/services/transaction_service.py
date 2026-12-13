@@ -23,6 +23,7 @@ from app.models.enums import TransactionStatus, TransactionType
 from app.models.finance import Transaction, TransactionCorrection as TransactionCorrectionRecord
 from app.models.merchant import FinancialAccount, User
 from app.models.stock import STOCK_MOVEMENT_IN, STOCK_MOVEMENT_OUT, StockMovement
+from app.models.suppliers import Supplier
 from app.schemas.transaction import (
     TransactionCancellation,
     TransactionCorrection,
@@ -470,11 +471,57 @@ def _find_transaction_by_idempotency_key(
     ).scalars().first()
 
 
-def _manual_payload_matches(existing: Transaction, payload: TransactionCreate) -> bool:
+# RC1 : sur la voie manuelle, ``supplier_name`` n'est transmis au brouillon
+# (donc au fournisseur lié) que pour ces types — ceux documentés sur le
+# schéma. ``apply_operation_to_accounts`` créerait sinon un fournisseur dès
+# que ``op.supplier_name`` est présent, quel que soit le type (son filtrage
+# ne porte que sur le repli ``counterparty_name``) ; la confirmation bot,
+# hors périmètre ici, garde son comportement inchangé.
+_SUPPLIER_LINK_TYPES = frozenset(
+    {
+        TransactionType.STOCK_PURCHASE,
+        TransactionType.SUPPLIER_PAYMENT,
+    }
+)
+
+
+def _normalize_supplier_name(value: str | None) -> str:
+    """Même normalisation que ``Supplier.normalized_name`` (confirmation_service)."""
+    return " ".join((value or "").strip().lower().split())
+
+
+def _effective_supplier_name(payload: TransactionCreate) -> str | None:
+    """Nom de fournisseur réellement pris en compte pour cette création manuelle."""
+    if payload.transaction_type not in _SUPPLIER_LINK_TYPES:
+        return None
+    return (payload.supplier_name or "").strip() or None
+
+
+def _existing_supplier_name(db: Session, existing: Transaction) -> str:
+    """Nom normalisé du fournisseur déjà lié à ``existing`` (``""`` si aucun)."""
+    if not existing.supplier_id:
+        return ""
+    supplier = db.get(Supplier, existing.supplier_id)
+    if supplier is None or supplier.business_id != existing.business_id:
+        return ""
+    return supplier.normalized_name or _normalize_supplier_name(supplier.name)
+
+
+def _manual_payload_matches(
+    db: Session, existing: Transaction, payload: TransactionCreate
+) -> bool:
+    # Comparaison historique (type / montant / devise) étendue au fournisseur
+    # effectif : un rejeu avec la même clé mais un autre fournisseur (ou sans
+    # fournisseur alors que l'écriture en a un) ne doit pas renvoyer
+    # silencieusement l'écriture existante — le 409 existant s'applique.
+    # Pour les types hors ``_SUPPLIER_LINK_TYPES``, le fournisseur effectif
+    # vaut ``None`` des deux côtés, conformément au brouillon construit.
     return (
         existing.type == payload.transaction_type
         and existing.amount == payload.amount
         and existing.currency == payload.currency
+        and _existing_supplier_name(db, existing)
+        == _normalize_supplier_name(_effective_supplier_name(payload))
     )
 
 
@@ -497,7 +544,7 @@ def create_manual_transaction(
         db, business_id=business_id, idempotency_key=idempotency_key
     )
     if existing is not None:
-        if not _manual_payload_matches(existing, payload):
+        if not _manual_payload_matches(db, existing, payload):
             raise TransactionServiceError(
                 "Cette clé d'idempotence a déjà été utilisée pour une autre opération.",
                 status_code=409,
@@ -519,10 +566,12 @@ def create_manual_transaction(
         occurred_at=occurred_at,
         source_account=(payload.source_account or "").strip() or None,
         destination_account=(payload.destination_account or "").strip() or None,
-        # Lot 4b : TransactionCreate n'expose pas (encore) supplier_name ;
-        # passthrough getattr inoffensif, actif dès que le schéma l'expose.
-        supplier_name=getattr(payload, "supplier_name", None),
-        counterparty_name=getattr(payload, "counterparty_name", None),
+        # RC1 : ``TransactionCreate.supplier_name`` est exposé par le schéma ;
+        # il transite par le brouillon (limité aux achats de stock et
+        # paiements fournisseur, voir ``_effective_supplier_name``) pour que
+        # ``apply_operation_to_accounts`` crée/relie le ``Supplier`` et que
+        # la liaison ``tx.supplier_id`` ci-dessous s'applique.
+        supplier_name=_effective_supplier_name(payload),
     )
     validation = validate_operations([draft])
     if not validation.ok:
@@ -599,7 +648,7 @@ def create_manual_transaction(
         )
         if existing is None:
             raise
-        if not _manual_payload_matches(existing, payload):
+        if not _manual_payload_matches(db, existing, payload):
             raise TransactionServiceError(
                 "Cette clé d'idempotence a déjà été utilisée pour une autre opération.",
                 status_code=409,

@@ -127,6 +127,22 @@ export const catalogApi = {
   deleteCategory: (businessId, id) => api.delete(`/api/categories/${id}${scope(businessId)}`),
 }
 
+/* --------------------------- Documents importés --------------------------- */
+// Aperçu multipart (même patron FormData que le tour vocal) : aucune écriture
+// tant que l’humain n’a pas confirmé l’import de produits ci-dessous.
+export const documentsApi = {
+  previewDocument: (file, businessId) => {
+    const formData = new FormData()
+    formData.append('file', file)
+    return api.request(`/api/documents/preview${scope(businessId)}`, {
+      method: 'POST',
+      body: formData,
+    })
+  },
+  importProducts: (businessId, payload) =>
+    api.post(`/api/documents/import-products${scope(businessId)}`, payload),
+}
+
 /* ---------------------------------- Ventes ---------------------------------- */
 
 export const salesApi = {

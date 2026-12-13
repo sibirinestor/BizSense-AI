@@ -26,6 +26,7 @@ from app.models.stock import STOCK_MOVEMENT_IN, STOCK_MOVEMENT_OUT, StockMovemen
 from app.schemas.stock import StockMovementCreate
 from app.services.audit_service import record_audit
 from app.services.db_locking import lock_instance
+from app.services.stock_conversion import convert_to_stock_unit
 
 
 class StockServiceError(Exception):
@@ -255,15 +256,61 @@ def set_initial_quantity(
     return movement
 
 
-def _aggregate_line_quantities(sale: Sale) -> dict[str, Decimal]:
-    """Quantité totale par produit pour la vente (lignes répétées fusionnées)."""
+def _sale_unit_conversion_message(product: Product, line_unit: object) -> str:
+    unit_label = str(line_unit).strip() if line_unit is not None else ""
+    return (
+        f"Unité de vente non définie pour ce conditionnement : impossible de "
+        f"convertir « {unit_label} » en « {product.unit} » pour {product.name}. "
+        f"Définissez l'unité de vente du produit ou corrigez l'unité de la ligne."
+    )
+
+
+def _aggregate_line_quantities(db: Session, sale: Sale) -> dict[str, Decimal]:
+    """Quantité totale (en unité de stock) par produit pour la vente.
+
+    Lignes répétées fusionnées. Pour un produit dont le conditionnement
+    est défini (``units_per_package`` non nul), chaque ligne est convertie
+    en unité de stock AVANT sommation via ``convert_to_stock_unit`` ; une
+    unité de ligne non convertible lève ``StockServiceError`` (422).
+    Pour un produit sans conditionnement, le comportement historique est
+    inchangé : les quantités brutes sont sommées, l'unité de la ligne est
+    ignorée.
+    """
     quantities: dict[str, Decimal] = {}
+    products: dict[str, Product | None] = {}
     for line in sale.lines:
         if not line.product_id:
             continue
-        quantities[line.product_id] = quantities.get(line.product_id, Decimal("0")) + _as_decimal(
-            line.quantity
-        )
+        if line.product_id not in products:
+            products[line.product_id] = db.get(Product, line.product_id)
+        product = products[line.product_id]
+        raw_quantity = _as_decimal(line.quantity)
+        # Conversion seulement si le stock va réellement bouger : un produit
+        # non suivi ne déduit ni ne valide de stock, son unité de ligne ne
+        # doit donc pas faire échouer la vente (revue maître, lot conversion).
+        if (
+            product is not None
+            and product.business_id == sale.business_id
+            and product.track_stock
+            and product.units_per_package is not None
+        ):
+            converted = convert_to_stock_unit(
+                raw_quantity,
+                line.unit,
+                stock_unit=product.unit,
+                purchase_unit=product.purchase_unit,
+                sale_unit=product.sale_unit,
+                units_per_package=product.units_per_package,
+            )
+            if converted is None:
+                raise StockServiceError(
+                    _sale_unit_conversion_message(product, line.unit),
+                    status_code=422,
+                )
+            quantity = _as_decimal(converted)
+        else:
+            quantity = raw_quantity
+        quantities[line.product_id] = quantities.get(line.product_id, Decimal("0")) + quantity
     return quantities
 
 
@@ -272,8 +319,15 @@ def validate_sale_stock(db: Session, *, sale: Sale) -> str | None:
 
     Les quantités sont agrégées par produit AVANT le contrôle : deux
     lignes de 6 contre un stock de 10 sont refusées (12 demandés).
+    Pour un produit avec conditionnement défini, chaque ligne est d'abord
+    convertie en unité de stock ; une unité de vente non convertible est
+    refusée ici (message retourné, aucune écriture).
     """
-    for product_id, needed in _aggregate_line_quantities(sale).items():
+    try:
+        aggregated = _aggregate_line_quantities(db, sale)
+    except StockServiceError as exc:
+        return exc.message
+    for product_id, needed in aggregated.items():
         product = db.get(Product, product_id)
         if product is None or product.business_id != sale.business_id:
             return "Produit introuvable pour une ligne de la vente."
@@ -296,8 +350,12 @@ def deduct_sale_stock(db: Session, *, sale: Sale) -> list[StockMovement]:
     sous verrou, puis UN mouvement par produit avec la quantité totale.
     Idempotence : si un mouvement de sortie existe déjà pour cette vente
     et ce produit, le produit est sauté (rejeu sans second effet).
+    Pour un produit avec conditionnement défini, les quantités sont
+    converties en unité de stock ligne par ligne avant sommation ; une
+    unité de vente non convertible lève ``StockServiceError`` (422) avant
+    toute écriture.
     """
-    quantities = _aggregate_line_quantities(sale)
+    quantities = _aggregate_line_quantities(db, sale)
     # Coût unitaire de référence par produit : celui de sa première ligne.
     first_cost: dict[str, object] = {}
     for line in sale.lines:

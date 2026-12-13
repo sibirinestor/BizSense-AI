@@ -416,7 +416,15 @@ export default function Catalogue() {
                       <td>
                         <span className="prod-cell">
                           <ProductThumb product={product} />
-                          <span className="cell-strong">{product.name}</span>
+                          <span>
+                            <span className="cell-strong">{product.name}</span>
+                            {product.purchaseUnit && product.saleUnit && product.unitsPerPackage ? (
+                              <span className="tiny muted" style={{ display: 'block' }}>
+                                1 {product.purchaseUnit} = {formatQuantity(product.unitsPerPackage)}{' '}
+                                {product.saleUnit}
+                              </span>
+                            ) : null}
+                          </span>
                         </span>
                       </td>
                       <td className="muted">{categoryNameById[product.categoryId] || '·'}</td>

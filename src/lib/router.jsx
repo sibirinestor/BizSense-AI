@@ -12,6 +12,7 @@ export const ROUTES = {
   '/rapports': 'Rapports',
   '/whatsapp': 'Assistant WhatsApp',
   '/catalogue': 'Produits',
+  '/documents': 'Documents',
   '/parametres': 'Paramètres',
   '/assistant': 'Assistant vocal',
 }
