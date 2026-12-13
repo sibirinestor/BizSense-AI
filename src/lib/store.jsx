@@ -1197,6 +1197,9 @@ export function StoreProvider({ children }) {
       ? (live.notifications || []).filter((item) => item.status === 'unread' || item.read === false).length
       : (app.notifications || []).length,
     sales: isLive ? live.sales : [],
+    // Toutes les créances (soldées incluses) pour le taux de recouvrement ;
+    // `credits` reste l'encours actif consommé par les vues existantes.
+    creditsAll: isLive ? live.receivables : app.credits,
     pendingSales,
     products: isLive ? live.products : app.products || [],
     categories: isLive ? live.categories : app.categories || [],

@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef } from 'react'
+import { useEffect, useId, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { Icon } from './Icon.jsx'
 import { useStore } from '../lib/store.jsx'
@@ -22,14 +22,35 @@ export function PageHeader({ eyebrow, title, subtitle, actions }) {
 
 /* ---------------- Indicateur ---------------- */
 
-export function Stat({ label, value, unit, foot, footTone, tone }) {
+export function Stat({ label, value, unit, foot, footTone, tone, info }) {
+  const [infoOpen, setInfoOpen] = useState(false)
+  const valueMissing = value === '·' || value === null || value === undefined
   return (
     <article className={`stat${tone ? ` stat--${tone}` : ''}`}>
-      <span className="stat__label">{label}</span>
+      <span className="stat__label">
+        {label}
+        {info && (
+          <button
+            type="button"
+            className="stat__info"
+            title={info}
+            aria-label={`Explication : ${info}`}
+            aria-expanded={infoOpen}
+            onClick={() => setInfoOpen((open) => !open)}
+          >
+            i
+          </button>
+        )}
+      </span>
       <span className="stat__value num">
         {value}
-        {unit && <small> {unit}</small>}
+        {unit && !valueMissing && <small> {unit}</small>}
       </span>
+      {info && infoOpen && (
+        <span className="stat__info-pop" role="note">
+          {info}
+        </span>
+      )}
       {foot && (
         <span className={`stat__foot${footTone ? ` stat__foot--${footTone}` : ''}`}>
           {footTone === 'up' && <Icon name="arrowUp" size={11} strokeWidth={2.4} />}

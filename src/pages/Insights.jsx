@@ -65,7 +65,9 @@ export default function Insights() {
   const cashGap = stats.net - (lastWeek.sales - lastWeek.expenses)
   const saturday = series[5]
   const saturdayShare = stats.sales ? (saturday.sales / stats.sales) * 100 : 0
-  const expenseDrop = Math.abs(Math.round(((stats.expenses - lastWeek.expenses) / lastWeek.expenses) * 1000) / 10)
+  const expenseDrop = lastWeek.expenses
+    ? Math.abs(Math.round(((stats.expenses - lastWeek.expenses) / lastWeek.expenses) * 1000) / 10)
+    : 0
 
   if (isLive) {
     const best = bestSalesDay(transactions, week.start, week.end)
