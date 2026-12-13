@@ -94,6 +94,25 @@ export function statsForRange(transactions, start, end) {
   const expenses = rows
     .filter((tx) => categoryOf(tx) === 'expense' && tx.category !== 'retour_vente')
     .reduce((total, tx) => total + amountOf(tx), 0)
+  // KPI « Dépenses courantes » = operating_expenses backend (hors frais MoMo
+  // reconnus et hors remboursements sortants), pour que les périodes locales
+  // et la semaine backend parlent de la même assiette. Classification frais
+  // alignée sur activity_aggregator.is_mobile_money_fee / remboursement_sortant.
+  const feeCategory = (category) => {
+    const normalized = String(category || '').trim().toLowerCase().replace(/\s+/g, ' ')
+    const compact = normalized.replace(/_/g, ' ')
+    return compact.includes('frais') && (compact.includes('mobile money') || compact.includes('momo'))
+  }
+  const signedExpenseRows = rows.filter(
+    (tx) => categoryOf(tx) === 'expense' && tx.category !== 'retour_vente',
+  )
+  const mobileMoneyFees = signedExpenseRows
+    .filter((tx) => feeCategory(tx.category))
+    .reduce((total, tx) => total + amountOf(tx), 0)
+  const outgoingRefunds = signedExpenseRows
+    .filter((tx) => String(tx.category || '').trim().toLowerCase() === 'remboursement_sortant')
+    .reduce((total, tx) => total + amountOf(tx), 0)
+  const operatingExpenses = expenses - mobileMoneyFees - outgoingRefunds
   const stockPurchases = sum('stock_purchase')
   const supplierPayments = sum('supplier_payment')
   const personalWithdrawals = sum('personal_withdrawal')
@@ -101,6 +120,23 @@ export function statsForRange(transactions, start, end) {
   const transfers = sum('transfer')
   const repayments = sum('repayment')
   const creditSales = sum('credit')
+  // Répartition des ventes encaissées par famille de paiement. Le type
+  // backend fait foi ; la méthode adaptée sert pour la démo. Une vente de
+  // famille inconnue n'est imputée à aucune famille (jamais devinée).
+  const collectedFamily = (tx) => {
+    const raw = tx.financialType || tx.type
+    if (raw === 'cash_sale') return 'cash'
+    if (raw === 'mobile_money_sale') return 'mobile'
+    if (tx.method === 'cash') return 'cash'
+    if (['momo', 'tmoney', 'flooz'].includes(tx.method)) return 'mobile'
+    return null
+  }
+  const collectedByFamily = (family) =>
+    rows
+      .filter((tx) => categoryOf(tx) === 'sale' && collectedFamily(tx) === family)
+      .reduce((total, tx) => total + amountOf(tx), 0)
+  const cashCollected = collectedByFamily('cash')
+  const mobileCollected = collectedByFamily('mobile')
   // Les ventes à crédit restent des ventes (chiffre d'affaires), mais elles
   // n'augmentent pas les encaissements tant qu'elles ne sont pas remboursées.
   const sales = cashSales + creditSales
@@ -124,6 +160,15 @@ export function statsForRange(transactions, start, end) {
   const returns = saleReturns + acceptedReturnExpenses - returnReversals
   const salesNet = salesGross - returns
   const totalOutflows = expenses + stockPurchases + supplierPayments + personalWithdrawals
+  // Trésorerie (même définition que l'agrégateur backend : entrées = ventes
+  // encaissées + remboursements clients + apports ; sorties = dépenses +
+  // retours acceptés remboursés + stock + fournisseurs + retraits personnels).
+  // Les transferts internes sont neutres et exclus des deux côtés.
+  const acceptedReturns = acceptedReturnExpenses - returnReversals
+  const inflowTotal = cashSales + repayments + ownerContributions
+  const outflowTotal = totalOutflows + acceptedReturns
+  const sortiesProfessionnelles = outflowTotal - personalWithdrawals
+  const netTreasuryDelta = inflowTotal - outflowTotal
 
   return {
     // `sales` remains compatible alias for CA net; `cashSales + creditSales`
@@ -141,6 +186,17 @@ export function statsForRange(transactions, start, end) {
     ownerContributions,
     transfers,
     totalOutflows,
+    cashCollected,
+    mobileCollected,
+    acceptedReturns,
+    operatingExpenses,
+    outgoingRefunds,
+    mobileMoneyFees,
+    inflowTotal,
+    outflowTotal,
+    sortiesProfessionnelles,
+    sortiesTresorerie: outflowTotal,
+    netTreasuryDelta,
     repayments,
     creditSales,
     // Résultat de trésorerie : seules les ventes encaissées comptent.
@@ -238,6 +294,14 @@ export function applyBackendWeeklyTotals(localStats, weeklySummary, bounds) {
     personalWithdrawals,
     ownerContributions: firstFinite(a.owner_contribution_total),
     transfers: firstFinite(a.internal_transfer_total),
+    // Split encaissé par famille + trésorerie backend (champs nommés FIN-D4
+    // du résumé hebdomadaire). Absent côté backend = valeur locale conservée.
+    cashCollected: firstFinite(a.cash_sales_total),
+    mobileCollected: firstFinite(a.mobile_money_sales_total),
+    acceptedReturns: firstFinite(a.accepted_returns),
+    operatingExpenses: firstFinite(a.operating_expenses),
+    outgoingRefunds: firstFinite(a.outgoing_refunds),
+    mobileMoneyFees: firstFinite(a.mobile_money_fee_total, a.mobile_money_fees),
     count: firstFinite(a.transaction_count),
   }
   const hasBackend = Object.values(applied).some((v) => v !== null)
@@ -259,6 +323,27 @@ export function applyBackendWeeklyTotals(localStats, weeklySummary, bounds) {
     (next.stockPurchases ?? 0) +
     (next.supplierPayments ?? 0) +
     (next.personalWithdrawals ?? 0)
+  // Trésorerie recalculée depuis les composantes fusionnées (jamais des
+  // champs backend appliqués isolément) : un payload partiel ne peut pas
+  // produire un flux net incohérent avec les dépenses affichées.
+  const backendTreasury =
+    firstFinite(a.inflow_total) !== null ||
+    firstFinite(a.outflow_total) !== null ||
+    firstFinite(a.net_treasury_delta) !== null
+  if (backendTreasury) {
+    next.inflowTotal =
+      (next.cashSales ?? 0) + (next.repayments ?? 0) + (next.ownerContributions ?? 0)
+    next.outflowTotal =
+      (next.expenses ?? 0) +
+      (next.mobileMoneyFees ?? 0) +
+      (next.acceptedReturns ?? 0) +
+      (next.stockPurchases ?? 0) +
+      (next.supplierPayments ?? 0) +
+      (next.personalWithdrawals ?? 0)
+    next.netTreasuryDelta = next.inflowTotal - next.outflowTotal
+    next.sortiesProfessionnelles = next.outflowTotal - (next.personalWithdrawals ?? 0)
+    next.sortiesTresorerie = next.outflowTotal
+  }
   next.totalsSource = 'backend'
   return next
 }
@@ -271,6 +356,9 @@ export function percentDelta(current, previous) {
 export function dailySeriesForRange(transactions, start, end) {
   const days = []
   const letters = ['D', 'L', 'M', 'M', 'J', 'V', 'S']
+  // Signé par les reversals, comme les totaux : une annulation de vente
+  // réduit le jour d'origine au lieu de gonfler la série.
+  const amountOf = (tx) => (tx.reversalOfId ? -1 : 1) * (Number(tx.amount) || 0)
   for (let iso = start; iso <= end; iso = addDays(iso, 1)) {
     const rows = transactions.filter((tx) => inLedger(tx) && tx.date === iso)
     days.push({
@@ -278,8 +366,8 @@ export function dailySeriesForRange(transactions, start, end) {
       letter: letters[parseIso(iso).getUTCDay()],
       sales: rows
         .filter((tx) => tx.type === 'sale' || tx.type === 'credit')
-        .reduce((s, tx) => s + tx.amount, 0),
-      expenses: rows.filter((tx) => tx.type === 'expense').reduce((s, tx) => s + tx.amount, 0),
+        .reduce((s, tx) => s + amountOf(tx), 0),
+      expenses: rows.filter((tx) => tx.type === 'expense').reduce((s, tx) => s + amountOf(tx), 0),
     })
   }
   return days
@@ -294,9 +382,12 @@ export function bestSalesDay(transactions, start, end) {
         (tx.type === 'sale' || tx.type === 'credit') &&
         inRange(tx, start, end),
     )
-    .forEach((tx) => byDay.set(tx.date, (byDay.get(tx.date) || 0) + tx.amount))
+    .forEach((tx) =>
+      byDay.set(tx.date, (byDay.get(tx.date) || 0) + (tx.reversalOfId ? -1 : 1) * (Number(tx.amount) || 0)),
+    )
   let best = null
   byDay.forEach((amount, iso) => {
+    if (amount <= 0) return
     if (!best || amount > best.amount) best = { iso, amount }
   })
   return best
