@@ -33,6 +33,19 @@ export function buildProductPayload(form, { isNew = false } = {}) {
     track_stock: Boolean(form?.track_stock),
   }
   if (isNew) payload.initial_quantity = quantityValue(form?.quantity)
+  // Conditionnement explicite : envoyé seulement si le formulaire porte
+  // les champs (les appelants sans trio ne touchent pas aux valeurs en base).
+  if (
+    form?.purchase_unit !== undefined ||
+    form?.sale_unit !== undefined ||
+    form?.units_per_package !== undefined
+  ) {
+    const rawPackage = String(form?.units_per_package ?? '').trim()
+    const parsedPackage = quantityValue(rawPackage)
+    payload.purchase_unit = String(form?.purchase_unit ?? '').trim() || null
+    payload.sale_unit = String(form?.sale_unit ?? '').trim() || null
+    payload.units_per_package = rawPackage === '' ? null : (parsedPackage ?? rawPackage)
+  }
   return payload
 }
 

@@ -13,7 +13,10 @@ import {
   validateStockMovementInput,
 } from '../lib/stockMovement.js'
 
-const UNITS = ['pièce', 'kg', 'g', 'litre', 'cl', 'sac', 'carton', 'bidon', 'paquet', 'botte']
+const UNITS = [
+  'pièce', 'kg', 'g', 'gramme', 'litre', 'cl', 'sac', 'carton', 'bidon', 'paquet', 'botte',
+  'bouteille', 'bassine', 'panier', 'tas', 'mesure', 'portion', 'lot', 'mètre', 'yard', 'rouleau',
+]
 
 const EMPTY_FORM = {
   name: '',
@@ -24,6 +27,9 @@ const EMPTY_FORM = {
   image_url: '',
   track_stock: false,
   quantity: '',
+  purchase_unit: '',
+  sale_unit: '',
+  units_per_package: '',
 }
 
 function formatQuantity(value) {
@@ -141,6 +147,12 @@ export default function Catalogue() {
       image_url: product.imageUrl || '',
       track_stock: Boolean(product.trackStock),
       quantity: product.quantity === null || product.quantity === undefined ? '' : String(product.quantity),
+      purchase_unit: product.purchaseUnit || '',
+      sale_unit: product.saleUnit || '',
+      units_per_package:
+        product.unitsPerPackage === null || product.unitsPerPackage === undefined
+          ? ''
+          : String(product.unitsPerPackage),
     })
     setFormError('')
   }
@@ -601,6 +613,49 @@ export default function Catalogue() {
             <datalist id="product-units">
               {UNITS.map((u) => <option key={u} value={u} />)}
             </datalist>
+          </div>
+
+          <div className="form-grid">
+            <div className="field">
+              <label htmlFor="product-purchase-unit">Vous achetez par (facultatif)</label>
+              <input
+                id="product-purchase-unit"
+                className="input"
+                list="product-units"
+                value={form.purchase_unit}
+                onChange={(e) => setForm((f) => ({ ...f, purchase_unit: e.target.value }))}
+                placeholder="Ex. : carton"
+                maxLength={32}
+              />
+            </div>
+            <div className="field">
+              <label htmlFor="product-sale-unit">Vous vendez par (facultatif)</label>
+              <input
+                id="product-sale-unit"
+                className="input"
+                list="product-units"
+                value={form.sale_unit}
+                onChange={(e) => setForm((f) => ({ ...f, sale_unit: e.target.value }))}
+                placeholder="Ex. : bouteille"
+                maxLength={32}
+              />
+            </div>
+          </div>
+
+          <div className="field">
+            <label htmlFor="product-package-size">Unités de vente par conditionnement d’achat</label>
+            <input
+              id="product-package-size"
+              className="input"
+              inputMode="decimal"
+              value={form.units_per_package}
+              onChange={(e) => setForm((f) => ({ ...f, units_per_package: e.target.value }))}
+              placeholder="Ex. : 12 bouteilles dans un carton"
+            />
+            <p className="tiny muted">
+              À remplir seulement si vous achetez dans une unité et vendez dans une autre :
+              indiquez les trois valeurs ensemble, ou laissez-les vides.
+            </p>
           </div>
 
           <div className="form-grid">
