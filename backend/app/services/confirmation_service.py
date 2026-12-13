@@ -743,14 +743,18 @@ def apply_operation_to_accounts(
         )
 
     # REG-M19 : le fournisseur extrait (vu dans l'aperçu) ne doit pas être
-    # perdu à la confirmation. L'extraction pose supplier_name (et
-    # counterparty_name en repli) sur achat de stock / paiement fournisseur.
-    supplier_label = op.supplier_name
-    if not supplier_label and op.transaction_type in {
+    # perdu à la confirmation. Seuls l'achat de stock et le paiement
+    # fournisseur portent un fournisseur : pour tout autre type (dépense,
+    # vente, remboursement…), ``supplier_name`` est ignoré — aucun
+    # ``Supplier`` n'est créé ni lié, même règle que la voie manuelle
+    # (``transaction_service._effective_supplier_name``). L'extraction pose
+    # ``supplier_name`` (et ``counterparty_name`` en repli) sur ces deux types.
+    supplier_label: str | None = None
+    if op.transaction_type in {
         TransactionType.STOCK_PURCHASE,
         TransactionType.SUPPLIER_PAYMENT,
     }:
-        supplier_label = op.counterparty_name
+        supplier_label = op.supplier_name or op.counterparty_name
     if supplier_label:
         applied.supplier = get_or_create_supplier(
             db, business_id=business_id, supplier_name=supplier_label

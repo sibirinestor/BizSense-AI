@@ -205,6 +205,10 @@ class TransactionRead(StrictSchema):
     account_id: str | None = None
     counter_account_id: str | None = None
     customer_id: str | None = None
+    # Lot 4b : fournisseur lié à l'achat/paiement (nullable, aucun nom
+    # dénormalisé exposé). Additif : les écritures sans fournisseur restent
+    # sérialisées avec ``supplier_id: null``.
+    supplier_id: str | None = None
     related_receivable_id: str | None = None
     sale_id: str | None = None
     reversal_of_id: str | None = None
