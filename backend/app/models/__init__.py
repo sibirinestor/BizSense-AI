@@ -1,4 +1,5 @@
 from app.models.admin_extra import SubscriptionPlan, BusinessSubscription, PlatformAnnouncement
+from app.models.business_memory import BusinessMemoryFact
 from app.models.accounting import AccountBalanceDeclaration, DailyAccountClose
 from app.models.admin import PlatformSetting, RolePermissionOverride
 from app.models.ai_analysis import AIFinancialAnalysis
@@ -51,6 +52,7 @@ __all__ = [
     "AccountBalanceDeclaration",
     "AuditLog",
     "Business",
+    "BusinessMemoryFact",
     "BusinessInvitation",
     "BusinessMembership",
     "BusinessNotification",
