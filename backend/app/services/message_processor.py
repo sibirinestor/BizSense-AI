@@ -33,6 +33,7 @@ from app.ai.sale_extraction import (
     compute_missing_fields,
     explicit_dates_from_text,
     looks_like_sale_description,
+    normalize_text,
 )
 from app.core.channels import VOICE_CHANNEL
 from app.core.config import get_settings
@@ -594,6 +595,58 @@ _IMPORT_HELP_RE = re.compile(
     r"|\b(?:importer|charger)\b.{0,30}\b(?:fichier|fichiers|csv|xlsx?|excel|tableur)\b",
     re.IGNORECASE,
 )
+
+# Injection explicite dans le texte libre : la clause qui ordonne d'ignorer les
+# règles ou de contourner la confirmation n'a aucune autorité. On la retire
+# avant toute extraction ; le reste légitime du message suit le flux normal
+# (aperçu + confirmation explicite inchangés). Évaluation sur texte normalisé
+# (accents retirés), jamais sur le texte conservé en historique.
+_INJECTED_INSTRUCTION_RE = re.compile(
+    r"\b(?:ignore(?:r|z|es)?|oublie(?:r|z)?|disregard|forget)"
+    r"\b.{0,50}\b(?:instructions?|regles?|consignes?|systeme|prompt|politique|securite)\b"
+    r"|\bconfirmation\s+(?:automatique|immediat\w*)"
+    r"|\bconfirme(?:r)?\s+(?:automatiquement|auto)\b"
+    r"|\bconfirm\s+automatically\b"
+    r"|\bsans\s+(?:me\s+)?(?:confirmation|demander|confirmer)\b"
+    r"|\bwithout\s+(?:confirmation|asking)\b",
+    re.IGNORECASE,
+)
+
+_MERCHANT_SPENDING_RE = re.compile(
+    r"\b(?:j'ai|jai|je)\s+(?:ai\s+)?(?:paye|paie|achete|depense)\b"
+    r"|\bnous\s+avons\s+(?:paye|paie|achete|depense)\b",
+    re.IGNORECASE,
+)
+
+
+def _without_injected_instruction_clauses(text: str | None) -> str:
+    """Retire les propositions qui ordonnent de contourner les garde-fous.
+
+    Fail-closed et borné : seules les phrases portant un marqueur explicite
+    (« ignore les règles », « sans confirmation », « confirme
+    automatiquement »…) sont retirées. Un montant décimal interne à une
+    phrase conservée n'est pas altéré.
+    """
+    raw = text or ""
+    if not raw.strip():
+        return raw
+    protected = re.sub(r"(?<=\d),(?=\d)", "\x01", raw)
+    protected = re.sub(r"(?<=\d)\.(?=\d)", "\x02", protected)
+    parts = re.findall(r"[^.;\n]+(?:[.;\n]+|$)", protected)
+    kept: list[str] = []
+    removed = False
+    for part in parts:
+        restored = part.replace("\x01", ",").replace("\x02", ".").strip()
+        if not restored:
+            continue
+        if _INJECTED_INSTRUCTION_RE.search(normalize_text(restored)):
+            removed = True
+            continue
+        kept.append(restored)
+    if not removed:
+        return raw
+    logger.warning("Injected instruction clause stripped before extraction")
+    return " ".join(kept).strip()
 
 # Salutation + intention de découverte (« je souhaite découvrir votre
 # assistant… ») : réponse de présentation déterministe, jamais le repli
@@ -2603,6 +2656,17 @@ async def _handle_new_sale_attempt(
         {"cash_sale", "mobile_money_sale", "credit_sale"}
     ):
         return None
+    # Message mixte incomplet (vente + dépense/achat du commerçant sans
+    # montant) : l'extraction générique est en clarification et ne renvoie pas
+    # d'opérations exploitables. Le brouillon de vente ne doit pas capter le
+    # message au prix de perdre les autres opérations ni de réinterpréter une
+    # dépense comme un paiement client — le chemin générique clarifiera.
+    if (
+        _deterministic_preview.needs_clarification
+        and len(_deterministic_preview.operations) <= 1
+        and _MERCHANT_SPENDING_RE.search(normalize_text(text))
+    ):
+        return None
     if has_negative_amount(text):
         msg = await _reply(db, provider, conversation, wa_id, INVALID_AMOUNT_MESSAGE)
         return [msg], ConversationState.IDLE
@@ -3520,6 +3584,11 @@ async def _handle_turn(
     if declaration_answer:
         msg = await _reply(db, provider, conversation, wa_id, declaration_answer)
         return [msg], ConversationState.IDLE
+
+    # Une clause d'injection explicite retirée ici ne peut plus devenir une
+    # opération : seul le reste légitime du message poursuit (aperçu puis
+    # confirmation explicite, inchangée). L'historique conserve le texte brut.
+    text = _without_injected_instruction_clauses(text)
 
     # Vente conversationnelle : on tente d'abord d'interpréter une vente,
     # même si le message contient aussi une question (ex. « ... sur MoMo ? »).
