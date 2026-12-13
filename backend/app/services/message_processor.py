@@ -583,8 +583,10 @@ _DASHBOARD_LINK_RE = re.compile(
     re.IGNORECASE | re.DOTALL,
 )
 _OPEN_CATALOGUE_RE = re.compile(
-    r"^\s*(?:ouvre|ouvrir|montre(?:-moi)?|affiche(?:-moi)?|va (?:sur|dans)|acc[eè]de (?:à|a))\b"
-    r".{0,40}\b(?:stock|catalogue|produits?)\b",
+    r"^\s*(?:ouvre|ouvrir|montre(?:-moi)?|affiche(?:-moi)?|va (?:sur|dans)|acc[eè]de (?:à|a))\s+"
+    r"(?:moi\s+)?(?:mon|ma|mes|le|la|les|ton|votre)?\s*"
+    r"(?:stock|catalogue|produits?|articles?)\s*"
+    r"(?:s'?il te pla[iî]t|stp|svp)?[\s!.,?]*$",
     re.IGNORECASE,
 )
 _IMPORT_HELP_RE = re.compile(
@@ -3313,6 +3315,11 @@ async def _handle_turn(
             msg = await _reply(db, provider, conversation, wa_id, memory_reply)
             return [msg], ConversationState.IDLE
 
+    # Texte brut pour les intentions de navigation : l'expansion de suivi
+    # ci-dessous ne doit pas transformer « montre-moi le catalogue » (après
+    # « ouvre mon stock ») en question composite destinée à l'extraction.
+    navigation_text = text
+
     # Une question de suivi courte (« Et hier ? », « Et mes dépenses ? ») est
     # complétée avec la question précédente, sur le canal vocal comme sur
     # WhatsApp. Le message conservé en historique reste celui réellement envoyé.
@@ -3566,20 +3573,20 @@ async def _handle_turn(
     # §3.4 — liens profonds vers le dashboard. Réponses déterministes, aucune
     # consultation ni écriture : on oriente, on ne modifie rien.
     base_url = _dashboard_base_url()
-    if _DASHBOARD_LINK_RE.search(text or ""):
+    if _DASHBOARD_LINK_RE.search(navigation_text or ""):
         msg = await _reply(
             db, provider, conversation, wa_id,
             f"Voici ton tableau de bord BizSense AI : {base_url}/#/",
         )
         return [msg], ConversationState.IDLE
-    if _OPEN_CATALOGUE_RE.search(text or "") and not re.search(r"\d", text or ""):
+    if _OPEN_CATALOGUE_RE.search(navigation_text or "") and not re.search(r"\d", navigation_text or ""):
         msg = await _reply(
             db, provider, conversation, wa_id,
             f"Ton stock et ton catalogue sont ici : {base_url}/#/catalogue\n"
             "Les quantités se consultent et s'ajustent directement depuis cette page.",
         )
         return [msg], ConversationState.IDLE
-    if _IMPORT_HELP_RE.search(text or "") and not re.search(r"\d", text or ""):
+    if _IMPORT_HELP_RE.search(navigation_text or "") and not re.search(r"\d", navigation_text or ""):
         msg = await _reply(
             db, provider, conversation, wa_id,
             f"Pour importer des produits depuis un fichier CSV ou Excel : {base_url}/#/documents\n"

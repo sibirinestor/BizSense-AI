@@ -55,6 +55,17 @@ def test_stock_quantity_question_is_not_hijacked_by_navigation(client):
     assert "/#/catalogue" not in body
 
 
+def test_catalogue_navigation_does_not_hijack_product_consultations(client):
+    # Verbe + « produits » ne suffit pas : une question sur les produits vendus
+    # ou sur le stock d'un produit précis reste une consultation.
+    number = "+22876120005"
+    _sim(client, number, "Bonjour")
+    sold = _body(_sim(client, number, "Affiche-moi les produits que j'ai vendus"))
+    assert "/#/catalogue" not in sold
+    stock = _body(_sim(client, number, "Montre-moi le stock de riz"))
+    assert "/#/catalogue" not in stock
+
+
 def test_dashboard_base_url_prefers_configured_frontend():
     # Défaut de test (localhost non configuré en prod) -> repli pages.dev
     # historique du handler de lien existant ; jamais de localhost en prod.
