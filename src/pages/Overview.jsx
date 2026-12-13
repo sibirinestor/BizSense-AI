@@ -20,10 +20,7 @@ import {
   statsForRange,
 } from '../lib/metrics.js'
 import {
-  accountBreakdown,
-  buildAssistantInsights,
   compareValues,
-  paymentSplit,
   recoveryRate,
   resolvePeriod,
   stockValue,
@@ -102,7 +99,6 @@ export default function Overview() {
     fetchWeeklySummary,
     refresh,
     notify,
-    weeklySummary,
     products,
     creditsAll,
   } = store
@@ -315,22 +311,6 @@ export default function Overview() {
             : isCurrentWeek
               ? `Voici comment se porte ${business.name} cette semaine.`
               : `Voici l’activité de ${business.name} du ${formatRange(rangeStart, rangeEnd)}.`
-  const assistantPeriodLabel =
-    period === 'today'
-      ? 'aujourd’hui'
-      : period === 'week'
-        ? isLastWeek
-          ? 'la semaine dernière'
-          : isCurrentWeek
-            ? 'cette semaine'
-            : `la période du ${formatRange(rangeStart, rangeEnd)}`
-        : period === '7days'
-          ? 'les 7 derniers jours'
-          : period === 'month'
-            ? 'ce mois'
-            : period === 'lastMonth'
-              ? 'le mois dernier'
-              : 'cette période personnalisée'
   const expensesLabel =
     period === 'today'
       ? 'Dépenses du jour'
@@ -374,39 +354,6 @@ export default function Overview() {
   }
 
   const partialBanner = Boolean(isLive && (period === 'week' ? stats.partial : transactionsPartial))
-  const weeklyBoundsMatch =
-    Boolean(weeklySummary) &&
-    String(weeklySummary.week_start) === week.start &&
-    String(weeklySummary.week_end) === week.end &&
-    rangeStart === week.start &&
-    rangeEnd === week.end
-  const clotureAVerifier = Boolean(
-    weeklyBoundsMatch &&
-      (weeklySummary?.quality?.status !== 'COMPLET' ||
-        (Array.isArray(weeklySummary?.account_gaps) &&
-          weeklySummary.account_gaps.some((gapRow) => gapRow && gapRow.gap))),
-  )
-  const assistant = buildAssistantInsights({
-    periodLabel: assistantPeriodLabel,
-    stats,
-    previousStats,
-    credits,
-    pendingCount: isLive ? pendingSales.length : 0,
-    partial: partialBanner,
-    periodIncomplete: period === 'today',
-    clotureAVerifier,
-    balancesAvailable: !isLive || financialAccounts.length > 0,
-  })
-
-  const accountsBreakdown = accountBreakdown(financialAccounts, balances)
-  const accountRows = [
-    { key: 'cash', label: 'Espèces', ...accountsBreakdown.cash },
-    { key: 'flooz', label: 'Flooz', ...accountsBreakdown.flooz },
-    { key: 'tmoney', label: 'T-Money', ...accountsBreakdown.tmoney },
-    { key: 'orange', label: 'Orange Money', ...accountsBreakdown.orange },
-    { key: 'otherMobile', label: 'Mobile Money (autres)', ...accountsBreakdown.otherMobile },
-  ].filter((row) => row.available)
-  const payment = paymentSplit(stats)
   const stock = stockValue(products)
   // Les soldes de créances sont ceux d'aujourd'hui : le taux n'est fiable que
   // pour une période courant jusqu'à aujourd'hui (échéances bornées à aujourd'hui).
@@ -610,54 +557,8 @@ export default function Overview() {
         </div>
       )}
 
-      {!loading && (accountRows.length > 0 || payment) && (
-        <section className="card mt-gap ov-secondary" aria-labelledby="ov-secondary-title">
-          <h2 className="card-title" id="ov-secondary-title">
-            Soldes et encaissements
-          </h2>
-          {accountRows.length > 0 && (
-            <div className="ov-secondary__block">
-              <h3 className="ov-secondary__subtitle">Soldes par compte</h3>
-              <div className="ov-secondary__rows">
-                {accountRows.map((row) => (
-                  <div className="ov-secondary__row" key={row.key}>
-                    <span>{row.label}</span>
-                    <strong className="num">{formatFCFA(row.value)}</strong>
-                  </div>
-                ))}
-              </div>
-            </div>
-          )}
-          {payment && (
-            <div className="ov-secondary__block">
-              <h3 className="ov-secondary__subtitle">Ventes par moyen de paiement</h3>
-              <div className="ov-secondary__rows">
-                {[
-                  { key: 'cash', label: 'Espèces', ...payment.cash },
-                  { key: 'mobileMoney', label: 'Mobile Money', ...payment.mobileMoney },
-                  { key: 'credit', label: 'Crédit (à encaisser)', ...payment.credit },
-                ].map((row) => (
-                  <div className="ov-secondary__row" key={row.key}>
-                    <span>{row.label}</span>
-                    <strong className="num">
-                      {formatFCFA(row.value)}
-                      {row.share !== null && row.share !== undefined
-                        ? ` · ${formatPercent(row.share).replace(/^\+/, '')}`
-                        : ''}
-                    </strong>
-                  </div>
-                ))}
-              </div>
-              <p className="tiny muted ov-secondary__foot">
-                Le crédit n’est pas encaissé : il le sera au remboursement.
-              </p>
-            </div>
-          )}
-        </section>
-      )}
 
-      <div className="grid grid--main mt-gap">
-        <section className="card" aria-labelledby="chart-title">
+      <section className="card mt-gap" aria-labelledby="chart-title">
           <div className="chart-head">
             <div>
               <h2 className="card-title" id="chart-title">
@@ -693,87 +594,6 @@ export default function Overview() {
             </div>
           )}
         </section>
-
-        {loading ? (
-          <div className="insight" aria-hidden="true">
-            <Skeleton height={240} radius={18} />
-          </div>
-        ) : (
-        <section className="insight" aria-labelledby="insight-title">
-          <span className="insight__badge">
-            <Icon name="sparkle" size={11} strokeWidth={2.2} style={{ display: 'inline', verticalAlign: '-1px', marginRight: 4 }} />
-            Assistant financier
-          </span>
-          <h2 className="insight__title" id="insight-title">
-            Votre assistant financier
-          </h2>
-          <p className="insight__text">{assistant.summary}</p>
-          <h3 className="assistant__subtitle">Points d’attention</h3>
-          {assistant.attention.slice(0, 3).length > 0 ? (
-            <ul className="assistant__list">
-              {assistant.attention.slice(0, 3).map((item) => (
-                <li className={`assistant__item assistant__item--${item.tone}`} key={item.title}>
-                  <span className="assistant__tone" aria-hidden="true">
-                    {item.tone === 'warn' ? '!' : 'i'}
-                  </span>
-                  <span className="assistant__body">
-                    <span className="assistant__item-title">{item.title}</span>
-                    <span className="assistant__item-text">{item.text}</span>
-                    {item.target ? (
-                      <button
-                        type="button"
-                        className="btn--link assistant__rec"
-                        onClick={() => navigate(item.target)}
-                      >
-                        {item.recommendation}
-                        <Icon name="arrowRight" size={13} />
-                      </button>
-                    ) : (
-                      <span className="assistant__item-text">{item.recommendation}</span>
-                    )}
-                  </span>
-                </li>
-              ))}
-            </ul>
-          ) : (
-            <p className="insight__text">Aucun point ne demande votre attention sur cette période.</p>
-          )}
-          {assistant.attention.length > 3 && (
-            <p className="tiny muted">
-              +{assistant.attention.length - 3} autre{assistant.attention.length - 3 > 1 ? 's points' : ' point'} sur cette période.
-            </p>
-          )}
-          <hr className="assistant__divider" />
-          <div className="assistant__vs">
-            <div className="assistant__vs-col">
-              <h3 className="assistant__vs-title">Bot WhatsApp — pour enregistrer</h3>
-              <p className="assistant__vs-text">
-                Vous envoyez « Vente 2 sacs de riz, 15 000 FCFA, espèces ». Le bot vous redemande ce
-                qui manque puis vous demande de confirmer : rien n’est compté tant que vous n’avez
-                pas confirmé.
-              </p>
-              <button type="button" className="btn" onClick={() => navigate('/whatsapp')}>
-                Ouvrir le bot WhatsApp
-                <Icon name="arrowRight" size={14} />
-              </button>
-            </div>
-            <div className="assistant__vs-col">
-              <h3 className="assistant__vs-title">Assistant IA — pour comprendre</h3>
-              <p className="assistant__vs-text">
-                Il lit vos chiffres déjà enregistrés et vous les explique. Il ne crée, ne modifie et
-                ne confirme aucun montant.
-              </p>
-            </div>
-          </div>
-          <p className="assistant__rule">
-            <strong>
-              Le bot enregistre seulement après votre confirmation ; l’assistant n’écrit jamais de
-              montant.
-            </strong>
-          </p>
-        </section>
-        )}
-      </div>
 
       {isLive && pendingSales.length > 0 && (
         <section className="card mt-gap" aria-labelledby="pending-title">
