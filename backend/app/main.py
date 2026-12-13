@@ -46,6 +46,7 @@ from app.api.routes import (
     reports,
     sales,
     simulate,
+    suppliers,
     transactions,
     verification,
     whatsapp_status,
@@ -724,6 +725,7 @@ app.include_router(audit.router)
 app.include_router(financial_accounts.router)
 app.include_router(customers.router)
 app.include_router(receivables.router)
+app.include_router(suppliers.router)
 app.include_router(reconciliations.router)
 app.include_router(reports.router)
 app.include_router(intelligence.router, prefix="/api")
