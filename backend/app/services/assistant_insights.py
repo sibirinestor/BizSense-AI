@@ -92,7 +92,7 @@ def _bound_ai_call(
 
 _QUESTION_START = re.compile(
     r"^\s*(combien|pourquoi|quel|quelle|quels|quelles|comment|est-ce|peux-tu|tu peux|"
-    r"fais|fais-moi|donne|donne-moi|montre|montre-moi|r[ée]sume|"
+    r"fais|fais-moi|donne|donne-moi|montre|montre-moi|r[ée]sume|qui|liste|"
     r"how|what|which|show|tell|give|list)\b",
     re.IGNORECASE,
 )
@@ -133,7 +133,7 @@ _DAY_SUMMARY = re.compile(
 )
 _NOTIFS = re.compile(r"\b(notifications?|alertes?)\b", re.IGNORECASE)
 _LOW_STOCK = re.compile(r"\b(stock faible|rupture|produit.*stock|reapprovision)\b", re.IGNORECASE)
-_RECEIVABLES = re.compile(r"\b(cr[ée]ances?|impay[ée]s?|qui me doit|clients? (?:me )?doivent)\b", re.IGNORECASE)
+_RECEIVABLES = re.compile(r"\b(cr[ée]ances?|impay[ée]s?|qui me doit|clients? (?:me )?doivent|combien[^\n?]*\bdoit\b|\bdoit\b[^\n?]*\bcombien\b|pris (?:à|a) cr[ée]dit|clients? (?:à|a|en) cr[ée]dit)", re.IGNORECASE)
 _MARGIN = re.compile(r"\b(marge|b[ée]n[ée]fice net)\b", re.IGNORECASE)
 _TOP_PRODUCTS = re.compile(
     r"\b(?:produits?|articles?)\b.*"
@@ -1024,16 +1024,31 @@ def answer_business_question(
         return "\n".join(lines)
 
     if not english and _RECEIVABLES.search(cleaned):
+        # Les noms et montants PAR CLIENT viennent du conseiller métier
+        # (même agrégation que le chemin principal) ; on conserve ensuite
+        # les agrégats du jour déjà calculés par le bilan quotidien.
+        from app.services.business_advisor import answer_receivables_question
+
         report = build_daily_report(db, business_id=business_id, report_date=today)
         r = report.receivables
-        return (
-            "👥 *Qui te doit encore ?*\n"
-            f"• Reste à recouvrer : {format_fcfa(r.outstanding)}\n"
-            f"• Nouveau crédit aujourd'hui : {format_fcfa(r.new_credit)}\n"
-            f"• Remboursements reçus aujourd'hui : {format_fcfa(r.repayments_received)}\n"
-            f"• En retard : {r.overdue_count} créance(s) pour {format_fcfa(r.overdue_amount)}\n"
-            f"• À échéance aujourd'hui : {r.due_today_count} créance(s) pour {format_fcfa(r.due_today_amount)}"
+        lines: list[str] = []
+        debtor_answer = answer_receivables_question(
+            db, business_id=business_id, text=cleaned
         )
+        if debtor_answer:
+            lines.append(debtor_answer)
+            lines.append("")
+        lines.append("Aujourd'hui :")
+        lines.append(f"• Nouveau crédit : {format_fcfa(r.new_credit)}")
+        lines.append(f"• Remboursements reçus : {format_fcfa(r.repayments_received)}")
+        lines.append(
+            f"• En retard : {r.overdue_count} créance(s) pour {format_fcfa(r.overdue_amount)}"
+        )
+        lines.append(
+            f"• À échéance aujourd'hui : {r.due_today_count} créance(s) pour "
+            f"{format_fcfa(r.due_today_amount)}"
+        )
+        return "\n".join(lines)
 
     if not english and _MARGIN.search(cleaned):
         report = build_daily_report(db, business_id=business_id, report_date=today)

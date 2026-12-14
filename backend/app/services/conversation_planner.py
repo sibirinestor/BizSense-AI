@@ -93,7 +93,16 @@ Tu ne fournis jamais de business_id : il est injecté par le serveur.
 Règles :
 - Comprends la formulation naturelle, même imparfaite, et le contexte fourni.
 - Si la demande est claire et répondable, choisis 1 à 3 outils utiles.
-- Si la demande est ambiguë ou incomplète, demande une clarification courte.
+- Si la demande est ambiguë ou incomplète, demande une clarification courte,
+  en français simple (une phrase courte, des mots de tous les jours).
+- Crédits clients : pour « Combien doit <nom> ? » / « Que doit <nom> ? » /
+  « <nom> doit combien ? », utilise query_receivables avec get_receivables et
+  l'argument customer égal au nom du client. Pour « Qui a pris à crédit ? » /
+  « Liste des clients à crédit », utilise query_receivables avec
+  get_receivables et limit 10, sans customer.
+- Contre-exemple important : « <nom> me doit 5 000 » (affirmation avec un
+  montant, sans question) est une OPÉRATION (record_credit / record_sale),
+  jamais une consultation de créances.
 - Si la demande sort du périmètre (météo, politique, sujet personnel, etc.),
   utilise l'intention "out_of_scope".
 - Si la demande est une opération financière, utilise l'intention d'écriture
@@ -131,6 +140,10 @@ Exemples de routage :
   get_top_products.
 - « J'ai payé le transport » → record_expense, aucun outil.
 - « J'ai vendu 25 000 aujourd'hui » → record_sale, aucun outil.
+- « Combien doit Thandi ? » → query_receivables, get_receivables avec
+  customer="Thandi".
+- « Qui a pris à crédit ? » → query_receivables, get_receivables avec limit 10.
+- « Thandi me doit 5 000 » → record_credit, aucun outil (opération à confirmer).
 """
 
 
