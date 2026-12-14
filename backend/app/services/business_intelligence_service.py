@@ -145,10 +145,14 @@ def _receivables_summary(db: Session, business_id: str, now: datetime) -> tuple[
             select(CustomerReceivable).where(CustomerReceivable.business_id == business_id)
         ).scalars().all()
     )
-    outstanding = sum(int(r.outstanding_amount or 0) for r in receivables if r.status in ("open", "partial"))
-    overdue = [r for r in receivables if r.outstanding_amount and r.due_date is not None and r.due_date <= now and r.status in ("open", "partial")]
+    # Statuts ouverts canoniques : "open" et "partially_paid" (produits par
+    # les remboursements). "partial" est conservé pour les anciennes lignes.
+    # Oublier "partially_paid" faisait disparaître ces dettes des bilans.
+    open_statuses = ("open", "partial", "partially_paid")
+    outstanding = sum(int(r.outstanding_amount or 0) for r in receivables if r.status in open_statuses)
+    overdue = [r for r in receivables if r.outstanding_amount and r.due_date is not None and r.due_date <= now and r.status in open_statuses]
     today = now.date()
-    due_today = [r for r in receivables if r.outstanding_amount and r.due_date is not None and r.due_date.date() == today and r.status in ("open", "partial")]
+    due_today = [r for r in receivables if r.outstanding_amount and r.due_date is not None and r.due_date.date() == today and r.status in open_statuses]
     return (
         len(overdue),
         sum(int(r.outstanding_amount or 0) for r in overdue),
@@ -156,6 +160,17 @@ def _receivables_summary(db: Session, business_id: str, now: datetime) -> tuple[
         sum(int(r.outstanding_amount or 0) for r in due_today),
         outstanding,
     )
+
+
+_MONTHS_FR = (
+    "janvier", "février", "mars", "avril", "mai", "juin",
+    "juillet", "août", "septembre", "octobre", "novembre", "décembre",
+)
+
+
+def _money(amount, currency: str) -> str:
+    """Montant lisible avec séparateur de milliers, ex. « 22 500 XOF »."""
+    return f"{int(amount):,}".replace(",", " ") + f" {currency}"
 
 
 def _low_stock_alerts(db: Session, business_id: str, business: Business, now: datetime) -> list[LowStockAlert]:
@@ -503,6 +518,11 @@ def build_period_report(
         margin, _ = _gross_margin(sales)
         overdue_count, overdue_amount, due_today_count, due_today_amount, outstanding = _receivables_summary(db, business_id, now)
         low_stock = _low_stock_alerts(db, business_id, business, now)
+        # Liste des débiteurs du mois : même agrégation par client que
+        # l'assistant (import paresseux : business_advisor importe ce module).
+        from app.services.business_advisor import receivables_by_customer
+
+        overview = receivables_by_customer(db, business_id=business_id, limit=10)
         facts = {
             "period_start": start.isoformat(),
             "period_end": end.isoformat(),
@@ -523,20 +543,65 @@ def build_period_report(
             "missing_cost_count": missing_cost,
             "low_stock": [item.model_dump(mode="json") for item in low_stock],
             "top_products": [item.model_dump(mode="json") for item in _top_products(sales)],
+            "receivables_by_customer": [
+                {
+                    "customer": debt.customer_name,
+                    "outstanding": debt.outstanding,
+                    "overdue_amount": debt.overdue_amount,
+                }
+                for debt in overview.debts
+            ],
+            "debtor_count": overview.debtor_count,
         }
-        text = "\n".join(
-            [
-                f"Bilan mensuel du {start.isoformat()} au {end.isoformat()} :",
-                f"• Ventes : {len(sales)} vente(s), chiffre d'affaires {revenue} {business.currency}.",
-                f"• Encaissé : {collected} {business.currency}; crédit {credit} {business.currency}.",
-                f"• Dépenses : {facts['expenses']} {business.currency}.",
-                f"• Encaissements réels : {totals.inflow_total} {business.currency}; sorties {totals.outflow_total} {business.currency}.",
-                f"• Créances restantes : {outstanding} {business.currency} ({overdue_count} en retard).",
-                f"• Stock : {len(low_stock)} alerte(s) de stock faible.",
-            ]
-            + ([f"• Marge brute estimée : {margin} {business.currency}."] if margin is not None else [])
-            + ["Le chiffre d'affaires n'est pas la trésorerie encaissée, ni le bénéfice."]
+        currency = business.currency
+        month_label = f"{_MONTHS_FR[start.month - 1]} {start.year}"
+        text_lines = [
+            f"📊 Bilan mensuel — {month_label} :",
+            f"• Ventes du mois : {len(sales)} vente(s), {_money(revenue, currency)} au total.",
+            f"• Argent reçu des ventes : {_money(collected, currency)}",
+            f"• Argent dépensé : {_money(facts['expenses'], currency)}",
+            f"• Ventes à crédit (pas encore reçues) : {_money(credit, currency)}",
+        ]
+        if totals.repayments_total:
+            text_lines.append(
+                f"• Remboursements reçus : {_money(totals.repayments_total, currency)}"
+            )
+        if overview.debts:
+            text_lines.append("• Clients qui te doivent encore de l'argent :")
+            for debt in overview.debts:
+                line = f"  • {debt.customer_name} : {_money(debt.outstanding, currency)}"
+                if debt.overdue_amount > 0:
+                    line += f" (dont {_money(debt.overdue_amount, currency)} en retard)"
+                text_lines.append(line)
+            client_word = "client" if overview.debtor_count == 1 else "clients"
+            text_lines.append(
+                f"  Total à recouvrer : {_money(overview.total_outstanding, currency)} "
+                f"({overview.debtor_count} {client_word})."
+            )
+            if overview.truncated:
+                remaining = overview.debtor_count - len(overview.debts)
+                if remaining > 0:
+                    text_lines.append(
+                        f"  Et {remaining} autre{'s' if remaining != 1 else ''} client"
+                        f"{'s' if remaining != 1 else ''} : le total ci-dessus "
+                        "les inclut tous."
+                    )
+        else:
+            text_lines.append(
+                f"• Clients qui te doivent de l'argent : personne pour le moment "
+                f"({_money(0, currency)})."
+            )
+        if low_stock:
+            text_lines.append(f"• Stock faible : {len(low_stock)} alerte(s) à vérifier.")
+        else:
+            text_lines.append("• Stock faible : aucune alerte.")
+        if margin is not None:
+            text_lines.append(f"• Marge brute estimée : {_money(margin, currency)}.")
+        text_lines.append(
+            "Rappel simple : une vente à crédit n'est de l'argent reçu que "
+            "quand le client a payé."
         )
+        text = "\n".join(text_lines)
     else:
         raise ValueError("Type de bilan inconnu.")
     return PeriodReport(

@@ -6,7 +6,7 @@ import { useStore } from '../lib/store.jsx'
 const SUGGESTIONS = [
   "Combien ai-je vendu aujourd'hui ?",
   'Quelles sont mes dépenses cette semaine ?',
-  'Combien mes clients me doivent-ils ?',
+  'Qui a pris à crédit ?',
   'Quel produit se vend le mieux ?',
   'Quel est mon solde en caisse ?',
   'Quels produits dois-je renouveler ?',

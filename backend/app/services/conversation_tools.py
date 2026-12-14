@@ -9,12 +9,13 @@ depuis la session authentifiée. Aucun outil d'écriture financière n'est expos
 from __future__ import annotations
 
 import logging
+import re
 from dataclasses import dataclass
 from datetime import date
 from decimal import Decimal
 from typing import Any, Callable, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, ValidationError
+from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
@@ -77,6 +78,33 @@ class LimitArgs(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     limit: int = Field(default=5, ge=1, le=10)
+
+
+class ReceivablesArgs(LimitArgs):
+    """Créances clients : filtre OPTIONNEL par nom de client.
+
+    ``customer`` absent (ou vide) = liste de tous les débiteurs. Renseigné
+    (ex. « Combien doit Thandi ? ») = solde de ce seul client. Le nom vient
+    du message de l'utilisateur ; il n'ouvre aucun accès hors du commerce
+    (``business_id`` reste injecté par le serveur).
+    """
+
+    customer: str | None = Field(default=None, max_length=80)
+
+    @field_validator("customer", mode="before")
+    @classmethod
+    def _single_line_customer(cls, value):
+        """Un nom = une ligne : les sauts de ligne/controles sont neutralisés.
+
+        Le nom est réaffiché tel quel dans la réponse (« Je ne trouve pas de
+        client nommé « X » ») : sans ce nettoyage, un nom multi-lignes
+        pourrait simuler des lignes de réponse supplémentaires.
+        """
+        if value is None or not isinstance(value, str):
+            return value
+        cleaned = re.sub(r"\s+", " ", value)
+        cleaned = "".join(char for char in cleaned if char.isprintable())
+        return cleaned.strip() or None
 
 
 class CompareArgs(BaseModel):
@@ -198,19 +226,62 @@ def _account_balances(db: Session, business_id: str, _args: BaseModel) -> dict[s
     }
 
 
-def _receivables(db: Session, business_id: str, args: LimitArgs) -> dict[str, Any]:
-    total, rows = advisor.open_receivables(
-        db, business_id=business_id, limit=args.limit
+def _receivables(
+    db: Session, business_id: str, args: ReceivablesArgs
+) -> dict[str, Any]:
+    """Crédits ouverts agrégés PAR CLIENT (une ligne par débiteur).
+
+    Contrat figé pour le rédacteur :
+    - ``total_outstanding`` = total de TOUTES les créances ouvertes du
+      commerce (jamais le seul montant filtré) ;
+    - ``debtor_count`` = nombre de clients qui doivent encore de l'argent ;
+    - avec ``customer`` : ``customer_found`` distingue client connu sans
+      solde (``customer_outstanding`` = 0) et nom inconnu (False — ne jamais
+      affirmer 0 pour ce nom) ; ``customer_ambiguous`` = nom partiel
+      correspondant à plusieurs clients (chaque line reste séparément nommée) ;
+    - ``items`` ne contient que les lignes affichables (tronquées à
+      ``limit``), ``truncated`` dit si la liste continue.
+    """
+    customer_query = (args.customer or "").strip() or None
+    overview = advisor.receivables_by_customer(
+        db,
+        business_id=business_id,
+        customer_query=customer_query,
+        limit=args.limit,
     )
     items = [
         {
-            "customer": row.customer_name,
-            "outstanding": int(row.outstanding_amount),
-            "overdue": row.is_overdue,
+            "customer": debt.customer_name,
+            "outstanding": debt.outstanding,
+            "overdue": debt.overdue_amount > 0,
+            "overdue_amount": debt.overdue_amount,
+            "receivable_count": debt.receivable_count,
+            "nearest_due_date": (
+                debt.nearest_due_date.isoformat() if debt.nearest_due_date else None
+            ),
         }
-        for row in rows
+        for debt in overview.debts
     ]
-    return {"total_outstanding": total, "count_top": len(items), "items": items}
+    result: dict[str, Any] = {
+        "total_outstanding": overview.total_outstanding,
+        "debtor_count": overview.debtor_count,
+        "count_top": len(items),
+        "truncated": overview.truncated,
+        "items": items,
+    }
+    if customer_query is not None:
+        result["queried_customer"] = customer_query
+        result["customer_found"] = bool(overview.customer_found)
+        result["customer_outstanding"] = overview.customer_outstanding
+        result["customer_ambiguous"] = overview.customer_ambiguous
+        result["customer_count"] = overview.matched_count
+        if overview.matched_customers:
+            result["matched_customers"] = list(overview.matched_customers)
+        if overview.zero_balance_customers:
+            result["zero_balance_customers"] = list(overview.zero_balance_customers)
+        if overview.matched_customer_name:
+            result["matched_customer"] = overview.matched_customer_name
+    return result
 
 
 def _top_products(db: Session, business_id: str, args: PeriodLimitArgs) -> dict[str, Any]:
@@ -385,8 +456,13 @@ TOOL_SPECS: dict[str, ToolSpec] = {
     ),
     "get_receivables": ToolSpec(
         name="get_receivables",
-        description="Créances clients ouvertes, montant total et principaux débiteurs.",
-        args_model=LimitArgs,
+        description=(
+            "Crédits clients encore dus, agrégés par client : qui doit combien, "
+            "total et nombre de débiteurs. Argument optionnel customer (nom du "
+            "client) pour la dette d'une personne précise, ex. « Combien doit "
+            "Thandi ? » → customer=\"Thandi\"."
+        ),
+        args_model=ReceivablesArgs,
         handler=_receivables,
     ),
     "get_top_products": ToolSpec(
@@ -445,7 +521,10 @@ def catalog_for_prompt() -> list[dict[str, Any]]:
             if annotation is int:
                 description = {"type": "integer"}
             choices = getattr(annotation, "__args__", None)
-            if choices:
+            # Enum seulement pour un Literal de chaînes : une annotation
+            # optionnelle (str | None) exposerait str et NoneType, non
+            # sérialisables en JSON — le catalogue casserait le planificateur.
+            if choices and all(isinstance(choice, str) for choice in choices):
                 description = {"type": "string", "enum": list(choices)}
             if field.default is not None:
                 description["default"] = field.default

@@ -8,17 +8,18 @@ des pistes à vérifier, jamais comme des causes certaines.
 from __future__ import annotations
 
 import re
+import unicodedata
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta
 from decimal import Decimal
 
 from sqlalchemy import func, select
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, joinedload
 
 from app.ai.conversation_context import detect_period
 from app.models.accounting import AccountBalanceDeclaration
 from app.models.enums import SaleStatus, TransactionStatus, TransactionType
-from app.models.finance import CustomerReceivable, Transaction
+from app.models.finance import Customer, CustomerReceivable, Transaction
 from app.models.merchant import Business, FinancialAccount
 from app.models.sales import Sale, SaleLine
 from app.services.activity_aggregator import aggregate_activity
@@ -305,6 +306,438 @@ def _receivables(db: Session, *, business_id: str, limit: int = 5) -> tuple[int,
     return total, rows
 
 
+# --- Créances agrégées par client -------------------------------------------
+# Une même personne peut avoir plusieurs créances ouvertes : la réponse utile
+# au commerçant est le total dû PAR CLIENT, jamais une ligne par créance.
+
+_OPEN_RECEIVABLE_STATUSES = ("open", "partial", "partially_paid")
+
+
+@dataclass(frozen=True)
+class CustomerDebt:
+    """Solde ouvert agrégé d'un seul client (plusieurs créances possibles)."""
+
+    customer_id: str | None
+    customer_name: str
+    outstanding: int
+    receivable_count: int = 0
+    overdue_amount: int = 0
+    nearest_due_date: date | None = None
+
+
+@dataclass(frozen=True)
+class ReceivablesOverview:
+    """Vue complète des crédits clients ouverts pour un commerce."""
+
+    total_outstanding: int
+    debtor_count: int
+    debts: list[CustomerDebt]
+    truncated: bool = False
+    customer_query: str | None = None
+    customer_found: bool | None = None
+    matched_customer_name: str | None = None
+    customer_outstanding: int = 0
+    customer_ambiguous: bool = False
+    matched_count: int = 0
+    matched_customers: tuple[str, ...] = ()
+    zero_balance_customers: tuple[str, ...] = ()
+
+
+def _normalize_name_for_match(value: str | None) -> str:
+    # Tirets et apostrophes deviennent des espaces : « Jean-Marc » (fiche)
+    # et « Jean Marc » (transcription vocale) doivent se correspondre.
+    lowered = (
+        (value or "")
+        .strip()
+        .lower()
+        .replace("’", " ")
+        .replace("'", " ")
+        .replace("-", " ")
+        .replace("_", " ")
+    )
+    decomposed = unicodedata.normalize("NFKD", lowered)
+    stripped = "".join(char for char in decomposed if not unicodedata.combining(char))
+    return re.sub(r"\s+", " ", stripped).strip(" .?!")
+
+
+def _tokens_match(query_norm: str, customer_norm: str) -> bool:
+    """Correspondance par MOTS entiers (ou préfixe de mot, ≥3 lettres).
+
+    Jamais de sous-chaîne libre : « me » ne doit pas correspondre à
+    « Mensah ». La requête peut être un sous-ensemble des mots du client
+    (« Ama » → « Ama Mensah ») ou l'inverse (« Thandi Koffi » → « Thandi »).
+    """
+
+    def _token_ok(candidate: str, token: str) -> bool:
+        return candidate == token or (len(candidate) >= 3 and token.startswith(candidate))
+
+    query_tokens = query_norm.split()
+    customer_tokens = customer_norm.split()
+    if not query_tokens or not customer_tokens:
+        return False
+    query_in_customer = all(
+        any(_token_ok(query_token, customer_token) for customer_token in customer_tokens)
+        for query_token in query_tokens
+    )
+    customer_in_query = all(
+        any(_token_ok(customer_token, query_token) for query_token in query_tokens)
+        for customer_token in customer_tokens
+    )
+    return query_in_customer or customer_in_query
+
+
+def _aggregate_customer_debts(rows: list[CustomerReceivable]) -> list[CustomerDebt]:
+    grouped: dict[str, dict] = {}
+    for row in rows:
+        amount = int(row.outstanding_amount or 0)
+        if amount <= 0:
+            continue
+        name = (row.customer_name or "").strip() or "Client"
+        # Regrouper par fiche client : deux homonymes distincts restent deux
+        # lignes. (Le service refuse les doublons de nom par commerce, donc
+        # en pratique une ligne par personne.)
+        key = row.customer_id or f"name:{_normalize_name_for_match(name) or name.lower()}"
+        entry = grouped.setdefault(
+            key,
+            {
+                "customer_id": row.customer_id,
+                "customer_name": name,
+                "outstanding": 0,
+                "receivable_count": 0,
+                "overdue_amount": 0,
+                "nearest_due_date": None,
+            },
+        )
+        entry["outstanding"] += amount
+        entry["receivable_count"] += 1
+        if row.is_overdue:
+            entry["overdue_amount"] += amount
+        if row.due_date is not None:
+            due = row.due_date.date()
+            if entry["nearest_due_date"] is None or due < entry["nearest_due_date"]:
+                entry["nearest_due_date"] = due
+    debts = [CustomerDebt(**entry) for entry in grouped.values()]
+    debts.sort(key=lambda debt: (-debt.outstanding, debt.customer_name.lower()))
+    return debts
+
+
+def receivables_by_customer(
+    db: Session,
+    *,
+    business_id: str,
+    customer_query: str | None = None,
+    limit: int = 10,
+) -> ReceivablesOverview:
+    """Crédits ouverts agrégés par client, lecture seule.
+
+    Sans ``customer_query`` : tous les débiteurs (total et nombre inclus),
+    tronqués à ``limit`` lignes avec ``truncated=True`` si la liste continue.
+    Avec un nom : seuls les clients dont le nom correspond sont détaillés ;
+    ``customer_found`` distingue « client connu sans solde » (0) de « nom
+    inconnu » (aucun client de ce nom) — les deux ne doivent jamais être
+    confondus dans la réponse.
+    """
+    limit = max(1, int(limit))
+    rows = list(
+        db.execute(
+            select(CustomerReceivable)
+            .options(joinedload(CustomerReceivable.customer))
+            .where(
+                CustomerReceivable.business_id == business_id,
+                CustomerReceivable.status.in_(_OPEN_RECEIVABLE_STATUSES),
+                CustomerReceivable.outstanding_amount > 0,
+            )
+        ).scalars().all()
+    )
+    all_debts = _aggregate_customer_debts(rows)
+    total_all = sum(debt.outstanding for debt in all_debts)
+
+    query = (customer_query or "").strip()
+    if not query:
+        debts = all_debts[:limit]
+        return ReceivablesOverview(
+            total_outstanding=total_all,
+            debtor_count=len(all_debts),
+            debts=debts,
+            truncated=len(all_debts) > len(debts),
+            matched_count=len(all_debts),
+        )
+
+    query_norm = _normalize_name_for_match(query)
+    customers = list(
+        db.execute(
+            select(Customer).where(Customer.business_id == business_id)
+        ).scalars().all()
+    )
+
+    def _customer_norm(customer: Customer) -> str:
+        return _normalize_name_for_match(customer.normalized_name or customer.name)
+
+    exact = [
+        c
+        for c in customers
+        if query_norm and _customer_norm(c).split() == query_norm.split()
+    ]
+    contains = [
+        c
+        for c in customers
+        if c not in exact
+        and query_norm
+        and len(query_norm) >= 2
+        and _tokens_match(query_norm, _customer_norm(c))
+    ]
+    matched = exact or contains
+    if not matched:
+        debts = all_debts[:limit]
+        return ReceivablesOverview(
+            total_outstanding=total_all,
+            debtor_count=len(all_debts),
+            debts=debts,
+            truncated=len(all_debts) > len(debts),
+            customer_query=query,
+            customer_found=False,
+        )
+    matched_ids = {c.id for c in matched}
+    filtered = [d for d in all_debts if d.customer_id in matched_ids]
+    debts = filtered[:limit]
+    debt_customer_ids = {d.customer_id for d in filtered}
+    zero_balance_customers = tuple(
+        c.name for c in matched if c.id not in debt_customer_ids
+    )
+    # PLUSIEURS fiches distinctes correspondent (nom partiel « Ama » pour
+    # Ama Mensah et Ama Senya, ou homonymes accentués José/Jose) : ne jamais
+    # additionner ni attribuer la somme à une seule personne — présenter
+    # chaque solde séparément, y compris ceux à 0.
+    ambiguous = len(matched) > 1
+    return ReceivablesOverview(
+        total_outstanding=total_all,
+        debtor_count=len(all_debts),
+        debts=debts,
+        truncated=len(filtered) > len(debts),
+        customer_query=query,
+        customer_found=True,
+        matched_customer_name=None if ambiguous else matched[0].name,
+        customer_outstanding=sum(d.outstanding for d in filtered),
+        customer_ambiguous=ambiguous,
+        matched_count=len(matched),
+        matched_customers=tuple(c.name for c in matched),
+        zero_balance_customers=zero_balance_customers,
+    )
+
+
+def _debt_line(debt: CustomerDebt) -> str:
+    line = f"• {debt.customer_name} : {format_fcfa(debt.outstanding)}"
+    if debt.overdue_amount > 0:
+        line += f" (dont {format_fcfa(debt.overdue_amount)} en retard)"
+    return line
+
+
+def format_receivables_overview(overview: ReceivablesOverview) -> str:
+    """Réponse simple et directe : la réponse d'abord, la liste ensuite.
+
+    Langage courant, tutoiement cohérent, une idée par ligne. Aucun montant
+    n'est calculé ici : tout vient de ``ReceivablesOverview`` (backend).
+    """
+    query = overview.customer_query
+    if query and overview.customer_ambiguous:
+        lines = [f"Plusieurs clients correspondent à « {query} » :"]
+        lines.extend(_debt_line(debt) for debt in overview.debts)
+        # Soldes vraiment nuls uniquement : un débiteur masqué par la
+        # troncature n'est jamais affiché à 0 (voir note « Et N autres »).
+        zero_names = list(overview.zero_balance_customers)
+        for name in zero_names:
+            lines.append(f"• {name} : {format_fcfa(0)}")
+        lines.append(
+            f"Total pour ces clients : {format_fcfa(overview.customer_outstanding)}."
+        )
+        if overview.truncated:
+            shown_count = len(overview.debts) + len(zero_names)
+            remaining = overview.matched_count - shown_count
+            if remaining > 0:
+                lines.append(
+                    f"Et {remaining} autre{'s' if remaining != 1 else ''} client"
+                    f"{'s' if remaining != 1 else ''} correspondent aussi : "
+                    "demande-moi leur nom pour le détail."
+                )
+        return "\n".join(lines)
+    if query and overview.customer_found and overview.customer_outstanding <= 0:
+        name = overview.matched_customer_name or query
+        return f"{name} ne te doit rien pour le moment.\nSon solde est de 0 FCFA."
+    if query and overview.customer_found:
+        if overview.matched_customer_name:
+            name = overview.matched_customer_name
+        elif len(overview.debts) == 1:
+            name = overview.debts[0].customer_name
+        else:
+            name = query
+        lines = [f"{name} te doit encore {format_fcfa(overview.customer_outstanding)}."]
+        lines.extend(_debt_line(debt) for debt in overview.debts)
+        debt_count = sum(debt.receivable_count for debt in overview.debts)
+        if debt_count > 1:
+            lines.append(f"C'est le total de {debt_count} dettes ouvertes.")
+        if overview.truncated:
+            remaining = overview.matched_count - len(overview.debts)
+            if remaining > 0:
+                lines.append(
+                    f"Et {remaining} autre{'s' if remaining != 1 else ''} client"
+                    f"{'s' if remaining != 1 else ''} correspondent aussi : "
+                    "demande-moi leur nom pour le détail."
+                )
+        return "\n".join(lines)
+
+    lines: list[str] = []
+    if query and overview.customer_found is False:
+        lines.append(f"Je ne trouve pas de client nommé « {query} » dans ton carnet.")
+        lines.append("")
+    if not overview.debts:
+        lines.append("Personne ne te doit rien pour le moment.")
+        lines.append(f"Ton carnet de crédit est à {format_fcfa(0)}.")
+        lines.append("")
+        lines.append(
+            "Quand un client prend à crédit, écris par exemple : "
+            "« Thandi me doit 5 000 FCFA » et je te demanderai de confirmer "
+            "avant d'enregistrer."
+        )
+        return "\n".join(lines)
+    lines.append("Voici les clients qui te doivent de l'argent :")
+    lines.extend(_debt_line(debt) for debt in overview.debts)
+    client_word = "client" if overview.debtor_count == 1 else "clients"
+    lines.append(
+        f"Total à recouvrer : {format_fcfa(overview.total_outstanding)} "
+        f"({overview.debtor_count} {client_word})."
+    )
+    if overview.truncated:
+        remaining = overview.debtor_count - len(overview.debts)
+        lines.append(
+            f"Et {remaining} autre{'s' if remaining != 1 else ''} client"
+            f"{'s' if remaining != 1 else ''} : le total ci-dessus les inclut tous."
+        )
+    return "\n".join(lines)
+
+
+# Extraction du nom du client dans une QUESTION de crédit uniquement.
+# « Thandi me doit 5 000 FCFA » (affirmation avec montant) ne doit jamais
+# passer par ici : les motifs exigent une forme interrogative.
+_RECEIVABLE_NAME_PATTERNS: tuple[re.Pattern[str], ...] = tuple(
+    re.compile(pattern, re.I)
+    for pattern in (
+        r"\bcombien\s+d'argent\s+(?:me\s+)?doit\s+(?P<name>.+?)\s*(?:\?|$)",
+        r"\bcombien\s+(?:me\s+)?doit\s+(?:encore\s+)?(?P<name>.+?)\s*(?:\?|$)",
+        r"\bcombien\s+(?P<name>.+?)\s+(?:me\s+)?(?:doit|doivent)\b",
+        r"\bqu'est-ce\s+que\s+(?P<name>.+?)\s+(?:me\s+)?(?:doit|doivent)\b",
+        r"\bque\s+(?:me\s+)?doit\s+(?P<name>.+?)\s*(?:\?|$)",
+        r"^(?P<name>.+?)\s+(?:me\s+)?doit\s+combien\b",
+        r"^(?P<name>.+?)\s+(?:me\s+)?doit\b[^.!?]*\bcombien\b",
+        r"^(?P<name>.+?)\s+a\s+combien\s+de\s+dettes?\b",
+        r"^(?P<name>.+?)\s+prend\b[^.!?]*\bcombien\b",
+        # « solde de X » volontairement absent : « Quel est le solde de mon
+        # commerce ? » est une question de trésorerie, pas de crédit client.
+        r"\b(?:dette|cr[ée]dit)\s+de\s+(?P<name>.+?)\s*(?:\?|$)",
+    )
+)
+
+_GENERIC_CUSTOMER_TOKENS = frozenset(
+    {
+        "client",
+        "clients",
+        "cliente",
+        "clientes",
+        "mes",
+        "les",
+        "le",
+        "la",
+        "mon",
+        "ma",
+        "qui",
+        "personne",
+        "tout",
+        "monde",
+        "il",
+        "elle",
+        "on",
+        "encore",
+        # Pronoms et mots de remplissage : « Combien me doivent mes
+        # clients ? » ne doit jamais produire le « nom » = « me ».
+        "me",
+        "je",
+        "tu",
+        "nous",
+        "vous",
+        "chaque",
+        "ce",
+        "cet",
+        "cette",
+        "ces",
+        "ton",
+        "tes",
+        "son",
+        "sa",
+        "ses",
+        "leur",
+        "leurs",
+        "un",
+        "une",
+        "de",
+        "du",
+        "des",
+        "d'argent",
+        "d",
+        "l",
+        "argent",
+        "combien",
+        "quoi",
+        "quel",
+        "quelle",
+        "quels",
+        "quelles",
+        "est",
+        "sont",
+    }
+)
+
+_PRONOUN_FIRST_TOKENS = frozenset(
+    {"me", "je", "tu", "nous", "vous", "chaque", "ce", "cet", "cette", "ces"}
+)
+
+
+def _clean_customer_query(raw: str) -> str | None:
+    name = (raw or "").strip(" \u00a0.?!,;:")
+    name = re.sub(
+        r"\s+(?:encore|en\s+retard|d'argent|de\s+l'argent)\s*$",
+        "",
+        name,
+        flags=re.I,
+    ).strip(" \u00a0.?!,;:")
+    if not name or len(name) < 2 or len(name) > 40 or len(name.split()) > 4:
+        return None
+    if any(char.isdigit() for char in name):
+        return None
+    normalized_tokens = _normalize_name_for_match(name).split()
+    tokens = set(normalized_tokens)
+    if not tokens or tokens <= _GENERIC_CUSTOMER_TOKENS:
+        return None
+    if normalized_tokens and normalized_tokens[0] in _PRONOUN_FIRST_TOKENS:
+        return None
+    if tokens <= {"ils", "elles"}:
+        return None
+    return name
+
+
+def extract_receivables_customer_name(text: str | None) -> str | None:
+    """Nom du client dans « Combien doit Thandi ? », ou None si question générique."""
+    cleaned = (text or "").strip()
+    if not cleaned:
+        return None
+    for pattern in _RECEIVABLE_NAME_PATTERNS:
+        match = pattern.search(cleaned)
+        if match is None:
+            continue
+        name = _clean_customer_query(match.group("name"))
+        if name:
+            return name
+    return None
+
+
 def _cash_movement(
     db: Session, *, business: Business, start: date, end: date
 ) -> tuple[int, int, int]:
@@ -568,23 +1001,12 @@ def _answer_trend(db: Session, business: Business, today: date, text: str, *, me
     return "\n".join(lines)
 
 
-def _answer_receivables(db: Session, business: Business) -> str:
-    total, rows = _receivables(db, business_id=business.id)
-    if not rows:
-        return "Aucune créance client ouverte dans les données disponibles."
-    lines = [f"Créances clients ouvertes : {format_fcfa(total)}.", "Principaux soldes :"]
-    for row in rows:
-        name = row.customer_name or "Client"
-        due = f" échéance {row.due_date.date().isoformat()}" if row.due_date else " sans échéance"
-        lines.append(f"• {name} : {format_fcfa(int(row.outstanding_amount))}{due}.")
-    lines.extend(
-        [
-            "",
-            "Limites : un client peut avoir plusieurs créances ; le total est la somme des soldes ouverts.",
-            "Action : relancer en priorité les créances échues, sans modifier le montant dû.",
-        ]
+def _answer_receivables(db: Session, business: Business, text: str = "") -> str:
+    customer_name = extract_receivables_customer_name(text)
+    overview = receivables_by_customer(
+        db, business_id=business.id, customer_query=customer_name, limit=10
     )
-    return "\n".join(lines)
+    return format_receivables_overview(overview)
 
 
 def _answer_stock(db: Session, business: Business, today: date) -> str:
@@ -690,7 +1112,7 @@ _TOPIC_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
     ("top_expenses", re.compile(r"\bprincipales? d[ée]penses?\b|\bpostes? de d[ée]pense\b|\bd[ée]penses? .*p[èe]sent\b|\bd[ée]penses? .*plus\b|\bo[ùu] part mon argent\b", re.I)),
     ("sales_trend", re.compile(r"\bventes? .*(?:augment|progress|grimp|[ée]volu)|\b[ée]volution des ventes\b", re.I)),
     ("expenses_trend", re.compile(r"\bd[ée]penses? .*(?:augment|progress|grimp|[ée]volu)|\b[ée]volution des d[ée]penses\b", re.I)),
-    ("receivables", re.compile(r"\bclients? .*doivent|\bclients? .*dettes?\b|\bqui me doit\b|\bcr[ée]ances?\b", re.I)),
+    ("receivables", re.compile(r"\bclients?\b.*\b(?:doivent|doit|dettes?|cr[ée]dit|impay[ée]s?)\b|\bqui\b.*\b(?:doit|doivent)\b|\bqui\b.*\bpris\b.*cr[ée]dit\b|\bpris\s+(?:un\s+|une\s+)?(?:[a-zà-ÿ]+\s+){0,2}(?:à|a)\s+cr[ée]dit\b|\bcr[ée]ances?\b|\bimpay[ée]s?\b|\bcombien\b.*\b(?:doit|doivent)\b|\bcombien\s+de\s+dettes?\b|\bdoit\s+combien\b|\b(?:doit|doivent)\b[^.!?]*\bcombien\b|\bque\s+(?:me\s+)?doit\b|\bqu'est-ce\s+que\b.*\bdoit\b|\bd[ée]biteurs?\b|\bprend\b[^.!?]*\bcombien\b|\b(?:dette|cr[ée]dit)\s+de\b|\bliste\b.*\b(?:clients?|cr[ée]dit|cr[ée]ances?|dettes?)\b|\bclients?\s+(?:en|à|a)\s+cr[ée]dit\b", re.I)),
     ("stock", re.compile(r"\bproduits? .*surveiller|\bproduits? .*attention\b|\bstock faible\b|\brupture\b", re.I)),
     ("weekly_changes", re.compile(r"\bchangements? importants?\b|\bmouvements? importants?\b|\bqu'est-ce qui a chang[ée]\b", re.I)),
     ("cash_drop", re.compile(r"\bsolde de caisse\b.*diminu|\bcaisse\b.*baiss", re.I)),
@@ -698,13 +1120,73 @@ _TOPIC_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
 )
 
 
+_AMOUNT_TOKEN_RE = re.compile(
+    r"(?<!\d)(?:\d{1,3}(?:[ \u00a0.,]\d{3})+|\d+)(?:\s*(?:fcfa|cfa|xof))?",
+    re.I,
+)
+_RECEIVABLES_QUESTION_RE = re.compile(
+    r"^\s*(?:combien|quel|quelle|quels|quelles|qui|que|quoi|liste|donne|montre|affiche)\b",
+    re.I,
+)
+# « Thandi me doit 5 000, c'est combien déjà ? » : la question sur le solde
+# peut venir APRÈS le montant. Co-occurrence doit/combien = question.
+_RECEIVABLES_DOIT_COMBIEN_RE = re.compile(
+    r"\b(?:doit|doivent)\b[^.!?]*\bcombien\b|\bcombien\b[^.!?]*\b(?:doit|doivent)\b",
+    re.I,
+)
+# Montants écrits en lettres (« deux bières ») : une affirmation
+# « Kossi a pris deux bières à crédit » reste une tentative d'enregistrement
+# (clarification du montant), pas une demande de liste de débiteurs.
+_NUMBER_WORD_AMOUNT_RE = re.compile(
+    # « un/une » exclus : ce sont souvent des articles (« un client à crédit »).
+    r"\b(?:deux|trois|quatre|cinq|six|sept|huit|neuf|dix|onze|douze|quinze|"
+    r"vingt|trente|quarante|cinquante|soixante|cent|cents|mille|million|milliard)\b",
+    re.I,
+)
+# « X a pris ... à crédit » sans forme interrogative = tentative
+# d'enregistrement : jamais la liste des débiteurs.
+_PRIS_CREDIT_RE = re.compile(r"\bpris\b[^.!?]*\bcr[ée]dit\b", re.I)
+_CLIENTS_LIST_PREFIX_RE = re.compile(
+    r"(?:^\s*(?:les\s+|mes\s+)?clients?\b|\bliste\b)", re.I
+)
+
+
+def _receivables_is_question(cleaned: str) -> bool:
+    return (
+        "?" in cleaned
+        or bool(_RECEIVABLES_QUESTION_RE.search(cleaned))
+        or bool(_RECEIVABLES_DOIT_COMBIEN_RE.search(cleaned))
+    )
+
+
 def detect_business_topic(text: str | None) -> str | None:
     cleaned = (text or "").strip()
     if not cleaned:
         return None
     for topic, pattern in _TOPIC_PATTERNS:
-        if pattern.search(cleaned):
-            return topic
+        if not pattern.search(cleaned):
+            continue
+        # Garde critique : une phrase d'enregistrement (« Thandi me doit
+        # 5 000 FCFA », « Kossi a pris à crédit » avec montant) ne doit
+        # jamais être détournée en consultation. Seules les formes
+        # interrogatives (ou sans montant) ouvrent le sujet créances.
+        if (
+            topic == "receivables"
+            and (
+                _AMOUNT_TOKEN_RE.search(cleaned)
+                or _NUMBER_WORD_AMOUNT_RE.search(cleaned)
+            )
+            and not _receivables_is_question(cleaned)
+        ):
+            continue
+        if (
+            topic == "receivables"
+            and _PRIS_CREDIT_RE.search(cleaned)
+            and not _receivables_is_question(cleaned)
+            and not _CLIENTS_LIST_PREFIX_RE.search(cleaned)
+        ):
+            continue
+        return topic
     return None
 
 
@@ -730,7 +1212,7 @@ def answer_business_intelligence(
     if topic == "expenses_trend":
         return _answer_trend(db, business, today, cleaned, metric="expenses")
     if topic == "receivables":
-        return _answer_receivables(db, business)
+        return _answer_receivables(db, business, cleaned)
     if topic == "stock":
         return _answer_stock(db, business, today)
     if topic == "weekly_changes":
@@ -785,6 +1267,21 @@ def open_receivables(
     db: Session, *, business_id: str, limit: int = 5
 ) -> tuple[int, list[CustomerReceivable]]:
     return _receivables(db, business_id=business_id, limit=limit)
+
+
+def answer_receivables_question(
+    db: Session, *, business_id: str, text: str
+) -> str | None:
+    """Réponse « qui doit combien » pour un commerce, question lue ou non.
+
+    Réutilisé par le repli ``assistant_insights`` : même agrégation par
+    client et même format simple que le chemin principal. ``None`` si le
+    commerce n'existe pas.
+    """
+    business = db.get(Business, business_id)
+    if business is None:
+        return None
+    return _answer_receivables(db, business, text or "")
 
 
 def negative_balance_accounts(
